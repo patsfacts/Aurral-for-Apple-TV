@@ -164,7 +164,8 @@ struct MainScreen: View {
     @ViewBuilder private func page(_ place: Place) -> some View {
         switch place {
         // tvOS shows its dictation hint where the button would be.
-        case .search: NavigationStack { SearchScreen() }.playingButton(isShown: false)
+        // No NavigationStack here: opening a result crashes with one inside another.
+        case .search: SearchScreen().playingButton(isShown: false)
         case .favorites: FavoritesScreen().playingButton()
         case .library: LibraryScreen(tab: $libraryTab).playingButton()
         case .flows: PlaylistsScreen(showsFlows: true).playingButton(isAlone: true)

@@ -177,7 +177,7 @@ final class CustomEngine: PlaybackEngine {
             try prepareOutput(for: file.processingFormat.sampleRate)
             source = SourceInfo(file: file)
             markerIndex = 0
-            let pump = RenderPump(node: node, sampleRate: renderRate, crossfades: settings.crossfade > 0)
+            let pump = RenderPump(node: node, sampleRate: renderRate, crossfades: settings.crossfade > 0, softensVocals: settings.softensVocals)
             pump.onDrained = { [weak self, weak pump] error in
                 Task { @MainActor in
                     guard let self, let pump, pump === self.pump else { return }
@@ -256,7 +256,7 @@ final class CustomEngine: PlaybackEngine {
         equalizer.globalGain = Float(new.equalizer.headroom)
         for (band, gain) in zip(equalizer.bands, new.equalizer.gains) { band.gain = Float(gain) }
         // The bands move while it plays. Anything else means rendering again.
-        guard pump != nil, old.levelsVolume != new.levelsVolume || old.crossfade != new.crossfade || old.equalizerIsActive != new.equalizerIsActive else { return }
+        guard pump != nil, old.levelsVolume != new.levelsVolume || old.crossfade != new.crossfade || old.equalizerIsActive != new.equalizerIsActive || old.softensVocals != new.softensVocals else { return }
         seek(to: currentTime)
     }
 
@@ -392,6 +392,7 @@ private final class RenderPump: @unchecked Sendable {
     private let queue = DispatchQueue(label: "PlaybackKit.render", qos: .userInitiated)
     private let node: AVAudioPlayerNode
     private let renderer: any Renderer
+    private var reducer: VocalReducer?
     private let sampleRate: Double
     private var scheduled = 0
     private var isStopped = false
@@ -405,10 +406,11 @@ private final class RenderPump: @unchecked Sendable {
     private var promisedMore = false
     private var history: SampleHistory
 
-    init(node: AVAudioPlayerNode, sampleRate: Double, crossfades: Bool) {
+    init(node: AVAudioPlayerNode, sampleRate: Double, crossfades: Bool, softensVocals: Bool) {
         self.node = node
         self.sampleRate = sampleRate
         history = SampleHistory(seconds: 4, sampleRate: sampleRate)
+        reducer = softensVocals ? VocalReducer(format: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!) : nil
         renderer = crossfades ? CrossfadeRenderer(sampleRate: sampleRate) : GaplessRenderer(sampleRate: sampleRate)
     }
 
@@ -447,11 +449,27 @@ private final class RenderPump: @unchecked Sendable {
         }
     }
 
+    /// Nil when there's nothing to play for now.
+    private func nextBuffer() throws -> AVAudioPCMBuffer? {
+        while true {
+            switch try renderer.render(frames: Self.framesPerBuffer) {
+            case .audio(let buffer):
+                guard let reducer else { return buffer }
+                if let ready = reducer.process(buffer) { return ready }
+            case .waiting: return nil
+            case .finished:
+                // What it was still holding, once. Anything after starts afresh.
+                defer { reducer = nil }
+                return reducer?.finish()
+            }
+        }
+    }
+
     private func fill() {
         let target = Int((Self.secondsAhead * sampleRate / Double(Self.framesPerBuffer)).rounded(.up))
         while !isStopped, !hasDrained, failure == nil, scheduled < target {
             do {
-                guard case .audio(let buffer) = try renderer.render(frames: Self.framesPerBuffer) else { break }
+                guard let buffer = try nextBuffer() else { break }
                 lock.withLock {
                     markers = renderer.markers
                     if let channels = buffer.floatChannelData { history.append(channels[0], channels[1], count: Int(buffer.frameLength)) }

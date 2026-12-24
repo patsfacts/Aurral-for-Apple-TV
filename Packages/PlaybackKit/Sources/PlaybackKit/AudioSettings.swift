@@ -10,10 +10,15 @@ public struct AudioSettings: Codable, Equatable, Sendable {
     public var crossfade = 0.0
     public var isEqualizerOn = false
     public var equalizer = Equalizer.flat
+    /// Takes the lead singer down, for singing along. Off again each time the
+    /// app opens.
+    public var softensVocals = false
+
+    private enum CodingKeys: CodingKey { case levelsVolume, crossfade, isEqualizerOn, equalizer }
 
     public init() {}
 
-    public var changesSound: Bool { levelsVolume || crossfade > 0 || equalizerIsActive }
+    public var changesSound: Bool { levelsVolume || crossfade > 0 || equalizerIsActive || softensVocals }
     public var equalizerIsActive: Bool { isEqualizerOn && equalizer != .flat }
 
     static let targetLoudness = -14.0

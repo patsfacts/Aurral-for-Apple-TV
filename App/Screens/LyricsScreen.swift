@@ -84,7 +84,23 @@ private enum Layout {
     static let lineTop: CGFloat = 372
 }
 
+/// Takes the lead singer down, so the room can do it.
+private struct SingButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        if model.connect.remote == nil, player.engineKind == .custom {
+            let isOn = player.settings.softensVocals
+            Button { player.settings.softensVocals.toggle() } label: { Label(isOn ? "Singing" : "Sing", systemImage: isOn ? "music.mic.circle.fill" : "music.mic") }
+                .accessibilityHint("Takes the lead vocal down.")
+        }
+    }
+}
+
 private struct LyricsHeader: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
     let item: PlaybackItem
     var note: String?
 
@@ -97,6 +113,7 @@ private struct LyricsHeader: View {
             }
             .lineLimit(1)
             Spacer()
+            if player.settings.softensVocals, model.connect.remote == nil { Label("Your turn to sing", systemImage: "music.mic").font(.system(size: 25, weight: .semibold)) }
             if let note { Text(note).font(.system(size: 25, weight: .medium)).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, Layout.side)
@@ -237,6 +254,7 @@ private struct TimedLyrics: View {
             ZStack {
                 HStack {
                     NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet") }
+                    SingButton()
                     Spacer()
                     QualityOrVolume()
                 }

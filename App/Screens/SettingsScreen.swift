@@ -159,6 +159,7 @@ extension Player {
             parts.append(levelingGain.map { $0 < -0.05 ? "leveled by \($0.formatted(.number.precision(.fractionLength(1)))) dB" : "loud enough already, so not leveled" } ?? "no loudness known, so not leveled")
         }
         if settings.equalizerIsActive { parts.append("equalizer on \(settings.equalizer.presetName ?? "Custom")") }
+        if settings.softensVocals { parts.append("lead vocal taken down for singing") }
         if settings.crossfade > 0 { parts.append("crossfade of \(Int(settings.crossfade)) seconds between albums") }
         let detail = parts.joined(separator: ", ")
         return ("Changed by you", detail.prefix(1).uppercased() + detail.dropFirst() + ".")

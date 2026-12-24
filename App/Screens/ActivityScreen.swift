@@ -312,7 +312,7 @@ struct ReviewScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 34)
                 HStack(spacing: 20) {
-                    let isPlaying = item.preview.map { model.isCurrent($0) && model.deck.isPlaying } == true
+                    let isPlaying = isAuditioning(item) && model.player.isPlaying
                     Button(isPlaying ? "Pause" : "Preview", systemImage: isPlaying ? "pause.fill" : "waveform") { listen(to: item) }.focused($previewIsFocused)
                     Button("Keep", systemImage: "checkmark") { decide(item) { try await $0.keep($1) } }
                     Button("Find another", systemImage: "magnifyingglass") { decide(item) { try await $0.findAnother($1) } }
@@ -339,9 +339,14 @@ struct ReviewScreen: View {
         .background(.white.opacity(0.08), in: .rect(cornerRadius: 28))
     }
 
+    /// Always on this Apple TV, even while it's controlling something else.
+    private func isAuditioning(_ item: ActivityItem) -> Bool {
+        model.player.state != .idle && item.preview?.streamPath != nil && model.player.current?.mediaKey == item.preview?.streamPath
+    }
+
     private func listen(to item: ActivityItem) {
         guard let song = item.preview else { return }
-        if model.isCurrent(song) { model.deck.togglePlayPause() } else { model.audition(song) }
+        if isAuditioning(item) { model.player.togglePlayPause() } else { model.audition(song) }
     }
 
     private func decide(_ item: ActivityItem, _ action: @escaping (AurralClient, String) async throws -> Void) {
@@ -351,7 +356,7 @@ struct ReviewScreen: View {
             defer { isWorking = false }
             do {
                 try await model.load { try await action($0, id) }
-                if let song = item.preview, model.isCurrent(song) { model.player.stop() }
+                if isAuditioning(item) { model.player.stop() }
                 items?.removeAll { $0.id == item.id }
                 index = min(index, max(0, (items?.count ?? 1) - 1))
                 // Back to Preview, so pressing twice can't decide about the next one.

@@ -54,6 +54,14 @@ private func json(_ value: some Encodable) throws -> [String: Any] {
         #expect(try JSONEncoder().encode(trimmed).count < 128 * 1024 && trimmed.ordered[trimmed.currentIndex].entryId == "500")
     }
 
+    @Test func trimsLongListsToOneMessage() throws {
+        let previews = (0..<200).map { song($0, path: "/previews?trackName=" + String(repeating: "x", count: 900) + "\($0)") }
+        let tracks = ConnectTrack.message(previews, from: 120)
+        #expect(tracks.contains { $0.title == "Song 120" } && tracks.count > 20)
+        #expect(try JSONEncoder().encode(tracks).count < 128 * 1024)
+        #expect(ConnectTrack.message([song(1)]).count == 1 && ConnectTrack.message([]).isEmpty)
+    }
+
     @Test func followsAShuffledOrderAndKeepsTheQueueBetweenUpdates() throws {
         let tracks = (0..<3).compactMap { ConnectTrack(song($0), entryID: "\($0)") }
         var full = ConnectState(revision: 1, currentIndex: 0, currentTrack: tracks[2], isPlaying: true, isLoading: false, position: 1, duration: 9,

@@ -21,6 +21,12 @@ struct OpenPage: Equatable {
     nonisolated static func == (a: OpenPage, b: OpenPage) -> Bool { a.navigator === b.navigator }
 
     func callAsFunction(_ page: Page) { navigator?.path.append(page) }
+
+    /// In place of the page that's open, so Back skips it.
+    func instead(_ page: Page) {
+        guard let navigator else { return }
+        navigator.path = navigator.path.dropLast() + [page]
+    }
 }
 
 /// A long list, fetched a page at a time.

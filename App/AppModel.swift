@@ -20,6 +20,8 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var sleepTimer = SleepTimer(player: player)
     /// Set in December, once Aurral has put it together.
     private(set) var wrapped: Wrapped.Recap?
+    /// Put away until next year, here or on another device.
+    private(set) var isWrappedHidden = false
     /// Artists added since the app opened, and what that set downloading.
     var followed: [String: DownloadPlan] = [:]
     @ObservationIgnored let plays = PlayReporter()
@@ -118,7 +120,10 @@ final class AppModel {
             // Putting it together the first time can take a few minutes.
             for _ in 0..<40 {
                 guard session == self.session, let found = try? await client?.wrapped() else { return }
-                if let recap = found.summary, recap.totalPlays > 0, session == self.session { wrapped = recap }
+                if let recap = found.summary, recap.totalPlays > 0, session == self.session {
+                    wrapped = recap
+                    isWrappedHidden = found.bannerHidden
+                }
                 guard found.building else { return }
                 try? await Task.sleep(for: .seconds(8))
             }
@@ -182,9 +187,7 @@ final class AppModel {
     /// On whichever device is being controlled.
     func play(_ list: [Song], from start: Int = 0, shuffled: Bool = false, then source: SongSource? = nil) {
         guard let remote = connect.remote else { return playHere(list, from: start, shuffled: shuffled, then: source) }
-        // As many as fit in one message.
-        let first = max(0, min(start, list.count - 150))
-        let tracks = list.dropFirst(first).prefix(150).compactMap { ConnectTrack($0, entryID: UUID().uuidString) }
+        let tracks = ConnectTrack.message(list, from: start)
         let chosen = list.indices.contains(start) ? list[start].trackID ?? list[start].id : nil
         var command = ConnectCommand("play_queue").with(\.tracks, tracks).with(\.shuffle, shuffled)
         if !shuffled, let chosen { command.startTrackId = ConnectID(chosen) }
@@ -216,16 +219,17 @@ final class AppModel {
 
     private func add(_ list: [Song], _ command: String, here: ([Song]) -> Void) {
         guard let remote = connect.remote else { return here(list) }
-        remote.send(ConnectCommand(command).with(\.tracks, list.prefix(150).compactMap { ConnectTrack($0, entryID: UUID().uuidString) }))
+        remote.send(ConnectCommand(command).with(\.tracks, ConnectTrack.message(list)))
     }
 
     func playNextHere(_ list: [Song]) {
-        if player.current == nil { playHere(list) } else { player.playNext(items(list)) }
+        // A queue that has ended still has a last song.
+        if player.current == nil || player.state == .idle { playHere(list) } else { player.playNext(items(list)) }
     }
 
     /// Ahead of anything Autoplay added, which is only there to follow on.
     func addToQueueHere(_ list: [Song]) {
-        guard player.current != nil else { return playHere(list) }
+        guard player.current != nil, player.state != .idle else { return playHere(list) }
         player.removeAutoplay()
         player.append(items(list))
     }

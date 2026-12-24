@@ -175,6 +175,7 @@ private struct Turning: ViewModifier {
 
 /// Opens the visualizer once nobody has touched the remote for a while.
 struct OpensVisualizer: ViewModifier {
+    let isScrubbing: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
     @AppStorage("visualizerWhenIdle") private var isOn = true
@@ -183,11 +184,17 @@ struct OpensVisualizer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in touched += 1 }
-            .task(id: [touched, isOn ? 1 : 0, model.deck.isPlaying ? 1 : 0, model.surprise == nil ? 1 : 0]) {
+            .task(id: signsOfLife) {
                 // Snow piling up is worth staying for.
-                guard isOn, model.deck.isPlaying, model.surprise == nil else { return }
+                guard isOn, !isScrubbing, model.deck.isPlaying, model.surprise == nil else { return }
                 try? await Task.sleep(for: .seconds(30))
                 if !Task.isCancelled { openPage(.visualizer) }
             }
+    }
+
+    /// Presses don't always move the focus, but they change one of these.
+    private var signsOfLife: [AnyHashable] {
+        let deck = model.deck
+        return [touched, isOn, isScrubbing, deck.isPlaying, deck.isShuffled, deck.repeatMode, deck.current?.id, model.surprise]
     }
 }

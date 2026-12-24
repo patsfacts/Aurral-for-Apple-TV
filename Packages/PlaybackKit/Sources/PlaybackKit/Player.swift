@@ -86,7 +86,7 @@ public final class Player {
     public var current: PlaybackItem? { queue.current }
     public var isPlaying: Bool { state == .playing || state == .loading }
     /// A preview can be shorter than the song, so there the file has the last word.
-    public var duration: Double { (current?.isPreview == true ? source?.seconds : nil) ?? current?.duration ?? 0 }
+    public var duration: Double { (current?.isPreview == true ? source?.seconds : nil) ?? current?.duration ?? source?.seconds ?? 0 }
     /// Playing a short piece of the song, rather than all of it.
     public var isClip: Bool {
         guard current?.isPreview == true, let seconds = source?.seconds, seconds < 45 else { return false }

@@ -435,6 +435,20 @@ public final class ConnectSocket: Sendable {
     }
 }
 
+extension ConnectTrack {
+    /// As much of a list as one message holds, with the song at `start` in it.
+    public static func message(_ songs: [Song], from start: Int = 0) -> [ConnectTrack] {
+        var count = min(150, songs.count)
+        while true {
+            let first = max(0, min(start, songs.count - count))
+            let tracks = songs.dropFirst(first).prefix(count).compactMap { ConnectTrack($0, entryID: UUID().uuidString) }
+            // Room for the rest of the command.
+            if count <= 1 || ((try? JSONEncoder().encode(tracks).count) ?? 0) < ConnectSocket.limit - 4096 { return tracks }
+            count /= 2
+        }
+    }
+}
+
 extension ConnectSnapshot {
     /// The part around the current track, with a little of what came before.
     func window(_ limit: Int) -> (snapshot: ConnectSnapshot, start: Int) {

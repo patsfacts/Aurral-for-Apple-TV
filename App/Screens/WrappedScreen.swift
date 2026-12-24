@@ -82,10 +82,11 @@ struct WrappedScreen: View {
             soundtrack.play(recap.soundtrack(for: kind.rawValue) ?? (soundtrack.song == nil ? recap.topSongs.last { $0.isPlayable } : nil), model.client)
             focus = kind == .end ? .play : .pages
         }
+        // A still page is the screen saver's business.
+        .onChange(of: isPaused || kind == .end, initial: true) { _, isStill in UIApplication.shared.isIdleTimerDisabled = !isStill }
         .onAppear {
             resumesPlayer = model.player.isPlaying
             model.player.pause()
-            UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
             soundtrack.stop()
@@ -118,8 +119,7 @@ struct WrappedScreen: View {
                 resumesPlayer = false
                 soundtrack.stop()
                 model.play(recap.songs)
-                dismiss()
-                openPage(.player)
+                openPage.instead(.player)
             }
             .focused($focus, equals: .play)
             Button(saved ?? "Save top songs", systemImage: saved == nil ? "music.note.list" : "checkmark") { save() }.disabled(saved != nil)

@@ -220,6 +220,7 @@ final class Connect {
         self.saved = nil
         let items = model.items(saved.songs)
         guard let index = items.firstIndex(where: { $0.mediaKey == song.streamPath }) else { return }
+        model.forgetSource()
         player.restore(PlayQueue(items, index: index), at: saved.position)
     }
 
@@ -285,7 +286,11 @@ final class Connect {
     /// Changes are looked for four times a second, which also catches jumps.
     private func tick() {
         publish(includingQueue: false)
-        if !player.isIdle { hasPlayed = true }
+        if !player.isIdle {
+            hasPlayed = true
+            // What's playing here has replaced it.
+            if saved != nil { saved = nil }
+        }
         saveQueue()
     }
 

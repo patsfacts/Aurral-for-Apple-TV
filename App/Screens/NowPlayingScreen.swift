@@ -30,7 +30,7 @@ struct NowPlayingScreen: View {
             }
         }
         .playerPage()
-        .modifier(OpensVisualizer())
+        .modifier(OpensVisualizer(isScrubbing: isScrubbing))
         .defaultFocus($transportIsFocused, true)
         // Fetched ahead, so Lyrics opens at once.
         .task(id: player.current?.mediaKey) {
@@ -334,7 +334,14 @@ private struct SignalPathPanel: View {
             step("Processing", player.processing.title, player.processing.detail)
             step("Output", player.outputRate > 0 ? player.outputRate.kilohertz : "–", output.text, isWarning: output.isWarning)
             Spacer(minLength: 0)
-            NavigationLink(value: Page.equalizer) { Label("Equalizer", systemImage: "slider.vertical.3") }
+            // Here so the two players can be compared mid-song.
+            HStack(spacing: 14) {
+                Button("Player: \(player.engineKind == .custom ? "Custom" : "Apple’s")") { player.use(player.engineKind == .custom ? .system : .custom) }
+                Button("Match rate: \(player.matchesSourceRate ? "On" : "Off")") { player.setMatchesSourceRate(!player.matchesSourceRate) }
+                NavigationLink(value: Page.equalizer) { Text("Equalizer") }
+            }
+            .font(.system(size: 25, weight: .medium))
+            .fixedSize()
             Text("This is what the app sends and what Apple TV reports. It can’t see what your TV, receiver or DAC does next.")
                 .font(.system(size: 22)).foregroundStyle(.secondary)
         }

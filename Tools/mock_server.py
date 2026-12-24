@@ -228,7 +228,8 @@ def made_audio(album, index, kind):
         with wave.open(str(wav), "wb") as out:
             out.setnchannels(2), out.setsampwidth(depth // 8), out.setframerate(rate)
             width = depth // 8
-            out.writeframes(b"".join(v.to_bytes(width, "little", signed=True) * 2 for v in values))
+            # A little to the left, so it isn't mono.
+            out.writeframes(b"".join(v.to_bytes(width, "little", signed=True) + int(v * 0.6).to_bytes(width, "little", signed=True) for v in values))
         container, codec = {"flac": ("flac", "flac"), "mp4": ("mp4f", "flac"), "m4a": ("m4af", "aac")}[kind]
         part = path.with_suffix(f".part.{kind}")
         subprocess.run(["afconvert", "-f", container, "-d", codec, str(wav), str(part)], check=True)

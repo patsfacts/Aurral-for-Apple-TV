@@ -451,6 +451,8 @@ private final class RenderPump: @unchecked Sendable {
 
     /// Nil when there's nothing to play for now.
     private func nextBuffer() throws -> AVAudioPCMBuffer? {
+        // Before the first file, having nothing isn't the same as being finished.
+        guard hasInput else { return nil }
         while true {
             switch try renderer.render(frames: Self.framesPerBuffer) {
             case .audio(let buffer):
@@ -458,9 +460,10 @@ private final class RenderPump: @unchecked Sendable {
                 if let ready = reducer.process(buffer) { return ready }
             case .waiting: return nil
             case .finished:
-                // What it was still holding, once. Anything after starts afresh.
-                defer { reducer = nil }
-                return reducer?.finish()
+                // What it was still holding. Anything after that starts afresh.
+                guard let reducer else { return nil }
+                self.reducer = VocalReducer(format: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!)
+                return reducer.finish()
             }
         }
     }

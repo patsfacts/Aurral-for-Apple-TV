@@ -52,6 +52,8 @@ struct ArtistScreen: View {
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($playIsFocused, true)
         .task(id: attempt) { await load() }
+        // Tried again on coming back, if the page was left before it arrived.
+        .task { if story == nil, let id = artist.mbid { story = try? await model.load { try await $0.page(for: CatalogArtist(id: id, name: artist.name)) } } }
         .task { if shows.isEmpty, let id = artist.mbid { shows = (try? await model.load { try await $0.shows(artistMBID: id) }) ?? [] } }
     }
 
@@ -67,7 +69,6 @@ struct ArtistScreen: View {
             let found = try await model.load { try await $0.albums(sort: .released, pageSize: 100, artistID: artist.id).items }
             topSongs = (try? await top) ?? []
             albums = found
-            if let id = artist.mbid { story = try? await model.load { try await $0.page(for: CatalogArtist(id: id, name: artist.name)) } }
         } catch is CancellationError {
         } catch {
             self.error = error.explanation

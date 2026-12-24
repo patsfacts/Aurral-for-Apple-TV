@@ -56,6 +56,18 @@ struct PlayerTests {
         #expect(abs(player.position - before - elapsed) < 0.4)
     }
 
+    /// The vocal reducer mustn't be thrown away before the file arrives. The
+    /// test tone sits mostly in the middle, so it gets quieter.
+    @Test func softensVocalsWithNothingUpNext() async throws {
+        let player = makePlayer(.custom)
+        defer { player.stop() }
+        player.play([seamless[0]])
+        try await wait("starts") { player.position > 0.5 && (player.levels?.max() ?? 0) > 0.3 }
+        let before = player.levels?.max() ?? 0
+        player.settings.softensVocals = true
+        try await wait("gets quieter") { player.position > 1 && player.levels.map { ($0.max() ?? 1) < before - 0.05 } == true }
+    }
+
     @Test func crossfadesAndLevelsAndEqualizes() async throws {
         let player = makePlayer(.custom)
         defer { player.stop() }

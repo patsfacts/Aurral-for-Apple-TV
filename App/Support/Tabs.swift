@@ -113,6 +113,7 @@ private struct PageScroll: ViewModifier {
 private struct WithPlayingButton: ViewModifier {
     /// Nothing else is on the top line, so Up from anywhere finds it.
     let isAlone: Bool
+    let isShown: Bool
     @Environment(\.pageMenu) private var menu
     @State private var place = PagePlace()
     @State private var isReady = false
@@ -121,14 +122,16 @@ private struct WithPlayingButton: ViewModifier {
         content
             .environment(\.pagePlace, place)
             .overlay(alignment: .topTrailing) {
-                PlayingButton()
-                    // Reached from the top of a page only, and never the first
-                    // thing chosen when one opens.
-                    .disabled(place.isAway || !isReady)
-                    .frame(maxWidth: isAlone ? .infinity : nil, alignment: .trailing)
-                    .modifier(FocusSection(isOn: isAlone))
-                    .frame(height: TopLine.center * 2)
-                    .ignoresSafeArea(edges: .top)
+                if isShown {
+                    PlayingButton()
+                        // Reached from the top of a page only, and never the first
+                        // thing chosen when one opens.
+                        .disabled(place.isAway || !isReady)
+                        .frame(maxWidth: isAlone ? .infinity : nil, alignment: .trailing)
+                        .modifier(FocusSection(isOn: isAlone))
+                        .frame(height: TopLine.center * 2)
+                        .ignoresSafeArea(edges: .top)
+                }
             }
             .task {
                 try? await Task.sleep(for: .seconds(1))
@@ -148,7 +151,7 @@ private struct WithPlayingButton: ViewModifier {
 extension View {
     /// For the scroll view that is the whole page.
     func pageScroll() -> some View { modifier(PageScroll()) }
-    func playingButton(isAlone: Bool = false) -> some View { modifier(WithPlayingButton(isAlone: isAlone)) }
+    func playingButton(isAlone: Bool = false, isShown: Bool = true) -> some View { modifier(WithPlayingButton(isAlone: isAlone, isShown: isShown)) }
 }
 
 /// A page with a title and buttons, which scrolls unless a tab row does that.

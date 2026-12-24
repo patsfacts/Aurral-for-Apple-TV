@@ -147,6 +147,7 @@ struct MainScreen: View {
                 .safeAreaPadding(.leading, MenuStrip.room)
                 // Nothing on the page can take the focus while the menu is open.
                 .disabled(menu.isOpen)
+                .accessibilityHidden(menu.isOpen)
                 .overlay { Color.black.opacity(menu.isOpen ? 0.42 : 0).ignoresSafeArea().allowsHitTesting(false).animation(MenuStrip.ease, value: menu.isOpen) }
                 .environment(\.pageMenu, PageMenu(menu: menu, place: place))
                 .environment(\.openPage, OpenPage(navigator: navigator))
@@ -162,7 +163,8 @@ struct MainScreen: View {
 
     @ViewBuilder private func page(_ place: Place) -> some View {
         switch place {
-        case .search: NavigationStack { SearchScreen() }.playingButton(isAlone: true)
+        // tvOS shows its dictation hint where the button would be.
+        case .search: NavigationStack { SearchScreen() }.playingButton(isShown: false)
         case .favorites: FavoritesScreen().playingButton()
         case .library: LibraryScreen(tab: $libraryTab).playingButton()
         case .flows: PlaylistsScreen(showsFlows: true).playingButton(isAlone: true)

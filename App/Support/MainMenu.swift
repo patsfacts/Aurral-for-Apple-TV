@@ -111,7 +111,10 @@ struct MenuStrip: View {
                     .buttonStyle(MenuRowStyle(symbol: item.symbol, isCurrent: item.id == place, isOpen: menu.isOpen))
                     .focused($focused, equals: item.id)
                     .disabled(!menu.isOpen && item.id != place)
+                    // While it's closed the name isn't drawn, and the icon's would be read.
+                    .accessibilityLabel(item.title)
                     .accessibilityAddTraits(item.id == place ? .isSelected : [])
+                    .accessibilityHidden(!menu.isOpen && item.id != place)
             }
         }
         .padding(10)

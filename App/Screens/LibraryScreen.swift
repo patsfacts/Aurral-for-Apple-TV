@@ -11,6 +11,7 @@ struct LibraryScreen: View {
     @State private var hero: Album?
     @State private var decades: [Decade] = []
     @State private var decadesAt: Int?
+    @State private var anniversaries: [(album: Album, years: Int)] = []
     @State private var error: String?
     @State private var attempt = 0
     @State private var loadedAt: (date: Date, plays: Int, arrivals: Int)?
@@ -34,7 +35,6 @@ struct LibraryScreen: View {
                     }
                     if decades.count > 1 { Shelf(title: "Decades", items: decades, page: Page.decade, isTiled: true) { DecadeTile(decade: $0) } }
                     if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
-                    let anniversaries = decades.anniversaries()
                     if !anniversaries.isEmpty {
                         Shelf(title: "Released on this day", items: anniversaries.map(\.album), page: Page.album) { album in
                             Card(title: album.title, subtitle: anniversaries.first { $0.album == album }.map { $0.years == 1 ? "A year ago" : "\($0.years) years ago" }, imagePath: album.coverPath)
@@ -70,6 +70,7 @@ struct LibraryScreen: View {
             let arrivals = model.activity.arrivals
             guard home != nil, decadesAt != arrivals, let found = try? await model.load({ try await $0.decades() }) else { return }
             decades = found
+            anniversaries = found.anniversaries()
             decadesAt = arrivals
         }
     }

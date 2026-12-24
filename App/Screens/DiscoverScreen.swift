@@ -85,7 +85,7 @@ struct DiscoverScreen: View {
         if !topics.isEmpty {
             VStack(alignment: .leading, spacing: 34) {
                 Text(title).titleStyle(38)
-                CardGrid(items: topics, page: Page.topic) { Card(title: $0.name, imagePath: $0.imagePath, width: 260) }
+                CardGrid(items: topics, page: Page.topic) { Card(title: $0.name, imagePath: $0.imagePath, width: SixAcross.main.width) }
             }
         }
     }
@@ -236,9 +236,9 @@ private struct ReleasesPage: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 600)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6), spacing: 60) {
+                LazyVGrid(columns: SixAcross.main.columns, spacing: 60) {
                     ForEach(list.items) { album in
-                        Button { openPage(.catalogAlbum(album)) } label: { Card(album, showsRelease: true, width: 260) }
+                        Button { openPage(.catalogAlbum(album)) } label: { Card(album, showsRelease: true, width: SixAcross.main.width) }
                             .buttonStyle(.borderless)
                             .onAppear { list.reached(album) }
                     }

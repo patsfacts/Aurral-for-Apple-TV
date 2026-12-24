@@ -45,13 +45,13 @@ struct FavoritesScreen: View {
                 }
             }
         case .tracks: if found.songs.isEmpty { nothing("favorite tracks") } else { songs(found.songs) }
-        case .albums: if found.albums.isEmpty { nothing("favorite albums") } else { CardGrid(items: found.albums, page: Page.album) { Card($0, width: 260) } }
-        case .artists: if found.artists.isEmpty { nothing("favorite artists") } else { CardGrid(items: found.artists, page: Page.artist) { Card($0, width: 260) } }
+        case .albums: if found.albums.isEmpty { nothing("favorite albums") } else { CardGrid(items: found.albums, page: Page.album) { Card($0, width: SixAcross.main.width) } }
+        case .artists: if found.artists.isEmpty { nothing("favorite artists") } else { CardGrid(items: found.artists, page: Page.artist) { Card($0, width: SixAcross.main.width) } }
         case .playlists:
             if found.playlists.isEmpty {
                 nothing("favorite playlists", "Playlists from Discover that you favorite on your phone or computer show up here.")
             } else {
-                CardGrid(items: found.playlists, page: Page.browse) { Card($0, width: 260) }
+                CardGrid(items: found.playlists, page: Page.browse) { Card($0, width: SixAcross.main.width) }
             }
         }
     }

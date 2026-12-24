@@ -2,7 +2,7 @@ import AurralKit
 import Observation
 import SwiftUI
 
-/// How much is downloading, for the sidebar, and what has just arrived.
+/// How much is downloading, for the main menu, and what has just arrived.
 /// Checked now and then.
 @Observable
 final class ActivityMonitor {

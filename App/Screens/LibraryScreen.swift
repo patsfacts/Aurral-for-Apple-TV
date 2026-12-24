@@ -58,9 +58,9 @@ struct LibraryScreen: View {
             ContentUnavailableView("No genres yet", systemImage: "guitars").frame(maxWidth: .infinity, minHeight: 700)
         } else {
             PageFrame(title: "Genres") {} content: {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(400), spacing: 40), count: 4), alignment: .leading, spacing: 40) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(390), spacing: 40), count: 4), alignment: .leading, spacing: 40) {
                     ForEach(genres) { genre in
-                        Button { openPage(.genre(genre)) } label: { GenreTile(genre: genre) }.buttonStyle(.card)
+                        Button { openPage(.genre(genre)) } label: { GenreTile(genre: genre, width: 390) }.buttonStyle(.card)
                     }
                 }
                 .focusSection()
@@ -154,7 +154,8 @@ private extension View {
                 ArtworkBackdrop(path: path, shade: 0.35)
                     .frame(width: 1920, height: 700)
                     .mask { LinearGradient(stops: [.init(color: .black, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-                    .offset(y: -TopLine.height)
+                    // To the edges of the screen, behind the menu too.
+                    .offset(x: -MenuStrip.room / 2, y: -TopLine.height)
             }
     }
 }

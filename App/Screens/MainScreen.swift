@@ -44,6 +44,7 @@ struct MainScreen: View {
     @State private var discoverTab = DiscoverTab.home
     @State private var libraryTab = LibraryTab.overview
     @State private var navigator = Navigator()
+    @State private var menu = MainMenu()
 
     var body: some View {
         NavigationStack(path: $navigator.path) {
@@ -124,6 +125,7 @@ struct MainScreen: View {
     }
 
     private func go(to new: Place) {
+        menu.leave()
         let inDiscover: [Place: DiscoverTab] = [.discover: .home, .explore: .explore, .releases: .releases, .trending: .trending]
         let inLibrary: [Place: LibraryTab] = [.library: .overview, .albums: .albums, .artists: .artists, .songs: .tracks, .genres: .genres]
         if let tab = inDiscover[new] {
@@ -140,22 +142,49 @@ struct MainScreen: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $place) {
-            Tab(value: Place.search, role: .search) { NavigationStack { SearchScreen() }.playingButton(isAlone: true) }
-            TabSection {
-                Tab("Discover", systemImage: "sparkles", value: Place.discover) { DiscoverScreen(tab: $discoverTab) { go(to: .library) }.playingButton() }
-                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen().playingButton() }
-                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen(tab: $libraryTab).playingButton() }
-                if model.abilities.usesFlows { Tab("Flows", systemImage: "water.waves", value: Place.flows) { PlaylistsScreen(showsFlows: true).playingButton(isAlone: true) } }
-            }
-            TabSection {
-                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen().playingButton(isAlone: true) }
-            }
-            TabSection {
-                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { go(to: .discover) }.playingButton(isAlone: true) }
-                Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen().playingButton(isAlone: true) }
-            }
+        PageHost(choice: place, menu: menu) { place in
+            page(place)
+                .safeAreaPadding(.leading, MenuStrip.room)
+                // Nothing on the page can take the focus while the menu is open.
+                .disabled(menu.isOpen)
+                .overlay { Color.black.opacity(menu.isOpen ? 0.42 : 0).ignoresSafeArea().allowsHitTesting(false).animation(MenuStrip.ease, value: menu.isOpen) }
+                .environment(\.pageMenu, PageMenu(menu: menu, place: place))
+                .environment(\.openPage, OpenPage(navigator: navigator))
+                .environment(model)
+                .environment(model.player)
+                .environment(model.images)
+        } strip: {
+            MenuStrip(items: items, menu: menu, place: $place)
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .ignoresSafeArea()
+        .onChange(of: model.abilities.usesFlows) { if !model.abilities.usesFlows, place == .flows { place = .discover } }
+    }
+
+    @ViewBuilder private func page(_ place: Place) -> some View {
+        switch place {
+        case .search: NavigationStack { SearchScreen() }.playingButton(isAlone: true)
+        case .favorites: FavoritesScreen().playingButton()
+        case .library: LibraryScreen(tab: $libraryTab).playingButton()
+        case .flows: PlaylistsScreen(showsFlows: true).playingButton(isAlone: true)
+        case .playlists: PlaylistsScreen().playingButton(isAlone: true)
+        case .activity: ActivityScreen { go(to: .discover) }.playingButton(isAlone: true)
+        case .settings: SettingsScreen().playingButton(isAlone: true)
+        default: DiscoverScreen(tab: $discoverTab) { go(to: .library) }.playingButton()
+        }
+    }
+
+    private var items: [MenuItem] {
+        var items = [
+            MenuItem(id: .search, title: "Search", symbol: "magnifyingglass"),
+            MenuItem(id: .discover, title: "Discover", symbol: "sparkles"),
+            MenuItem(id: .favorites, title: "Favorites", symbol: "heart"),
+            MenuItem(id: .library, title: "Library", symbol: "books.vertical"),
+        ]
+        if model.abilities.usesFlows { items.append(MenuItem(id: .flows, title: "Flows", symbol: "water.waves")) }
+        return items + [
+            MenuItem(id: .playlists, title: "Playlists", symbol: "music.note.list"),
+            MenuItem(id: .activity, title: model.activity.title, symbol: "arrow.down.to.line"),
+            MenuItem(id: .settings, title: "Settings", symbol: "gearshape"),
+        ]
     }
 }

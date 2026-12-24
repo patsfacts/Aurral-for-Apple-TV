@@ -10,7 +10,7 @@ struct AlbumsScreen: View {
             let result = try await model.load { try await $0.albums(sort: sort, page: page) }
             return (result.items, result.hasMore)
         } card: {
-            Card($0, width: 260)
+            Card($0, width: SixAcross.main.width)
         } buttons: {}
     }
 }
@@ -24,7 +24,7 @@ struct ArtistsScreen: View {
             let result = try await model.load { try await $0.artists(sort: sort, page: page) }
             return (result.items, result.hasMore)
         } card: {
-            Card($0, width: 260)
+            Card($0, width: SixAcross.main.width)
         } buttons: {}
     }
 }
@@ -40,7 +40,7 @@ struct GenreScreen: View {
             let result = try await model.load { try await $0.albums(sort: sort, page: page, genre: genre.name) }
             return (result.items, result.hasMore)
         } card: {
-            Card($0, width: 260)
+            Card($0, width: SixAcross.full.width)
         } buttons: {
             PlayButtons { try await model.play(SongQuery(sort: .artist, genre: genre.name), shuffled: $0) }
         }
@@ -51,6 +51,7 @@ struct GenreScreen: View {
 /// A genre in its own color, which is always the same one.
 struct GenreTile: View {
     let genre: LibraryGenre
+    var width: CGFloat = 400
 
     var body: some View {
         let hue = Double(genre.name.unicodeScalars.reduce(5) { ($0 * 31 + Int($1.value)) % 997 }) / 997
@@ -61,7 +62,7 @@ struct GenreTile: View {
         }
         .foregroundStyle(.white)
         .padding(28)
-        .frame(width: 400, height: 220, alignment: .leading)
+        .frame(width: width, height: 220, alignment: .leading)
         .background {
             LinearGradient(colors: [Color(hue: hue, saturation: 0.68, brightness: 0.58), Color(hue: (hue + 0.09).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
@@ -90,7 +91,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     @State private var opened: Item.ID?
     @FocusState private var focused: Item.ID?
 
-    private let columns = Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6)
+    private var columns: [GridItem] { (tabRow == nil ? SixAcross.full : .main).columns }
 
     var body: some View {
         PageFrame(title: title) {

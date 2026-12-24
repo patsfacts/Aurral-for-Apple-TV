@@ -54,17 +54,19 @@ struct PlaylistsScreen: View {
         .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($focused, opened ?? shown.first?.id, priority: .userInitiated)
+        // Only for coming Back to it. After that, Back goes to the top.
+        .onChange(of: focused) { if focused != nil { opened = nil } }
         .task(id: attempt) { await load() }
     }
 
     private func grid(_ playlists: [Playlist]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(320), spacing: 40, alignment: .top), count: 5), spacing: 60) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(304), spacing: 40, alignment: .top), count: 5), spacing: 60) {
             ForEach(playlists) { playlist in
                 Button {
                     opened = playlist.id
                     openPage(.playlist(playlist))
                 } label: {
-                    Card(playlist)
+                    Card(playlist, width: 304)
                 }
                 .buttonStyle(.borderless)
                 .focused($focused, equals: playlist.id)

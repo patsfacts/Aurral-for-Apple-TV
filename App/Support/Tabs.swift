@@ -11,23 +11,21 @@ extension EnvironmentValues {
     @Entry var tabRow: TabRow?
 }
 
-/// Where things sit on the line at the top of the screen, which the menu's own
-/// label is on too.
+/// Where things sit on the line at the top of the screen.
 enum TopLine {
     static let center: CGFloat = 82
     /// Down to where a page begins.
     static let height: CGFloat = 132
-    /// Clear of the longest label.
-    static let tabs: CGFloat = 290
 }
 
-/// A main item with its pages as tabs, on one line between the menu's label and
-/// what's playing. Moving along them only highlights; Select opens one. They
-/// scroll away with the page, and Back brings them up again.
+/// A main item with its pages as tabs, on one line with what's playing. Moving
+/// along them only highlights; Select opens one. They scroll away with the
+/// page, and Back brings them up again.
 struct TabbedPage<Choice: Hashable & CaseIterable & RawRepresentable, Content: View>: View where Choice.RawValue == String {
     @Binding var tab: Choice
     @ViewBuilder let content: (Choice) -> Content
 
+    @Environment(\.pagePlace) private var place
     @State private var row = TabRow()
     @FocusState private var focused: Choice?
 
@@ -46,14 +44,15 @@ struct TabbedPage<Choice: Hashable & CaseIterable & RawRepresentable, Content: V
                 .focusSection()
                 // From below, the open one rather than the nearest.
                 .defaultFocus($focused, tab, priority: .userInitiated)
-                .padding(.leading, TopLine.tabs - 80)
+                // The row's own edge is outside its words.
+                .padding(.leading, -4)
                 .frame(height: 60)
                 .padding(.top, TopLine.center - 30)
                 .frame(height: TopLine.height, alignment: .top)
                 .zIndex(1)
                 content(tab)
                     .frame(maxWidth: .infinity, minHeight: 700, alignment: .top)
-                    .onExitCommand { focused = tab }
+                    .onExitCommand(perform: place?.isAway == true ? { focused = tab } : nil)
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -96,6 +95,8 @@ final class PagePlace {
 
 extension EnvironmentValues {
     @Entry var pagePlace: PagePlace?
+    /// On the main pages only, which have it beside them.
+    @Entry var pageMenu: PageMenu?
 }
 
 private struct PageScroll: ViewModifier {
@@ -112,6 +113,7 @@ private struct PageScroll: ViewModifier {
 private struct WithPlayingButton: ViewModifier {
     /// Nothing else is on the top line, so Up from anywhere finds it.
     let isAlone: Bool
+    @Environment(\.pageMenu) private var menu
     @State private var place = PagePlace()
     @State private var isReady = false
 
@@ -132,6 +134,14 @@ private struct WithPlayingButton: ViewModifier {
                 try? await Task.sleep(for: .seconds(1))
                 isReady = true
             }
+            // Any other page is closed by Back.
+            .onExitCommand(perform: menu.map { menu in { goBack(menu) } })
+    }
+
+    /// To the top of the page first, and from there to the menu.
+    private func goBack(_ menu: PageMenu) {
+        guard place.isAway else { return menu.open() }
+        menu.returnToTop()
     }
 }
 
@@ -180,7 +190,15 @@ private struct FocusSection: ViewModifier {
     func body(content: Content) -> some View { if isOn { content.focusSection() } else { content } }
 }
 
-/// Six across, for lists that are here in full.
+/// Cards six across, which are a little smaller beside the menu.
+struct SixAcross {
+    let width: CGFloat, spacing: CGFloat
+    static let main = SixAcross(width: 250, spacing: 36)
+    static let full = SixAcross(width: 260, spacing: 40)
+    var columns: [GridItem] { Array(repeating: GridItem(.fixed(width), spacing: spacing, alignment: .top), count: 6) }
+}
+
+/// Six across on a main page, for lists that are here in full.
 struct CardGrid<Item: Identifiable, Label: View>: View {
     let items: [Item]
     let page: (Item) -> Page
@@ -188,7 +206,7 @@ struct CardGrid<Item: Identifiable, Label: View>: View {
     @Environment(\.openPage) private var openPage
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6), spacing: 60) {
+        LazyVGrid(columns: SixAcross.main.columns, spacing: 60) {
             ForEach(items) { item in
                 Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
             }

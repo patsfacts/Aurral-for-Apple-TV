@@ -34,6 +34,8 @@ struct SettingsScreen: View {
             }
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
+            // Down from Now Playing, which is beside the rows more than over them.
+            .focusSection()
             .padding(.vertical, 60)
         }
         .pageScroll()

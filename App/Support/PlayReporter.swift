@@ -1,5 +1,6 @@
 import AurralKit
 import Foundation
+import TVServices
 
 /// Tells Aurral what was played, so it reaches Recently played and
 /// recommendations. Plays wait here until the server has them.
@@ -43,6 +44,7 @@ final class PlayReporter {
                 do {
                     try await client.report(next.play)
                     sent += 1
+                    TVTopShelfContentProvider.topShelfContentDidChange()
                 } catch AurralError.server(let status, _) where (400..<500).contains(status) {
                     // The server will never take this one, so don't let it block the rest.
                 } catch {

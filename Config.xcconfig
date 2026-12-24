@@ -1,6 +1,7 @@
 // The app's identity, in one place so it's easy to change.
 APP_DISPLAY_NAME = Aurral
-PRODUCT_BUNDLE_IDENTIFIER = xyz.patmcd.aurral-tv
+APP_IDENTIFIER = xyz.patmcd.aurral-tv
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_IDENTIFIER)
 MARKETING_VERSION = 0.1
 CURRENT_PROJECT_VERSION = 1
 

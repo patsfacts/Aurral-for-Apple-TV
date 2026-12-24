@@ -2,6 +2,7 @@ import AurralKit
 import Observation
 import PlaybackKit
 import SwiftUI
+import TVServices
 
 @Observable
 final class AppModel {
@@ -40,6 +41,7 @@ final class AppModel {
     }
 
     init() {
+        Keychain.share()
         session = Keychain.load()
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
         player.onListening = { [weak self] item in self?.song(for: item).map { if !$0.isPreview { self?.plays.listening(to: $0) } } }
@@ -82,6 +84,7 @@ final class AppModel {
 
     private func sessionChanged() {
         images.client = client
+        TVTopShelfContentProvider.topShelfContentDidChange()
         favorites.reset(client)
         activity.use(client)
         connect.use(client)

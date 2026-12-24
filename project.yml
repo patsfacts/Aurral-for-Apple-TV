@@ -15,13 +15,19 @@ targets:
   AurralTV:
     type: application
     platform: tvOS
-    sources: [App]
+    sources: [App, Shared]
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
     dependencies:
       - package: AurralKit
       - package: PlaybackKit
+      - target: TopShelf
+    # Lets the Top Shelf use the app's session.
+    entitlements:
+      path: App/Support/AurralTV.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)$(APP_IDENTIFIER).shared]
     info:
       path: App/Support/Info.plist
       properties:
@@ -38,6 +44,35 @@ targets:
         # People run Aurral at any address, often without HTTPS.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+  TopShelf:
+    type: tv-app-extension
+    platform: tvOS
+    sources: [TopShelf, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_IDENTIFIER).TopShelf
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        # In the tvOS 27.3 simulator, Xcode's usual entry point for these does nothing.
+        "OTHER_LDFLAGS[sdk=appletvsimulator*]": $(inherited) -e _NSExtensionMain
+    dependencies:
+      - package: AurralKit
+      - sdk: TVServices.framework
+    entitlements:
+      path: TopShelf/TopShelf.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)$(APP_IDENTIFIER).shared]
+    info:
+      path: TopShelf/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.tv-top-shelf
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).TopShelfProvider
 schemes:
   AurralTV:
     build:

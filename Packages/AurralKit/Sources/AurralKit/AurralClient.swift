@@ -163,6 +163,12 @@ public struct AurralClient: Sendable {
         return request
     }
 
+    /// For the system to fetch, which can't be given a header.
+    public func sharedImageURL(_ path: String) -> URL? {
+        guard path.hasPrefix("/api/") else { return path.hasPrefix("https://") ? URL(string: path) : nil }
+        return url(String(path.dropFirst(4)), query: ["token": token ?? ""])
+    }
+
     // MARK: Plumbing
 
     private func url(_ path: String, query: [String: String] = [:]) -> URL {

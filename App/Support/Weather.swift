@@ -42,12 +42,15 @@ struct Landing {
         return frame.minY + radius * (1 - sqrt(1 - turn * turn))
     }
 
+    /// Deep snow is uneven along the top.
+    func limit(at x: CGFloat) -> CGFloat { depth > 30 ? depth * (0.8 + 0.2 * sin(x / 58 + 1)) : depth }
+
     /// The most snow that stays put here: less towards the ends, and none where
     /// a corner gets too steep.
     func hold(at x: CGFloat) -> CGFloat {
         let steepest = 0.8, start = radius * (1 - steepest), edge = min(x, frame.width - x) - max(start, 2)
         let lean = turn(at: x) / steepest
-        return edge > 0 ? min(depth, sqrt(edge) * 6.5) * sqrt(max(0, 1 - lean * lean)) : 0
+        return edge > 0 ? min(limit(at: x), sqrt(edge) * 6.5) * sqrt(max(0, 1 - lean * lean)) : 0
     }
 }
 
@@ -63,12 +66,14 @@ extension View {
 
     /// Things fall behind the words and settle in front. Where there's no gap
     /// behind the content, everything goes in front.
-    func surprises(inFront: Bool = false, isHidden: Bool = false) -> some View { modifier(Surprises(isAllInFront: inFront, isHidden: isHidden)) }
+    /// Snow on the ground stays below `groundCap`, where there are controls.
+    func surprises(inFront: Bool = false, isHidden: Bool = false, groundCap: CGFloat? = nil) -> some View { modifier(Surprises(isAllInFront: inFront, isHidden: isHidden, groundCap: groundCap)) }
 }
 
 private struct Surprises: ViewModifier {
     let isAllInFront: Bool
     let isHidden: Bool
+    let groundCap: CGFloat?
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("surprises") private var isOn = true
@@ -81,7 +86,7 @@ private struct Surprises: ViewModifier {
                 // Stays while anything is left to melt.
                 if !isHidden, kind != nil || !isClear {
                     WeatherLayer(kind: kind, isPlaying: model.deck.isPlaying, song: item?.mediaKey, ledges: ledges.map { Landing(id: $0.id, depth: $0.isShaken ? 0 : $0.depth, frame: area[$0.bounds], radius: $0.radius) },
-                                 falling: falling, settled: settled)
+                                 groundCap: groundCap, falling: falling, settled: settled)
                 }
             }
             .ignoresSafeArea()
@@ -105,15 +110,16 @@ private struct WeatherLayer: View {
     let isPlaying: Bool
     let song: String?
     let ledges: [Landing]
+    let groundCap: CGFloat?
     let falling: Bool
     let settled: Bool
 
     var body: some View {
         TimelineView(.animation) { time in
             Canvas { context, size in
-                if settled { Weather.shared.advance(to: time.date, size: size, kind: kind, isPlaying: isPlaying, song: song, ledges: ledges) }
+                if settled { Weather.shared.advance(to: time.date, size: size, kind: kind, isPlaying: isPlaying, song: song, ledges: ledges, groundCap: groundCap) }
                 if falling { Weather.shared.drawFalling(in: context, size: size) }
-                if settled { Weather.shared.drawSettled(in: context, size: size, ledges: ledges) }
+                if settled { Weather.shared.drawSettled(in: context, size: size, ledges: ledges, groundCap: groundCap) }
             }
         }
     }
@@ -165,6 +171,7 @@ final class Weather {
     private var slides: [Flake] = []
     /// How deep the snow is along each ledge.
     private var drifts: [String: [CGFloat]] = [:]
+    private var ground = Snowbank()
     private var drops: [Drop] = []
     private var splashes: [Splash] = []
     private var stars: [Star] = []
@@ -177,9 +184,9 @@ final class Weather {
     /// How far along the sunrise is.
     private var sunrise: CGFloat = 0
 
-    var isBusy: Bool { strength > 0.02 || !flakes.isEmpty || !slides.isEmpty || drifts.values.contains { $0.contains { $0 > 0.5 } } }
+    var isBusy: Bool { strength > 0.02 || !flakes.isEmpty || !slides.isEmpty || !ground.isEmpty || drifts.values.contains { $0.contains { $0 > 0.5 } } }
 
-    func advance(to now: Date, size: CGSize, kind new: Surprise?, isPlaying: Bool, song newSong: String?, ledges: [Landing]) {
+    func advance(to now: Date, size: CGSize, kind new: Surprise?, isPlaying: Bool, song newSong: String?, ledges: [Landing], groundCap: CGFloat? = nil) {
         let step = CGFloat(min(0.05, max(0, now.timeIntervalSince(last))))
         last = now
         guard step > 0 else { return }
@@ -189,7 +196,10 @@ final class Weather {
             kind = new
         }
         if song != newSong {
-            if song != nil, new == .snow { shake("artwork", leaving: 0.2, ledges) }
+            if song != nil, new == .snow {
+                shake("artwork", leaving: 0.2, ledges)
+                ground.blow()
+            }
             if new == .balloons { released = 0 }
             song = newSong
         }
@@ -197,7 +207,7 @@ final class Weather {
         pace += ((isPlaying ? 1 : 0.08) - pace) * min(1, step * 2.5)
         let step2 = step * pace
         clock += step2
-        snow(step, step2, size, ledges, isFalling: new == .snow)
+        snow(step, step2, size, ledges, groundCap, isFalling: new == .snow)
         guard let kind, kind != .snow, strength > 0.01 else { return }
         switch kind {
         case .rain, .purpleRain: rain(step2, size, ledges, isFalling: new != nil)
@@ -222,11 +232,11 @@ final class Weather {
                      speed: isNear ? .random(in: 85...165) : .random(in: 40...75), phase: .random(in: 0...(.pi * 2)), isNear: isNear)
     }
 
-    private func snow(_ real: CGFloat, _ step: CGFloat, _ size: CGSize, _ ledges: [Landing], isFalling: Bool) {
-        guard isFalling || !flakes.isEmpty || !drifts.isEmpty else { return }
+    private func snow(_ real: CGFloat, _ step: CGFloat, _ size: CGSize, _ ledges: [Landing], _ groundCap: CGFloat?, isFalling: Bool) {
+        guard isFalling || !flakes.isEmpty || !drifts.isEmpty || !ground.isEmpty else { return }
+        ground.advance(real: real, step: step, size: size, isFalling: isFalling)
         if isFalling, flakes.count < 260 { flakes += (0..<min(6, 260 - flakes.count)).map { _ in flake(in: size, anywhere: flakes.count < 200) } }
-        let wind = sin(clock * 0.13) * 26
-        let shelves = shelves(ledges, size)
+        let gust = ground.wind
         for ledge in ledges where ledge.depth == 0 { shake(ledge.id, leaving: 0, ledges) }
         slides = slides.compactMap { flake in
             var flake = flake
@@ -235,7 +245,7 @@ final class Weather {
             flake.radius -= real * 1.5
             return flake.radius > 0.4 && flake.y < size.height ? flake : nil
         }
-        for shelf in shelves {
+        for shelf in ledges {
             let count = max(2, Int(shelf.frame.width / Self.column) + 1)
             if drifts[shelf.id]?.count != count { drifts[shelf.id] = Array(repeating: drifts[shelf.id].map { $0.reduce(0, +) / CGFloat($0.count) } ?? 0, count: count) }
         }
@@ -244,16 +254,22 @@ final class Weather {
             // Once the song is over, what's left clears quickly.
             if !isFalling, flake.y < 0 { return nil }
             flake.y += flake.speed * step * (isFalling ? 1 : 2.6)
-            flake.x += (wind + sin(flake.phase + clock * 1.3) * 22) * step
+            flake.x += (sin(clock * 0.13) * 26 + sin(flake.phase + clock * 1.3) * 22) * step + gust * real
+            // What the wind carries off comes in again on the other side.
+            if gust > 0, flake.x > size.width + 70 { flake.x -= size.width + 130 }
             if flake.isNear, isFalling {
-                for shelf in shelves where shelf.depth > 0 && flake.x >= shelf.frame.minX && flake.x <= shelf.frame.maxX {
+                for shelf in ledges where shelf.depth > 0 && flake.x >= shelf.frame.minX && flake.x <= shelf.frame.maxX {
                     let place = min(Int((flake.x - shelf.frame.minX) / Self.column), drifts[shelf.id]!.count - 1)
                     let x = flake.x - shelf.frame.minX
                     let top = shelf.surface(at: x) - min(drifts[shelf.id]![place], shelf.hold(at: x))
                     if flake.y >= top, flake.y - flake.speed * step <= top + 10 {
-                        settle(on: shelf.id, at: place, area: flake.radius * flake.radius * 4.5, depth: shelf.depth)
+                        settle(on: shelf.id, at: place, area: flake.radius * flake.radius * 4.5, depth: shelf.limit(at: x))
                         return self.flake(in: size, anywhere: false)
                     }
+                }
+                if flake.x >= 0, flake.x <= size.width, flake.y >= size.height - ground.height(at: flake.x, below: groundCap) {
+                    ground.land(at: flake.x, area: flake.radius * flake.radius * 4.5)
+                    return self.flake(in: size, anywhere: false)
                 }
             }
             guard flake.y > size.height + 14 else { return flake }
@@ -264,7 +280,7 @@ final class Weather {
     }
 
     private func shelves(_ ledges: [Landing], _ size: CGSize) -> [Landing] {
-        ledges + [Landing(id: "ground", depth: 96, frame: CGRect(x: 0, y: size.height, width: size.width, height: 1))]
+        ledges + [Landing(id: "ground", depth: 0, frame: CGRect(x: 0, y: size.height, width: size.width, height: 1))]
     }
 
     private func settle(on id: String, at place: Int, area: CGFloat, depth: CGFloat) {
@@ -408,8 +424,9 @@ final class Weather {
 
     // MARK: Drawing
 
-    func drawSettled(in context: GraphicsContext, size: CGSize, ledges: [Landing]) {
-        for shelf in shelves(ledges, size) { if let drift = drifts[shelf.id] { heap(drift, on: shelf, in: context) } }
+    func drawSettled(in context: GraphicsContext, size: CGSize, ledges: [Landing], groundCap: CGFloat?) {
+        ground.draw(in: context, size: size, below: groundCap)
+        for shelf in ledges { if let drift = drifts[shelf.id] { heap(drift, on: shelf, in: context) } }
         var sliding = Path()
         for flake in slides { sliding.addEllipse(in: CGRect(x: flake.x - flake.radius, y: flake.y - flake.radius, width: flake.radius * 2, height: flake.radius * 2)) }
         context.fill(sliding, with: .color(.white.opacity(0.9)))
@@ -538,7 +555,7 @@ final class Weather {
 
     private func heap(_ drift: [CGFloat], on ledge: Landing, in context: GraphicsContext) {
         guard let deepest = drift.max(), deepest > 0.6 else { return }
-        let frame = ledge.frame, isGround = frame.minX <= 0
+        let frame = ledge.frame
         // Every column along the flat, and closer together around the corners.
         let corner = stride(from: 0, to: ledge.radius, by: 2).map(\.self)
         let flat = drift.indices.map { CGFloat($0) * Self.column }.filter { $0 >= ledge.radius && $0 <= frame.width - ledge.radius }
@@ -548,7 +565,7 @@ final class Weather {
             return drift[low] + (drift[high] - drift[low]) * (place - CGFloat(low))
         }
         let surface = places.map { CGPoint(x: frame.minX + $0, y: ledge.surface(at: $0) + 1) }
-        let points = places.map { CGPoint(x: frame.minX + $0, y: ledge.surface(at: $0) + 1 - (isGround ? depth($0) : min(depth($0), ledge.hold(at: $0)))) }
+        let points = places.map { CGPoint(x: frame.minX + $0, y: ledge.surface(at: $0) + 1 - min(depth($0), ledge.hold(at: $0))) }
         guard let first = points.first, let last = points.last else { return }
         var path = Path()
         path.move(to: surface[0])

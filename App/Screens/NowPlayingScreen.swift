@@ -208,7 +208,7 @@ private struct PlayerPage: ViewModifier {
         ZStack { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .connectNotices()
-            .surprises()
+            .surprises(groundCap: 96)
             .background { ArtworkBackdrop(path: player.current?.artworkPath) }
     }
 }

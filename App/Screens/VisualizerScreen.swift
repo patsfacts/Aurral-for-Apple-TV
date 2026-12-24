@@ -43,19 +43,21 @@ struct VisualizerScreen: View {
                     }
                 }
                 .accessibilityLabel((deck.current.map { "\($0.title), \($0.artist). " } ?? "") + "Visualizer. Left and right change the picture.")
-            // Bottom right, where none of the pictures have words.
-            if let hint {
-                VisualizerHint(scene: scene, saysHow: hint == .full)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 80).padding(.bottom, 60)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
         }
         .frame(width: 1920, height: 1080)
         .ignoresSafeArea()
         // One of them is for keeping calm.
         .surprises(inFront: true, isHidden: scene == .drift)
+        // Bottom right, where none of the pictures have words, and over the snow.
+        .overlay(alignment: .bottomTrailing) {
+            if let hint {
+                VisualizerHint(scene: scene, saysHow: hint == .full)
+                    .padding(.trailing, 80).padding(.bottom, 60)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .ignoresSafeArea()
         .task(id: deck.current?.artworkPath) {
             guard let path = deck.current?.artworkPath else { return }
             let image = await images.image(path, size: .tiny)

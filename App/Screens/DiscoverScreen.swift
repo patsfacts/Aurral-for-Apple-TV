@@ -21,6 +21,11 @@ struct DiscoverScreen: View {
     @State private var loadedAt: Date?
     /// Shelves wait for the ones above them, so nothing moves once it shows.
     @State private var done: Set<Part> = []
+    /// Banners can turn up late. They wait until nobody is on the page.
+    @State private var showsOffer = false
+    @State private var showsWrapped = false
+    @FocusState private var isInside: Bool
+    @FocusState private var offerIsFocused: Bool
 
     private var playlists: [BrowsePlaylist] { discoveries + (explore?.suggested ?? []) + [charts?.songs].compactMap(\.self) }
     private var isEmpty: Bool { home?.artists.isEmpty != false && home?.releases.isEmpty != false && mixes.isEmpty && playlists.isEmpty }
@@ -40,7 +45,10 @@ struct DiscoverScreen: View {
     private func has(_ parts: Part...) -> Bool { done.isSuperset(of: parts) }
 
     private var forYou: some View {
-        VStack(alignment: .leading, spacing: 60) {
+        let offer = model.connect.offer, recap = model.isWrappedHidden ? nil : model.wrapped
+        return VStack(alignment: .leading, spacing: 60) {
+            if showsOffer, let offer { OfferBanner(offer: offer, focus: $offerIsFocused) }
+            if showsWrapped, let recap { WrappedBanner(recap: recap) }
             if isEmpty || !has(.home) {
                 nothing.frame(maxWidth: .infinity, minHeight: 700)
             } else {
@@ -53,8 +61,13 @@ struct DiscoverScreen: View {
                 }
             }
         }
-        .padding(.top, 30)
+        .padding(.top, showsOffer && offer != nil ? 0 : 30)
         .padding(.bottom, 60)
+        .focused($isInside)
+        .onChange(of: [offer != nil, recap != nil, isInside], initial: true) {
+            showsOffer = offer != nil && (showsOffer || !isInside)
+            showsWrapped = recap != nil && (showsWrapped || !isInside)
+        }
     }
 
     private var browse: some View {

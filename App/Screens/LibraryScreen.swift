@@ -160,7 +160,7 @@ private extension View {
 }
 
 /// What's playing on another device, or was left there, ready to carry on here.
-private struct OfferBanner: View {
+struct OfferBanner: View {
     let offer: Connect.Offer
     var focus: FocusState<Bool>.Binding
     @Environment(AppModel.self) private var model

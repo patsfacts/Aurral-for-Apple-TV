@@ -9,6 +9,7 @@ struct LibraryScreen: View {
     /// Drawn once each time the app opens, so Back returns to the same albums.
     @State private var explore: [Album] = []
     @State private var hero: Album?
+    @State private var decades: [Decade] = []
     @State private var error: String?
     @State private var attempt = 0
     @State private var loadedAt: (date: Date, plays: Int, arrivals: Int)?
@@ -30,6 +31,7 @@ struct LibraryScreen: View {
                     if home.genres.count > 1 {
                         Shelf(title: "Genres", items: Array(home.genres.prefix(20)), page: Page.genre, isTiled: true) { GenreTile(genre: $0) }
                     }
+                    if decades.count > 1 { Shelf(title: "Decades", items: decades, page: Page.decade, isTiled: true) { DecadeTile(decade: $0) } }
                     if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
                     shelf("Most played", home.mostPlayed)
                     shelf("Recently released", home.released)
@@ -88,7 +90,10 @@ struct LibraryScreen: View {
             let playing = model.player.current?.albumID
             hero = new.played.first { $0.id != playing } ?? hero ?? new.newest.first
             home = new
+            let hasNewAlbums = loadedAt?.arrivals != arrivals
             loadedAt = (.now, plays, arrivals)
+            // Reads the whole library, so only when there's something new.
+            if decades.isEmpty || hasNewAlbums, let found = try? await model.load({ try await $0.decades() }) { decades = found }
         } catch is CancellationError {
         } catch {
             if home == nil { self.error = error.explanation }

@@ -25,6 +25,15 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(albums.count == 144 && Set(albums.map(\.id)).count == 144)
     }
 
+    @Test func sortsTheLibraryIntoDecades() async throws {
+        let client = try await signedIn(), decades = try await client.decades()
+        #expect(decades.map(\.year) == [2020, 2010, 2000, 1990, 1980, 1970])
+        #expect(decades.map(\.albums.count).reduce(0, +) == 144)
+        #expect(decades.allSatisfy { decade in decade.albums.allSatisfy { $0.year?.hasPrefix("\(decade.year / 10)") == true } })
+        let mix = try await client.mix(of: decades[3].albums)
+        #expect(mix.count == 16 && mix.allSatisfy(\.isPlayable))
+    }
+
     @Test func readsTracksIncludingMissingOnes() async throws {
         let tracks = try await signedIn().tracks(albumID: "4")
         #expect(tracks.map(\.isPlayable) == [true, false, true])

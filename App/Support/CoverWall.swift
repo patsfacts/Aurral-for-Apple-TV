@@ -47,7 +47,7 @@ struct CoverWall: View {
     private func run() async {
         if !isCalm { withAnimation(.easeInOut(duration: 90).repeatForever(autoreverses: true)) { hasDrifted = true } }
         if covers.isEmpty {
-            let albums = try? await model.load { try await $0.albums(sort: .random, pageSize: 120) }.items
+            let albums = try? await model.load { try await $0.albums(sort: .random, pageSize: 100) }.items
             covers = (albums ?? []).compactMap(\.coverPath)
         }
         guard !covers.isEmpty, !Task.isCancelled else { return }

@@ -305,6 +305,7 @@ def ordered(rows, sort, direction, name, artist, plays):
     if sort == "artist": rows = sorted(rows, key=lambda r: artist(r).lower())
     if sort == "plays": rows = sorted(rows, key=lambda r: -plays(r)[0])
     if sort == "played": rows = sorted(rows, key=lambda r: -plays(r)[1])
+    if sort == "released": rows = sorted(rows, key=lambda r: r.get("releaseDate") or "", reverse=True)
     if sort == "random": rows = random.sample(rows, len(rows))
     return rows[::-1] if direction == "desc" else rows
 
@@ -903,7 +904,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"error": "Not found"})
 
     def library(self, query):
-        kind, page, size = query["kind"], int(query.get("page", 1)), int(query["pageSize"])
+        kind, page, size = query["kind"], int(query.get("page", 1)), min(100, int(query["pageSize"]))
         order = query.get("sort"), query.get("direction")
         if kind == "albums":
             rows = album_rows()

@@ -25,6 +25,7 @@ enum AppLink {
         case "upnext": self = .page(.panel(.upNext))
         case "review": self = .page(.review)
         case "devices": self = .page(.devices)
+        case "listening": self = .page(.listening)
         case "guess": self = .page(.guess)
         case "wrapped": self = .wrapped
         #if DEBUG

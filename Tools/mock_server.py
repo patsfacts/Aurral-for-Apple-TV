@@ -254,7 +254,7 @@ def cover(album, side=600):
 
 def album_row(i):
     title, artist, year, _ = ALBUMS[i]
-    return {"id": i + 1, "title": title, "albumArtist": artist, "releaseDate": f"{year}-01-01",
+    return {"id": i + 1, "title": title, "albumArtist": artist, "releaseDate": year + (time.strftime("-%m-%d") if i in (30, 55, 82) else "-01-01"),
             "artistId": ARTISTS.index(artist) + 1, "identityKey": f"album-key:{i + 1}", "releaseGroupMbid": mbid(artist, title),
             "userFavorite": f"album:album-key:{i + 1}" in STARRED,
             "coverUrl": f"/api/library/albums/{i + 1}/cover?v=1"}
@@ -346,6 +346,21 @@ LYRICS = {
     "2-0": {"synced": False, "lines": [{"value": v} for verse in range(1, 8) for v in
             (f"Verse {verse} of lyrics without timings", "Every line has the same weight", "Because nobody knows which is sung", "")]},
 }
+
+
+def person(span):
+    """Made-up listening, more of it over a longer time."""
+    more, pick = {"30d": 1, "6m": 6, "all": 31}[span], random.Random(3)
+    week = [int(more * max(0, pick.gauss(9 if (day < 5 and 17 <= hour < 23) or (day >= 5 and 9 <= hour < 24) else 3 if 7 <= hour < 17 else 0, 2))) for day in range(7) for hour in range(24)]
+    names = list(CATALOG)
+    stats = {"plays": sum(week), "minutes": sum(week) * 3.8, "artists": 48 * more, "hours": [0] * 24, "uniqueTracks": 260 * more, "streakDays": 9 + more, "albumPlayRate": 0.4, "heatmap": week,
+             "genres": [{"key": n, "name": n, "share": s} for n, s in (("indie rock", 0.31), ("dream pop", 0.22), ("jazz", 0.14), ("ambient", 0.09), ("soul", 0.05))],
+             "decades": [{"decade": d, "share": s} for d, s in ((1970, 0.08), (1980, 0.14), (1990, 0.31), (2000, 0.12), (2010, 0.2), (2020, 0.15))]}
+    if span != "all": stats["discoveryRate"] = 0.18
+    return {"id": 1, "username": "demo", "playlists": [], "topPlays": {
+        "artists": [{"name": n, "plays": more * (60 - i * 7), "mbid": mbid(n), "artworkUrl": f"/api/library/artists/{i + 1}/cover"} for i, n in enumerate(names)],
+        "albums": [{"title": CATALOG[n][1][0][0], "artist": n, "plays": more * (44 - i * 5), "mbid": mbid(n, CATALOG[n][1][0][0]), "artworkUrl": f"/api/library/albums/{i + 9}/cover"} for i, n in enumerate(names)],
+        "tracks": [{"title": q["title"], "artist": q["artist"], "plays": more * (20 - i), "mbid": None, "albumMbid": None, "owned": q if i != 2 else None} for i, q in enumerate(all_songs()[20:28])], "stats": stats}}
 
 
 def wrapped():
@@ -860,6 +875,8 @@ class Handler(BaseHTTPRequestHandler):
                 for id, client in CONNECT.clients.items():
                     if client["hello"]: CONNECT.tell(id, {"type": "player_command", "requestId": uuid.uuid4().hex, "fromClientId": "ws_mac", "command": json.loads(query["command"])})
             return self.reply(200, {})
+        if path == "/people/demo":
+            return self.reply(200, person(query.get("range", "30d")))
         if path == "/wrapped":
             return self.reply(200, wrapped())
         if path == "/play-queue":

@@ -34,6 +34,14 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(mix.count == 16 && mix.allSatisfy(\.isPlayable))
     }
 
+    @Test func readsListening() async throws {
+        let client = try await signedIn(), month = try await client.listening(by: "demo", over: .month), all = try await client.listening(by: "demo", over: .all)
+        #expect(month.plays > 0 && all.plays > month.plays && month.week.count == 168 && month.busiest != nil)
+        #expect(month.discoveries == 0.18 && all.discoveries == nil)
+        #expect(month.tracks.count == 8 && month.tracks.compactMap(\.song).count == 7)
+        #expect(month.decades.first?.name == "1970s" && month.genres.first?.name == "indie rock")
+    }
+
     @Test func readsTracksIncludingMissingOnes() async throws {
         let tracks = try await signedIn().tracks(albumID: "4")
         #expect(tracks.map(\.isPlayable) == [true, false, true])

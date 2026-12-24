@@ -10,6 +10,7 @@ struct LibraryScreen: View {
     @State private var explore: [Album] = []
     @State private var hero: Album?
     @State private var decades: [Decade] = []
+    @State private var decadesAt: Int?
     @State private var error: String?
     @State private var attempt = 0
     @State private var loadedAt: (date: Date, plays: Int, arrivals: Int)?
@@ -33,8 +34,19 @@ struct LibraryScreen: View {
                     }
                     if decades.count > 1 { Shelf(title: "Decades", items: decades, page: Page.decade, isTiled: true) { DecadeTile(decade: $0) } }
                     if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
+                    let anniversaries = decades.anniversaries()
+                    if !anniversaries.isEmpty {
+                        Shelf(title: "Released on this day", items: anniversaries.map(\.album), page: Page.album) { album in
+                            Card(title: album.title, subtitle: anniversaries.first { $0.album == album }.map { $0.years == 1 ? "A year ago" : "\($0.years) years ago" }, imagePath: album.coverPath)
+                        }
+                    }
                     shelf("Most played", home.mostPlayed)
                     shelf("Recently released", home.released)
+                    Button { openPage(.listening) } label: {
+                        Label("Your listening", systemImage: "chart.bar.fill").font(.system(size: 31, weight: .semibold)).padding(.horizontal, 20)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .focusSection()
                 }
                 .padding(.bottom, 60)
             } else {
@@ -52,6 +64,14 @@ struct LibraryScreen: View {
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($heroIsFocused, true)
         .task(id: [attempt, model.activity.arrivals]) { await load() }
+        // On its own, so it's tried again if this page was left too soon. Reads
+        // the whole library, so only when there's something new.
+        .task(id: [home == nil ? 0 : 1, model.activity.arrivals]) {
+            let arrivals = model.activity.arrivals
+            guard home != nil, decadesAt != arrivals, let found = try? await model.load({ try await $0.decades() }) else { return }
+            decades = found
+            decadesAt = arrivals
+        }
     }
 
     private func banner(_ album: Album, isPlayedBefore: Bool) -> some View {
@@ -90,10 +110,7 @@ struct LibraryScreen: View {
             let playing = model.player.current?.albumID
             hero = new.played.first { $0.id != playing } ?? hero ?? new.newest.first
             home = new
-            let hasNewAlbums = loadedAt?.arrivals != arrivals
             loadedAt = (.now, plays, arrivals)
-            // Reads the whole library, so only when there's something new.
-            if decades.isEmpty || hasNewAlbums, let found = try? await model.load({ try await $0.decades() }) { decades = found }
         } catch is CancellationError {
         } catch {
             if home == nil { self.error = error.explanation }

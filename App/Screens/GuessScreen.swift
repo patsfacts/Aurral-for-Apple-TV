@@ -6,6 +6,7 @@ import SwiftUI
 struct GuessScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
+    @Environment(\.scenePhase) private var phase
     @AppStorage("guessBest") private var best = 0
     @State private var game = GuessGame()
     @State private var isNewBest = false
@@ -35,6 +36,7 @@ struct GuessScreen: View {
         .animation(.easeInOut(duration: 0.35), value: game.stage)
         // Nothing else should start while there's a song to guess.
         .onPlayPauseCommand {}
+        .onChange(of: phase) { if phase == .background, game.stage != .finished { game.reset() } }
         .onChange(of: game.stage) { moved(to: game.stage) }
         .onChange(of: game.index) { if game.stage == .playing { focusFirst() } }
         .onAppear {

@@ -655,7 +655,7 @@ private extension View {
     func detail(_ step: Double) -> some View { modifier(Detail(step: step)) }
 }
 
-private extension Int {
+extension Int {
     func counted(_ word: String) -> String { "\(formatted()) \(word)\(self == 1 ? "" : "s")" }
 }
 

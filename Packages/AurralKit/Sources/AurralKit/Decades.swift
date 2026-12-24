@@ -26,6 +26,20 @@ public struct Decade: Identifiable, Hashable, Sendable {
     public func hash(into hasher: inout Hasher) { hasher.combine(year) }
 }
 
+extension [Decade] {
+    /// Albums that came out on this day in an earlier year, oldest first.
+    /// January 1 is what a missing day usually looks like, so it's left out.
+    public func anniversaries(on date: Date = .now, calendar: Calendar = .current) -> [(album: Album, years: Int)] {
+        let today = Calendar(identifier: .gregorian).dateComponents(in: calendar.timeZone, from: date)
+        guard let year = today.year, let month = today.month, let day = today.day, (month, day) != (1, 1) else { return [] }
+        let ending = String(format: "-%02d-%02d", month, day)
+        return flatMap(\.albums).compactMap { album in
+            guard let released = album.releaseYear, released < year, album.releaseDate.map({ String($0.dropFirst(4).prefix(6)) }) == ending else { return nil }
+            return (album, year - released)
+        }.sorted { ($1.years, $0.album.title) < ($0.years, $1.album.title) }
+    }
+}
+
 extension Album {
     var releaseYear: Int? { year.flatMap(Int.init).flatMap { (1900...2100).contains($0) ? $0 : nil } }
 }

@@ -27,6 +27,7 @@ struct SettingsScreen: View {
                 }
                 if let session = model.session {
                     SettingsSection("Account") {
+                        SettingRow(title: "Your listening", detail: "What you’ve played, and when", value: "Open") { openPage(.listening) }
                         SettingRow(title: session.user.username, detail: session.server.url.absoluteString, value: "Sign out") { confirmsSignOut = true }
                     }
                 }

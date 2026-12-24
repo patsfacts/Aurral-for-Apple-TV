@@ -1,3 +1,4 @@
+import AurralKit
 import PlaybackKit
 import SwiftUI
 
@@ -78,6 +79,14 @@ struct VisualizerScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(80).offset(offset)
+        case .words:
+            SungLine(item: item).offset(offset)
+            HStack(spacing: 28) {
+                Artwork(path: item.artworkPath, size: .grid).frame(width: 110)
+                title(item, size: 38)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(80).offset(offset)
         }
     }
 
@@ -98,6 +107,51 @@ struct VisualizerScreen: View {
 
 private struct UnseenStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// Just the line being sung, as large as it fits.
+private struct SungLine: View {
+    let item: PlaybackItem
+    @Environment(AppModel.self) private var model
+    @State private var lyrics: Lyrics?
+    @State private var hasLoaded = false
+    @State private var active: Int?
+
+    var body: some View {
+        ZStack {
+            if let line = active.flatMap({ index in lyrics?.lines.first { $0.id == index } }), !line.isBreak {
+                VStack(spacing: 18) {
+                    Text(line.text).titleStyle(118).lineLimit(3).minimumScaleFactor(0.5)
+                    ForEach(line.extras, id: \.self) { Text($0).font(.system(size: 44, weight: .semibold)).opacity(0.75) }
+                }
+                .multilineTextAlignment(.center)
+                .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+                .id(line.id)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(y: 46)), removal: .opacity.combined(with: .offset(y: -46))))
+            } else if hasLoaded, lyrics?.isTimed != true {
+                Text("No timed lyrics for this song").font(.system(size: 34, weight: .medium)).opacity(0.6)
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: 1560, height: 620)
+        .animation(.smooth(duration: 0.45), value: active)
+        .task(id: item.mediaKey) {
+            lyrics = nil
+            active = nil
+            hasLoaded = false
+            let found = try? await model.lyrics(for: item)
+            guard !Task.isCancelled else { return }
+            lyrics = found ?? nil
+            hasLoaded = true
+            guard let lyrics, lyrics.isTimed else { return }
+            while !Task.isCancelled {
+                // A touch early, as on the Lyrics page.
+                let index = lyrics.index(at: model.deck.currentTime + 0.15).map { lyrics.lines[$0].id }
+                if index != active { active = index }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
 }
 
 /// Turns like a record, and stops where it is.

@@ -17,7 +17,10 @@ struct NowPlayingScreen: View {
             if let item = player.current {
                 HStack(spacing: 80) {
                     Artwork(path: item.artworkPath, size: .large)
+                        .id(item.artworkPath)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.92)), removal: .opacity.combined(with: .scale(scale: 1.06))))
                         .frame(width: 720)
+                        .animation(.smooth(duration: 0.55), value: item.artworkPath)
                         .ledge("artwork", depth: 54)
                         .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
                     controls(item)
@@ -47,7 +50,7 @@ struct NowPlayingScreen: View {
                 }
                 .font(.system(size: 31, weight: .semibold)).padding(.bottom, 14)
             }
-            Text(item.title).titleStyle(57).lineLimit(2)
+            Text(item.title).titleStyle(57).lineLimit(2).contentTransition(.opacity).animation(.smooth(duration: 0.4), value: item.title)
             Text((item.isPreview ? "Preview · " : "") + item.artist).font(.system(size: 38)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 14)
             Text(item.album).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
             Scrubber(isScrubbing: $isScrubbing).padding(.top, 60)

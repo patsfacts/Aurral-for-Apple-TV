@@ -26,6 +26,8 @@ final class AppModel {
     /// By song, including the ones that have none.
     @ObservationIgnored private var lyrics: [String: Lyrics?] = [:]
     @ObservationIgnored private var source: SongSource?
+    /// Keeps going for as long as it's listened to.
+    @ObservationIgnored private var station: RadioSeed?
     @ObservationIgnored private var extending: Task<Void, Never>?
     /// Carries on with similar music when the queue ends.
     var isAutoplayOn = UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true {
@@ -65,8 +67,7 @@ final class AppModel {
 
     func signOut(notice: String? = nil) {
         if notice == nil, let client { Task { try? await client.signOut() } }
-        source = nil
-        extending?.cancel()
+        forgetSource()
         player.stop()
         Keychain.clear()
         images.reset()
@@ -154,8 +155,7 @@ final class AppModel {
         guard let client else { return }
         let playable = list.enumerated().filter { $0.element.isPlayable }
         guard !playable.isEmpty else { return }
-        extending?.cancel()
-        extending = nil
+        forgetSource()
         self.source = source
         let index = playable.firstIndex { $0.offset >= start } ?? 0
         player.play(playable.map { item($0.element, client) }, startingAt: index, shuffled: shuffled)
@@ -192,6 +192,7 @@ final class AppModel {
         extending?.cancel()
         extending = nil
         source = nil
+        station = nil
     }
 
     func items(_ list: [Song], isAutoplay: Bool = false, playableOnly: Bool = true) -> [PlaybackItem] {
@@ -212,7 +213,31 @@ final class AppModel {
 
     private func extendQueue() {
         guard extending == nil else { return }
-        if source != nil { extendFromSource() } else { autoplay() }
+        if station != nil { extendFromStation() } else if source != nil { extendFromSource() } else { autoplay() }
+    }
+
+    /// Plays `first`, then music like the seed.
+    func startRadio(_ seed: RadioSeed, first: Song? = nil) async throws {
+        let first = first?.isPlayable == true ? first : nil
+        // Picking the song that's on carries it on, rather than starting it again.
+        let songs = try await load { try await $0.radio(seed, excluding: [first?.trackID].compactMap { $0 }) }
+        let list = [first].compactMap { $0 } + songs
+        guard !list.isEmpty else { throw AurralError.server(status: 404, message: "Nothing similar was found in your Library.") }
+        play(list)
+        if connect.remote == nil { station = seed }
+    }
+
+    private func extendFromStation() {
+        guard let station else { return }
+        let queued = player.queue.items.compactMap { song(for: $0)?.trackID }
+        extending = Task {
+            let songs = try? await load { try await $0.radio(station, excluding: queued) }
+            guard !Task.isCancelled else { return }
+            extending = nil
+            guard let songs else { return }
+            if songs.isEmpty { self.station = nil }
+            player.append(items(songs))
+        }
     }
 
     private func extendFromSource() {
@@ -239,7 +264,7 @@ final class AppModel {
         let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
         let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)
         extending = Task {
-            let songs = try? await load { try await $0.radio(like: seeds, excluding: queue.compactMap(\.trackID)) }
+            let songs = try? await load { try await $0.radio(RadioSeed(seeds), excluding: queue.compactMap(\.trackID)) }
             guard !Task.isCancelled, let client else { return }
             extending = nil
             guard let songs, isAutoplayOn, player.queue.repeatMode == .off else { return }

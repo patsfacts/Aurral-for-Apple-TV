@@ -20,6 +20,7 @@ struct AlbumScreen: View {
             }
             .disabled(tracks?.contains(where: \.isPlayable) != true)
             if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
+            RadioButton(seed: RadioSeed(album: album.id))
             if let id = album.artistID {
                 Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
                     .buttonBorderShape(.circle)
@@ -36,6 +37,10 @@ struct AlbumScreen: View {
                         Button { play(from: track) } label: { row(track) }
                             .buttonStyle(RowButtonStyle())
                             .disabled(!track.isPlayable)
+                            .contextMenu {
+                                let song = track.song(on: album)
+                                if track.isPlayable { QueueMenu(radio: RadioSeed([song]), first: song) { [song] } }
+                            }
                     }
                 }
             } else if let error {

@@ -354,6 +354,26 @@ extension AurralClient {
     }
 }
 
+/// What a radio station is built around.
+public struct RadioSeed: Hashable, Sendable {
+    public struct Artist: Hashable, Sendable {
+        public let name: String
+        public let mbid: String?
+    }
+    public var trackIDs: [String] = []
+    public var albumIDs: [String] = []
+    public var artists: [Artist] = []
+
+    /// Songs outside the library count for their artist.
+    public init(_ songs: [Song]) {
+        trackIDs = songs.compactMap(\.trackID)
+        artists = songs.filter { $0.trackID == nil && !$0.artist.isEmpty }.map { Artist(name: $0.artist, mbid: $0.artistMBID) }
+    }
+
+    public init(album id: String) { albumIDs = [id] }
+    public init(artist name: String, mbid: String?) { artists = [Artist(name: name, mbid: mbid)] }
+}
+
 extension AurralClient {
     /// Thirty seconds of a song, from Deezer.
     public func clip(of song: Song) -> (request: URLRequest, url: URL)? {
@@ -364,13 +384,12 @@ extension AurralClient {
         return (file(path, format: nil).request, playerURL(path, format: nil))
     }
 
-    /// Library songs that go well with these, for Autoplay.
-    public func radio(like songs: [Song], excluding: [String]) async throws -> [Song] {
+    /// Library songs that go well with the seed.
+    public func radio(_ seed: RadioSeed, excluding: [String] = []) async throws -> [Song] {
         struct Artist: Encodable { let mbid: String?; let name: String }
-        struct Body: Encodable { let trackIds: [String]; let artists: [Artist]; let exclude: [String] }
+        struct Body: Encodable { let trackIds: [String]; let albumIds: [String]; let artists: [Artist]; let exclude: [String] }
         struct Response: Decodable { let tracks: [QueueTrackWire] }
-        let body = Body(trackIds: songs.compactMap(\.trackID), artists: songs.filter { $0.trackID == nil && !$0.artist.isEmpty }.map { Artist(mbid: $0.artistMBID, name: $0.artist) },
-                        exclude: excluding.suffix(500))
+        let body = Body(trackIds: seed.trackIDs, albumIds: seed.albumIDs, artists: seed.artists.map { Artist(mbid: $0.mbid, name: $0.name) }, exclude: excluding.suffix(500))
         let response: Response = try await send("/library/radio", method: "POST", body: JSONEncoder().encode(body), timeout: 60)
         return response.tracks.map(\.song)
     }

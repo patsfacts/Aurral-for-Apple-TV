@@ -195,7 +195,7 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
     @Test func picksSongsToKeepGoing() async throws {
         let client = try await signedIn()
         let songs = try await client.songs(SongQuery(sort: .name), limit: 5).songs
-        let more = try await client.radio(like: songs, excluding: songs.compactMap(\.trackID))
+        let more = try await client.radio(RadioSeed(songs), excluding: songs.compactMap(\.trackID))
         #expect(more.count == 8 && Set(more.map(\.id)).isDisjoint(with: songs.map(\.id)) && more.allSatisfy(\.isPlayable))
     }
 

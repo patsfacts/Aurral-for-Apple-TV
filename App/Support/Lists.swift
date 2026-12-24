@@ -231,18 +231,26 @@ struct SongButton: View {
         }
         .buttonStyle(RowButtonStyle())
         .disabled(!song.isPlayable)
-        .contextMenu { if song.isPlayable { QueueMenu { [song] } } }
+        .contextMenu { if song.isPlayable { QueueMenu(radio: RadioSeed([song]), first: song) { [song] } } }
     }
 }
 
 /// For the menu a long press opens.
 struct QueueMenu: View {
+    var radio: RadioSeed?
+    var first: Song?
     let songs: () async throws -> [Song]
     @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
 
     var body: some View {
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { add { model.playNext($0) } }
         Button("Add to queue", systemImage: "text.append") { add { model.addToQueue($0) } }
+        if let radio {
+            Button("Start radio", systemImage: "dot.radiowaves.left.and.right") {
+                Task { if (try? await model.startRadio(radio, first: first)) != nil { openPage(.player) } }
+            }
+        }
     }
 
     private func add(_ put: @escaping ([Song]) -> Void) {
@@ -301,6 +309,33 @@ struct PlayButtons: View {
                 failure = error.explanation
             }
         }
+    }
+}
+
+/// "Start radio" as an icon, beside Play and Shuffle.
+struct RadioButton: View {
+    let seed: RadioSeed
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+    @State private var failure: String?
+    @State private var isStarting = false
+
+    var body: some View {
+        Button {
+            guard !isStarting else { return }
+            isStarting = true
+            Task {
+                defer { isStarting = false }
+                do {
+                    try await model.startRadio(seed)
+                    openPage(.player)
+                } catch is CancellationError {
+                } catch { failure = error.explanation }
+            }
+        } label: { RoundIcon(symbol: "dot.radiowaves.left.and.right") }
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Start radio")
+            .failureAlert("Couldn’t start radio", $failure)
     }
 }
 

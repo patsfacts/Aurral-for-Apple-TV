@@ -21,6 +21,7 @@ struct ArtistScreen: View {
                 ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
                     PlayButtons(focus: $playIsFocused) { try await model.play(everything, shuffled: $0) }.disabled(albums?.isEmpty == true)
                     if let id = artist.favoriteID { FavoriteButton(id: id, isListed: artist.isFavorite) }
+                    RadioButton(seed: RadioSeed(artist: artist.name, mbid: artist.mbid))
                 }
                 if let albums {
                     if !topSongs.isEmpty { TopSongs(songs: topSongs) }

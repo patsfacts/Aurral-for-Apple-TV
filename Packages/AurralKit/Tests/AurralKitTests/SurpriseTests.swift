@@ -15,6 +15,8 @@ import Testing
     func leavesOrdinarySongsAlone(title: String) { #expect(Surprise(title: title, artist: "Santana", album: "Greatest Hits", genres: ["Rock"]) == nil) }
 
     @Test func knowsTheOthers() {
+        #expect(Surprise(title: "Stayin' Alive") == .disco && Surprise(title: "Weird Fishes/Arpeggi") == .bubbles && Surprise(title: "Fireflies") == .fireflies)
+        #expect(Surprise(title: "Here Comes the Sun - Remastered 2009") == .sun && Surprise(title: "Ring of Fire") == .embers && Surprise(title: "Set Fire to the Rain") == .embers)
         #expect(Surprise(title: "Purple Rain") == .purpleRain && Surprise(title: "Here Comes the Rain Again") == .rain)
         #expect(Surprise(title: "99 Luftballons") == .balloons && Surprise(title: "Auld Lang Syne", album: "Christmas Songs") == .fireworks)
         #expect(Surprise(title: "Space Oddity - 2015 Remaster") == .stars && Surprise(title: "Monster Mash") == .bats)

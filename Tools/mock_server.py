@@ -23,7 +23,7 @@ ALBUMS = [
 ALBUMS += [(f"Filler {n}", f"Band {n % 30 + 1:02}", str(1970 + n % 50), [(44100, 16, 30, "flac")]) for n in range(1, 140)]
 
 # Songs that bring their own weather. Kept at the end, so the other ids don't move.
-WEATHER = ["Let It Snow", "Purple Rain", "Here Comes the Rain Again", "Space Oddity", "Monster Mash", "99 Luftballons", "Auld Lang Syne", "Ordinary Song"]
+WEATHER = ["Let It Snow", "Purple Rain", "Here Comes the Rain Again", "Space Oddity", "Monster Mash", "99 Luftballons", "Auld Lang Syne", "Ordinary Song", "Dancing Queen", "Yellow Submarine", "Fireflies", "Here Comes the Sun", "Ring of Fire"]
 ALBUMS += [("Seasons", "The Forecasters", "2020", [(44100, 16, 120, "flac")] * len(WEATHER))]
 
 

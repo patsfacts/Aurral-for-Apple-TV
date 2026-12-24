@@ -2,7 +2,7 @@ import Foundation
 
 /// Songs that do something special to the player's screens.
 public enum Surprise: String, CaseIterable, Sendable {
-    case snow, rain, purpleRain, stars, bats, balloons, fireworks
+    case snow, rain, purpleRain, stars, bats, balloons, fireworks, disco, bubbles, fireflies, sun, embers
 
     /// Judged by what the song and its album are called, and by genre. Words
     /// have to match whole: Santana isn't Santa.
@@ -23,6 +23,12 @@ public enum Surprise: String, CaseIterable, Sendable {
             self = .stars
             return
         }
+        if has(["here comes the sun", "good day sunshine", "aint no sunshine", "walking on sunshine", "sunshine of your love", "island in the sun", "sunrise", "house of the rising sun", "mr blue sky", "sunny"], in: title) { self = .sun; return }
+        if has(["ring of fire", "burning down the house", "we didnt start the fire", "light my fire", "disco inferno", "great balls of fire", "burning love", "set fire to the rain", "this girl is on fire", "girl on fire", "firestarter", "smoke on the water", "sex on fire", "fire and rain", "i am the fire", "eternal flame", "campfire"], in: title) { self = .embers; return }
+        if has(["stayin alive", "staying alive", "le freak", "i will survive", "september", "dancing queen", "disco", "night fever", "boogie wonderland", "get lucky", "you should be dancing", "funkytown", "dont stop til you get enough", "good times", "ymca", "y m c a", "last dance", "murder on the dancefloor", "one more time"], in: title)
+            || genres.contains(where: { has(["disco"], in: $0) }) { self = .disco; return }
+        if has(["yellow submarine", "octopuss garden", "octopus garden", "under the sea", "weird fishes", "weird fishes arpeggi", "aquarium", "baby shark", "beyond the sea", "how deep is the ocean", "barracuda", "echoes", "underwater", "into the ocean", "bubbles"], in: title) { self = .bubbles; return }
+        if has(["fireflies", "firefly", "lightning bugs", "lightning bug", "harvest moon", "midsummer", "summer night", "summer nights", "clair de lune", "moonlight serenade"], in: title) { self = .fireflies; return }
         if has(["rain", "raining", "rainy", "raindrops", "thunderstorm", "umbrella", "riders on the storm", "stormy weather", "november rain"], in: title), !has(["rain man"], in: title) { self = .rain; return }
         return nil
     }

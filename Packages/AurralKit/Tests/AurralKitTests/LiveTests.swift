@@ -53,9 +53,9 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(everything.songs.count == 100 && everything.hasMore)
         #expect(everything.songs.prefix(2).map(\.title) == ["99 Luftballons", "Amber Song 101"])
         let rest = try await client.songs(SongQuery(sort: .name), offset: 100)
-        #expect(Set((everything.songs + rest.songs).map(\.id)).count == 158 && !rest.hasMore)
+        #expect(Set((everything.songs + rest.songs).map(\.id)).count == 163 && !rest.hasMore)
         let shuffled = try await client.songs(SongQuery(sort: .name), shuffled: true, excluding: everything.songs.compactMap(\.trackID))
-        #expect(shuffled.songs.count == 58)
+        #expect(shuffled.songs.count == 63)
         #expect(try await client.songs(SongQuery(sort: .name, isReversed: true), limit: 1).songs.first?.title.hasPrefix("Zephyr") == true)
     }
 

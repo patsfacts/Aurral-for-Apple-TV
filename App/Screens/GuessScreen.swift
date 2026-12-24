@@ -566,7 +566,7 @@ struct GuessBanner: View {
                 Image(systemName: "questionmark").font(.system(size: 92, weight: .black)).frame(width: 110)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Guess the song").titleStyle(52)
-                    Text("Or finish the lyric. Quizzes made from your Library, for one to four players").font(.system(size: 28, weight: .medium)).opacity(0.8)
+                    Text("Two quizzes made from your Library, for one to four players").font(.system(size: 28, weight: .medium)).opacity(0.8)
                 }
                 Spacer()
                 HStack(spacing: -40) {

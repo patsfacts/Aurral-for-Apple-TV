@@ -1,6 +1,7 @@
 import AurralKit
 import ImageIO
 import Observation
+import PlaybackKit
 import SwiftUI
 
 /// Album art, decoded at the size it's shown so a long grid stays small in memory.
@@ -58,17 +59,5 @@ final class ImageStore {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ] as CFDictionary)
-    }
-}
-
-/// Aurral sends some pictures elsewhere, and the session mustn't follow.
-nonisolated private final class KeepsSession: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-        var request = request
-        let from = response.url
-        if request.url?.host() != from?.host() || request.url?.port != from?.port || request.url?.scheme != from?.scheme {
-            request.setValue(nil, forHTTPHeaderField: "Authorization")
-        }
-        return request
     }
 }

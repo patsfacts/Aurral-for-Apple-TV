@@ -46,12 +46,45 @@ struct PlayerTests {
         player.play(seamless)
         try await wait("starts") { player.state == .playing && player.position > 0.3 }
         try await wait("reads the source") { player.source != nil }
-        #expect(player.source == SourceInfo(codec: "FLAC", sampleRate: 44100, bitDepth: 16, channels: 2))
+        let source = try #require(player.source)
+        #expect(source.codec == "FLAC" && source.sampleRate == 44100 && source.bitDepth == 16 && source.channels == 2)
+        #expect(abs((source.seconds ?? 0) - 12) < 0.1)
         let before = player.position
         let clock = ContinuousClock.now
         try await Task.sleep(for: .seconds(2))
         let elapsed = (ContinuousClock.now - clock) / .seconds(1)
         #expect(abs(player.position - before - elapsed) < 0.4)
+    }
+
+    /// First and following songs both turn to their clip, and one with neither is skipped.
+    @Test(arguments: EngineKind.allCases)
+    func playsAClipWhenTheSongCannotBeFound(kind: EngineKind) async throws {
+        func preview(_ title: String) -> PlaybackItem {
+            func url(_ path: String) -> URL { URL(string: "\(server!)/api/\(path)&token=demo-session")! }
+            func request(_ path: String) -> URLRequest {
+                var request = URLRequest(url: URL(string: "\(server!)/api/\(path)")!)
+                request.setValue("Bearer demo-session", forHTTPHeaderField: "Authorization")
+                return request
+            }
+            let whole = "previews?artistName=X&trackName=\(title)", clip = "deezer/preview?artist=X&track=\(title)"
+            return PlaybackItem(mediaKey: title, title: title, artist: "X", album: "", albumID: "", artworkPath: nil, duration: 241, sampleRate: nil, fileExtension: "audio",
+                                fileRequest: request(whole), streamURL: url(whole), fallback: .init(request: request(clip), url: url(clip)), isPreview: true)
+        }
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        var played = 0
+        player.onPlayed = { _ in played += 1 }
+        player.play([preview("One"), preview("Two"), preview("Nobody"), preview("Four")])
+        try await wait("starts") { player.position > 0.3 && player.source != nil }
+        #expect(player.current?.title == "One" && player.isClip && abs(player.duration - 30) < 0.5)
+        player.seek(to: 29)
+        try await wait("goes on to the next clip") { player.current?.title == "Two" && player.position > 0.3 && player.position < 5 && player.source != nil }
+        #expect(player.isClip && player.errorMessage == nil)
+        player.next()
+        try await wait("skips the missing one") { player.current?.title == "Four" && player.position > 0.3 }
+        #expect(player.errorMessage == "No preview found for Nobody" && played == 0)
+        let (leaks, _) = try await URLSession.shared.data(from: URL(string: "\(server!)/api/mock/leaks?token=demo-session")!)
+        #expect(String(decoding: leaks, as: UTF8.self) == "[]")
     }
 
     @Test(arguments: EngineKind.allCases)

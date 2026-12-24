@@ -5,7 +5,7 @@ import SwiftUI
 struct CollectionPage<Buttons: View, List: View>: View {
     let title: String
     let summary: String
-    /// Where it stands, such as "Not in your library."
+    /// Where it stands, such as "4 tracks left".
     var note: String?
     let artworkPath: String?
     @ViewBuilder let buttons: Buttons
@@ -54,7 +54,7 @@ struct ArtistHeader<Buttons: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(name).titleStyle(120).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: 1200, alignment: .leading)
-            Text(summary).font(.system(size: 30, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+            if summary != " " { Text(summary).font(.system(size: 30, weight: .medium)).foregroundStyle(.white.opacity(0.8)) }
             HStack(spacing: 20) { buttons }.padding(.top, 36)
         }
         .padding(.top, 100)
@@ -76,12 +76,13 @@ struct ArtistHeader<Buttons: View>: View {
 
 /// Up to six songs, down each column and then across.
 struct TopSongs: View {
+    var title = "Popular"
     let songs: [Song]
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Top songs").titleStyle(38)
+            Text(title).titleStyle(38)
             HStack(alignment: .top, spacing: 60) {
                 ForEach([0, 3], id: \.self) { column in
                     VStack(spacing: 4) {
@@ -103,11 +104,19 @@ struct AlbumGrid<Item: Identifiable>: View {
     let title: String
     let items: [Item]
     let page: (Item) -> Page
+    /// Where the rest are.
+    var showAll: Page?
     let card: (Item) -> Card
     @Environment(\.openPage) private var openPage
 
     var body: some View {
-        Text(title).titleStyle(38).padding(.bottom, -26)
+        HStack {
+            Text(title).titleStyle(38)
+            Spacer()
+            if let showAll { Button("Show all") { openPage(showAll) } }
+        }
+        .padding(.bottom, showAll == nil ? -26 : -30)
+        .focusSection()
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(320), spacing: 40, alignment: .top), count: 5), spacing: 60) {
             ForEach(items) { item in
                 Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
@@ -125,5 +134,21 @@ extension View {
         } message: {
             Text(message.wrappedValue ?? "")
         }
+    }
+}
+
+/// Plays what's owned, and otherwise a preview of it. As the desktop app, the
+/// button says which.
+struct PlayOrPreview: View {
+    let songs: [Song]?
+    let focus: FocusState<Bool>.Binding
+    let play: (_ shuffled: Bool) -> Void
+
+    private var previewOnly: Bool { songs?.contains { $0.isPlayable && !$0.isPreview } == false }
+
+    var body: some View {
+        Button(previewOnly ? "Preview" : "Play", systemImage: previewOnly ? "waveform" : "play.fill") { play(false) }
+            .focused(focus)
+            .disabled(songs?.contains(where: \.isPlayable) != true)
     }
 }

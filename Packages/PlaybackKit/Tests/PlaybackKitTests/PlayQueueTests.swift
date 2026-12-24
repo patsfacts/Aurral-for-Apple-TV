@@ -79,3 +79,24 @@ private func items(_ count: Int) -> [PlaybackItem] {
         #expect(queue.current == nil)
     }
 }
+
+struct AutoplayTests {
+    private func item(_ title: String, isAutoplay: Bool = false) -> PlaybackItem {
+        PlaybackItem(mediaKey: title, title: title, artist: "", album: "", albumID: "", artworkPath: nil, duration: nil, sampleRate: nil, fileExtension: "",
+                     fileRequest: URLRequest(url: URL(string: "x:")!), streamURL: URL(string: "x:")!, isAutoplay: isAutoplay)
+    }
+
+    @Test func dropsOnlyWhatIsStillToCome() {
+        var queue = PlayQueue()
+        queue.replace(with: [item("A")])
+        queue.append([item("B", isAutoplay: true), item("C", isAutoplay: true)])
+        let moved = queue.advance()
+        #expect(moved)
+        queue.append([item("D")])
+        queue.removeUpcoming(where: \.isAutoplay)
+        #expect(queue.items.map(\.title) == ["A", "B", "D"] && queue.current?.title == "B")
+        queue.setShuffled(true)
+        queue.setShuffled(false)
+        #expect(queue.items.map(\.title) == ["A", "B", "D"])
+    }
+}

@@ -20,7 +20,7 @@ struct SongsScreen: View {
     var body: some View {
         ScrollView {
             HStack(spacing: 20) {
-                Text("Songs").titleStyle(57)
+                Text("Tracks").titleStyle(57)
                 Spacer()
                 Button("Shuffle", systemImage: "shuffle") {
                     Task {
@@ -105,9 +105,9 @@ struct SongsScreen: View {
         if isJumping {
             ProgressView()
         } else if let error = list.error {
-            LoadFailure(title: "Couldn’t load your songs", message: error) { reload += 1 }
+            LoadFailure(title: "Couldn’t load your tracks", message: error) { reload += 1 }
         } else if list.isComplete {
-            ContentUnavailableView("No songs here", systemImage: "music.note")
+            ContentUnavailableView("No tracks here", systemImage: "music.note")
         } else {
             ProgressView()
         }

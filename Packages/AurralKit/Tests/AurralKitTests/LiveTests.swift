@@ -160,11 +160,43 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(try await client.status(of: artist) == ArtistStatus(isInLibrary: false, isFollowed: false))
         #expect(try await client.follow(artist).releases.count == 4)
         #expect(try await client.status(of: artist) == ArtistStatus(isInLibrary: true, isFollowed: true))
+        try await client.unfollow(artist)
+        #expect(try await client.status(of: artist) == ArtistStatus(isInLibrary: true, isFollowed: false))
         let playlist = try await client.madeForYou().discoveries[0]
         #expect(try await client.open(playlist).libraryID == nil)
         let saved = try await client.add(playlist)
         #expect(try await client.open(playlist).libraryID == saved.libraryID)
         try await client.reset()
+    }
+
+    @Test func followsAndControlsDownloads() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        #expect(try await client.activity().queue.isEmpty)
+        let album = try #require(try await client.searchCatalog("Hedgerow").albums.first)
+        try await client.request(album)
+        let activity = try await client.activity()
+        let group = try #require(activity.queue.first)
+        #expect(group.title == "Hedgerow" && group.progress == "0 of 6" && group.albumMBID == album.id && activity.cancelable == 6 && !activity.isPaused)
+        #expect(try await client.activityCounts() == ActivityCounts(queue: 6, review: 0))
+        let tracks = try await client.tracks(in: group)
+        #expect(tracks.count == 6 && tracks.allSatisfy(\.canCancel) && tracks[0].result == "Queued" && tracks[0].cause == "Requested by demo")
+        try await client.setPaused(true)
+        #expect(try await client.activity().isPaused)
+        try await client.setPaused(false)
+        try await client.cancelAllDownloads()
+        let after = try await client.activity()
+        #expect(after.queue.isEmpty && after.retryable == 6 && after.history.count == 6 && after.history[0].canRetry && after.history[0].date != nil)
+        try await client.retryCancelledDownloads()
+        #expect(try await client.activityCounts().queue == 6)
+        try await client.reset()
+    }
+
+    @Test func picksSongsToKeepGoing() async throws {
+        let client = try await signedIn()
+        let songs = try await client.songs(SongQuery(sort: .name), limit: 5).songs
+        let more = try await client.radio(like: songs, excluding: songs.compactMap(\.trackID))
+        #expect(more.count == 8 && Set(more.map(\.id)).isDisjoint(with: songs.map(\.id)) && more.allSatisfy(\.isPlayable))
     }
 
     @Test func explainsWhatWentWrong() async throws {

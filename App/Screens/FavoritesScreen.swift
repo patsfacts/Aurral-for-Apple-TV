@@ -26,7 +26,7 @@ struct FavoritesScreen: View {
                 .focusSection()
                 if let found {
                     if found.albums.isEmpty, found.artists.isEmpty, found.songs.isEmpty {
-                        ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Select the heart on a song, album or artist to keep it here."))
+                        ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Select the heart on a track, album or artist to keep it here."))
                             .frame(maxWidth: .infinity, minHeight: 600)
                             .focusable()
                     }
@@ -49,7 +49,7 @@ struct FavoritesScreen: View {
 
     private func songs(_ songs: [Song]) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Songs").titleStyle(38)
+            Text("Tracks").titleStyle(38)
             LazyVStack(spacing: 4) {
                 ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                     SongButton(song: song, showsAlbum: true) {

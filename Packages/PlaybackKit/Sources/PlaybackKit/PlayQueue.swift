@@ -42,6 +42,14 @@ public struct PlayQueue: Equatable, Sendable {
         originalOrder += newItems
     }
 
+    /// Drops songs that haven't been reached yet.
+    public mutating func removeUpcoming(where matches: (PlaybackItem) -> Bool) {
+        let gone = Set(upNext.filter(matches).map(\.id))
+        guard !gone.isEmpty else { return }
+        items.removeAll { gone.contains($0.id) }
+        originalOrder.removeAll { gone.contains($0.id) }
+    }
+
     /// Moves to `following`. Returns false, and stays put, at the end.
     public mutating func advance() -> Bool {
         guard following != nil else { return false }

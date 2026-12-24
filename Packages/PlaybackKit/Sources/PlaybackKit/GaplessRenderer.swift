@@ -138,6 +138,6 @@ final class GaplessRenderer {
 extension SourceInfo {
     init(file: AVAudioFile) {
         let description = file.fileFormat.streamDescription.pointee
-        self.init(description, bitDepth: Self.bitDepth(description))
+        self.init(description, bitDepth: Self.bitDepth(description), seconds: Double(file.length) / file.processingFormat.sampleRate)
     }
 }

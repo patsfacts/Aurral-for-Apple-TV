@@ -23,13 +23,13 @@ struct DiscoverScreen: View {
                     nothing.frame(maxWidth: .infinity, minHeight: 800)
                 } else {
                     shelf("Recommended artists", home?.artists ?? [], Page.catalogArtist) { Card($0) }
-                    shelf("From your library", mixes, Page.browse) { Card($0) }
+                    shelf("From your Library", mixes, Page.browse) { Card($0) }
                     shelf("Playlists you might like", playlists, Page.browse) { Card($0) }
                     shelf("New releases from your artists", home?.releases ?? [], Page.catalogAlbum) { Card($0, showsRelease: true) }
                     shelf("Genres", explore?.genres ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
-                    shelf("Moods", explore?.moods ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
-                    shelf("Popular artists", charts?.artists ?? [], Page.catalogArtist) { Card($0) }
-                    shelf("Popular albums", charts?.albums ?? [], Page.catalogAlbum) { Card($0) }
+                    shelf("Moods & Moments", explore?.moods ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
+                    shelf("Trending artists", charts?.artists ?? [], Page.catalogArtist) { Card($0) }
+                    shelf("Trending albums", charts?.albums ?? [], Page.catalogAlbum) { Card($0) }
                 }
             }
             .padding(.top, 40)
@@ -151,7 +151,7 @@ struct TopicScreen: View {
     }
 }
 
-/// A playlist from Discover. It plays without being added.
+/// A playlist from Discover. Syncing it keeps a copy in the Library.
 struct BrowsePlaylistScreen: View {
     let playlist: BrowsePlaylist
 
@@ -159,22 +159,30 @@ struct BrowsePlaylistScreen: View {
     @Environment(\.openPage) private var openPage
     @State private var songs: [Song]?
     @State private var libraryID: String?
+    @State private var updates: String?
     @State private var error: String?
     @State private var failure: String?
-    @State private var isAdding = false
+    @State private var isAsking = false
+    @State private var isSyncing = false
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
 
     var body: some View {
-        CollectionPage(title: playlist.name, summary: summary, note: note, artworkPath: playlist.artworkPath ?? songs?.first?.artworkPath) {
-            Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused).disabled(songs?.isEmpty != false)
-            if libraryID != nil || model.abilities.addsPlaylists {
-                Button(libraryID != nil ? "In your library" : isAdding ? "Adding…" : "Add to Library", systemImage: libraryID != nil ? "checkmark" : "plus") { add() }
+        CollectionPage(title: playlist.name, summary: songs?.summary ?? playlist.songCount.tracks, note: playlist.detail ?? " ", artworkPath: playlist.artworkPath ?? songs?.first?.artworkPath) {
+            PlayOrPreview(songs: songs, focus: $playIsFocused) { play(shuffled: $0) }
+            if let libraryID {
+                Button("Open playlist", systemImage: "music.note.list") {
+                    openPage(.playlist(Playlist(id: libraryID, name: playlist.name, isFlow: false, songCount: songs?.count ?? playlist.songCount)))
+                }
+            } else if model.abilities.addsPlaylists, songs != nil {
+                Button(isSyncing ? "Syncing…" : "Sync", systemImage: "arrow.triangle.2.circlepath") { isAsking = !isSyncing }
             }
             Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }
                 .buttonBorderShape(.circle).accessibilityLabel("Shuffle").disabled(songs?.isEmpty != false)
         } list: {
-            if let songs {
+            if let songs, songs.isEmpty {
+                ContentUnavailableView("This playlist has no tracks.", systemImage: "music.note.list")
+            } else if let songs {
                 SongList {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                         SongButton(song: song) { model.play(songs, from: index) }
@@ -186,19 +194,24 @@ struct BrowsePlaylistScreen: View {
                 ProgressView()
             }
         }
-        .failureAlert("Couldn’t add this playlist", $failure)
+        .failureAlert("Couldn’t sync this playlist", $failure)
+        .confirmationDialog("Sync \(playlist.name)?", isPresented: $isAsking, titleVisibility: .visible) {
+            Button("Sync playlist") { sync() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(syncSummary)
+        }
         .task(id: attempt) { await load() }
     }
 
-    private var summary: String {
-        guard let songs else { return playlist.detail ?? playlist.songCount.songs }
-        return songs.summary
-    }
-
-    private var note: String {
-        guard let songs, libraryID == nil else { return playlist.detail ?? " " }
-        let missing = songs.count { $0.trackID == nil }
-        return missing == 0 ? "You have every song." : missing == songs.count ? "Adding it downloads \(missing.songs)." : "Adding it downloads the \(missing.songs) you don’t have."
+    /// The desktop app's own words.
+    private var syncSummary: String {
+        let cadence = ["weekly", "monthly"].contains(updates) ? "The playlist updates \(updates!)." : updates == "daily" ? "The playlist updates daily." : "The playlist syncs daily."
+        guard let songs else { return cadence }
+        let owned = songs.count { !$0.isPreview }, missing = songs.count - owned
+        if owned == 0 { return "Aurral will try to download \(missing.tracks). \(cadence)" }
+        let downloads = missing == 0 ? "" : " and try to download " + (missing == 1 ? "the remaining track" : "the other \(missing)")
+        return "Aurral will use \(owned.tracks) from your Library\(downloads). \(cadence)"
     }
 
     private func play(shuffled: Bool = false) {
@@ -207,14 +220,11 @@ struct BrowsePlaylistScreen: View {
         openPage(.player)
     }
 
-    private func add() {
-        if let libraryID {
-            return openPage(.playlist(Playlist(id: libraryID, name: playlist.name, isFlow: false, songCount: songs?.count ?? playlist.songCount)))
-        }
-        guard !isAdding else { return }
-        isAdding = true
+    private func sync() {
+        guard !isSyncing else { return }
+        isSyncing = true
         Task {
-            defer { isAdding = false }
+            defer { isSyncing = false }
             do {
                 libraryID = try await model.load { try await $0.add(playlist) }.libraryID
             } catch is CancellationError {
@@ -231,6 +241,7 @@ struct BrowsePlaylistScreen: View {
             let opened = try await model.load { try await $0.open(playlist) }
             songs = opened.songs
             libraryID = opened.libraryID
+            updates = opened.updates
             playIsFocused = true
         } catch is CancellationError {
         } catch {

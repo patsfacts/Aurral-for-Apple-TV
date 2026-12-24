@@ -29,7 +29,7 @@ struct LibraryScreen: View {
             } else {
                 Group {
                     if let error {
-                        LoadFailure(title: "Couldn’t load your library", message: error) { attempt += 1 }
+                        LoadFailure(title: "Couldn’t load your Library", message: error) { attempt += 1 }
                     } else {
                         ProgressView()
                     }
@@ -47,7 +47,7 @@ struct LibraryScreen: View {
         HStack(alignment: .center, spacing: 50) {
             Artwork(path: album.coverPath, size: .grid).frame(width: 280).shadow(color: .black.opacity(0.4), radius: 30, y: 16)
             VStack(alignment: .leading, spacing: 0) {
-                Text(isPlayedBefore ? "Jump back in" : "New in your library").font(.system(size: 25, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                Text(isPlayedBefore ? "Jump back in" : "Recently added").font(.system(size: 25, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                 Text(album.title).titleStyle(76).lineLimit(1).minimumScaleFactor(0.6)
                 Text([album.artist, album.year].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 30, weight: .medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)

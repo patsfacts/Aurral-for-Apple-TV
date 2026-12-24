@@ -146,11 +146,11 @@ extension Card {
     }
 
     init(_ playlist: BrowsePlaylist, width: CGFloat = 320) {
-        self.init(title: playlist.name, subtitle: playlist.songCount.songs, imagePath: playlist.artworkPath, width: width)
+        self.init(title: playlist.name, subtitle: playlist.songCount.tracks, imagePath: playlist.artworkPath, width: width)
     }
 
     init(_ playlist: Playlist, width: CGFloat = 320) {
-        self.init(title: playlist.name, subtitle: playlist.songCount.songs, imagePath: playlist.artworkPath, width: width)
+        self.init(title: playlist.name, subtitle: playlist.songCount.tracks, imagePath: playlist.artworkPath, width: width)
     }
 }
 
@@ -289,15 +289,15 @@ struct PlayButtons: View {
 }
 
 extension Int {
-    var songs: String { self == 1 ? "1 song" : "\(formatted()) songs" }
+    var tracks: String { self == 1 ? "1 track" : "\(formatted()) tracks" }
     var albums: String { self == 1 ? "1 album" : "\(formatted()) albums" }
 }
 
 extension Collection<Song> {
-    /// Such as "98 songs, 5 hr 52 min". Songs that aren't here yet may have no length.
+    /// Such as "98 tracks, 5 hr 52 min". Songs that aren't here yet may have no length.
     var summary: String {
         let minutes = Int((compactMap(\.duration).reduce(0, +) / 60).rounded(.up))
-        guard minutes > 0 else { return count.songs }
-        return count.songs + (minutes < 60 ? ", \(minutes) min" : ", \(minutes / 60) hr \(minutes % 60) min")
+        guard minutes > 0 else { return count.tracks }
+        return count.tracks + (minutes < 60 ? ", \(minutes) min" : ", \(minutes / 60) hr \(minutes % 60) min")
     }
 }

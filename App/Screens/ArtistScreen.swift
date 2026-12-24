@@ -21,16 +21,15 @@ struct ArtistScreen: View {
                 ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
                     PlayButtons(focus: $playIsFocused) { try await model.play(everything, shuffled: $0) }.disabled(albums?.isEmpty == true)
                     if let id = artist.favoriteID { FavoriteButton(id: id, isListed: artist.isFavorite) }
-                    if let mbid = artist.mbid {
-                        Button("All releases") { openPage(.catalogArtist(CatalogArtist(id: mbid, name: artist.name, imagePath: artist.imagePath))) }
-                    }
                 }
                 if let albums {
                     if !topSongs.isEmpty { TopSongs(songs: topSongs) }
                     if albums.isEmpty {
                         ContentUnavailableView("Nothing downloaded yet", systemImage: "music.microphone", description: Text("Albums show up here as they arrive.")).frame(maxWidth: .infinity, minHeight: 400)
                     } else {
-                        AlbumGrid(title: "Albums", items: albums, page: Page.album) { Card($0, showsYear: true) }
+                        AlbumGrid(title: "In Library", items: albums, page: Page.album, showAll: artist.mbid.map { .catalogArtist(CatalogArtist(id: $0, name: artist.name, imagePath: artist.imagePath)) }) {
+                            Card($0, showsYear: true)
+                        }
                     }
                 } else if let error {
                     LoadFailure(title: "Couldn’t load this artist", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 400)
@@ -47,7 +46,7 @@ struct ArtistScreen: View {
     }
 
     private var summary: String {
-        [(artist.albumCount ?? albums?.count)?.albums, artist.songCount?.songs].compactMap { $0 }.joined(separator: ", ")
+        [(artist.albumCount ?? albums?.count)?.albums, artist.songCount?.tracks].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func load() async {

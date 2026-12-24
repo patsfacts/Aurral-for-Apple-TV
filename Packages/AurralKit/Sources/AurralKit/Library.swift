@@ -46,6 +46,8 @@ public struct Song: Identifiable, Hashable, Sendable {
     public let recordsHistory: Bool
 
     public var isPlayable: Bool { streamPath != nil }
+    /// Not in the library, so what plays is found elsewhere and may be a clip.
+    public var isPreview: Bool { streamPath.map { $0.hasPrefix("/previews?") || $0.hasPrefix("/playlists/staging-stream/") } ?? false }
 
     public init(id: String, title: String, artist: String, album: String, duration: Double?, format: String?, sampleRate: Double? = nil,
                 streamPath: String?, artworkPath: String?, trackID: String? = nil, albumID: String? = nil,

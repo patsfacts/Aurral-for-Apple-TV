@@ -13,13 +13,15 @@ enum Page: Hashable {
     case follow(CatalogArtist)
     case browse(BrowsePlaylist)
     case topic(Topic)
+    case review
+    case downloads(ActivityGroup)
     case player
     case lyrics
     case panel(PlayerPanel)
 }
 
 struct MainScreen: View {
-    private enum Place: Hashable { case search, nowPlaying, library, artists, albums, songs, playlists, favorites, discover, settings }
+    enum Place: String, Hashable { case search, nowPlaying, library, artists, albums, songs = "tracks", playlists, favorites, discover, activity, settings }
 
     @Environment(Player.self) private var player
     @Environment(AppModel.self) private var model
@@ -39,6 +41,8 @@ struct MainScreen: View {
                 case .follow(let artist): FollowScreen(artist: artist)
                 case .browse(let playlist): BrowsePlaylistScreen(playlist: playlist).playingStatus()
                 case .topic(let topic): TopicScreen(topic: topic).playingStatus()
+                case .review: ReviewScreen()
+                case .downloads(let group): DownloadsScreen(group: group).playingStatus()
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
@@ -46,8 +50,35 @@ struct MainScreen: View {
             }
         }
         .environment(\.openPage, OpenPage(navigator: navigator))
+        .onOpenURL { open($0) }
+        #if DEBUG
+        // For trying one screen: simctl launch … -link "play?id=1|upnext"
+        .task {
+            for link in UserDefaults.standard.string(forKey: "link")?.split(separator: "|") ?? [] {
+                URL(string: "aurral-tv://" + link).map(open)
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+        #endif
         .onPlayPauseCommand { player.togglePlayPause() }
         .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
+        .task(id: phase == .active) { if phase == .active { await model.activity.watch() } }
+    }
+
+    private func open(_ url: URL) {
+        switch AppLink(url) {
+        case .place(let new):
+            navigator.path = []
+            place = new
+        case .page(let page): navigator.path = [page]
+        case .play(let album):
+            navigator.path = [.album(album)]
+            Task {
+                guard (try? await model.play(album)) != nil else { return }
+                navigator.path = [.album(album), .player]
+            }
+        case nil: break
+        }
     }
 
     private var tabs: some View {
@@ -58,13 +89,14 @@ struct MainScreen: View {
                 Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen() }
                 Tab("Artists", systemImage: "music.microphone", value: Place.artists) { ArtistsScreen() }
                 Tab("Albums", systemImage: "square.stack", value: Place.albums) { AlbumsScreen() }
-                Tab("Songs", systemImage: "music.note", value: Place.songs) { SongsScreen() }
+                Tab("Tracks", systemImage: "music.note", value: Place.songs) { SongsScreen() }
                 Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen() }
                 Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen() }
             }
             // On their own, these would be listed above the section.
             TabSection {
                 Tab("Discover", systemImage: "safari", value: Place.discover) { DiscoverScreen() }
+                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { place = .discover } }
                 Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen() }
             }
         }

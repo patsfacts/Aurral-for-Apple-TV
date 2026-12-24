@@ -26,9 +26,9 @@ struct SearchScreen: View {
                     if !results.songs.isEmpty { songs(results.songs) }
                     if !results.playlists.isEmpty { Shelf(title: "Playlists", items: results.playlists, page: Page.playlist) { Card($0) } }
                     if let catalog {
-                        if !catalog.artists.isEmpty { Shelf(title: "Artists not in your library", items: catalog.artists, page: Page.catalogArtist) { Card($0, width: 260) } }
-                        if !catalog.albums.isEmpty { Shelf(title: "Albums not in your library", items: catalog.albums, page: Page.catalogAlbum) { Card($0) } }
-                        if !catalog.songs.isEmpty { songs(catalog.songs, title: "Songs not in your library") }
+                        if !catalog.artists.isEmpty { Shelf(title: "Artists not in your Library", items: catalog.artists, page: Page.catalogArtist) { Card($0, width: 260) } }
+                        if !catalog.albums.isEmpty { Shelf(title: "Albums not in your Library", items: catalog.albums, page: Page.catalogAlbum) { Card($0) } }
+                        if !catalog.songs.isEmpty { songs(catalog.songs, title: "Tracks not in your Library") }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
@@ -41,7 +41,7 @@ struct SearchScreen: View {
                         } else if results != nil {
                             ContentUnavailableView.search(text: searched)
                         } else {
-                            ContentUnavailableView("Search for music", systemImage: "magnifyingglass", description: Text("Your library first, then everything else."))
+                            ContentUnavailableView("Search for music", systemImage: "magnifyingglass", description: Text("Your Library first, then everything else."))
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 500)
@@ -51,11 +51,11 @@ struct SearchScreen: View {
         }
         .scrollClipDisabled()
         .background { Color.black.ignoresSafeArea() }
-        .searchable(text: $text, prompt: "Artists, albums, songs and playlists")
+        .searchable(text: $text, prompt: "Artists, albums, tracks and playlists")
         .task(id: "\(attempt) \(text)") { await search() }
     }
 
-    private func songs(_ songs: [Song], title: String = "Songs") -> some View {
+    private func songs(_ songs: [Song], title: String = "Tracks") -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(title).titleStyle(38)
             LazyVStack(spacing: 4) {

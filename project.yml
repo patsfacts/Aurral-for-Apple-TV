@@ -31,6 +31,9 @@ targets:
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [aurral-tv]
         NSLocalNetworkUsageDescription: Used to reach the Aurral server on your home network.
         # People run Aurral at any address, often without HTTPS.
         NSAppTransportSecurity:

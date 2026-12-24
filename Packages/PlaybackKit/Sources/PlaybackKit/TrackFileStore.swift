@@ -43,11 +43,12 @@ actor TrackFileStore {
     func file(for item: PlaybackItem) async throws -> URL {
         let task = downloads[item.mediaKey] ?? Task { [folder, session] in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let (temporary, response) = try await session.download(for: item.fileRequest)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200 else {
-                try? FileManager.default.removeItem(at: temporary)
-                throw PlaybackError.http(status)
+            let temporary: URL, response: URLResponse
+            do {
+                (temporary, response) = try await Self.fetch(item.fileRequest, session)
+            } catch {
+                guard let fallback = item.fallback, !Task.isCancelled else { throw error }
+                (temporary, response) = try await Self.fetch(fallback.request, session)
             }
             let kind = Self.extensions[response.mimeType?.lowercased() ?? ""] ?? item.fileExtension
             let destination = folder.appending(path: "\(UUID().uuidString).\(kind)")
@@ -67,6 +68,16 @@ actor TrackFileStore {
         return try await file(for: item)
     }
 
+    private static func fetch(_ request: URLRequest, _ session: URLSession) async throws -> (URL, URLResponse) {
+        let (temporary, response) = try await session.download(for: request, delegate: KeepsSession())
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            try? FileManager.default.removeItem(at: temporary)
+            throw PlaybackError.http(status)
+        }
+        return (temporary, response)
+    }
+
     /// Requests can arrive out of order, and an old one would cancel a new
     /// download, so only one newer than the last counts.
     func keepOnly(_ keys: Set<String>, order: Int) {
@@ -77,5 +88,19 @@ actor TrackFileStore {
             task.cancel()
             Task { if let url = try? await task.value { try? FileManager.default.removeItem(at: url) } }
         }
+    }
+}
+
+/// A server can send a request on to another one, and the session mustn't follow.
+public final class KeepsSession: NSObject, URLSessionTaskDelegate, Sendable {
+    public override init() {}
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        var request = request
+        let from = response.url
+        if request.url?.host() != from?.host() || request.url?.port != from?.port || request.url?.scheme != from?.scheme {
+            request.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        return request
     }
 }

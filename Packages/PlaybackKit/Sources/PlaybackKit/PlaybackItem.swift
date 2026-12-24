@@ -19,10 +19,25 @@ public struct PlaybackItem: Identifiable, Hashable, Sendable {
     public let fileRequest: URLRequest
     /// A URL AVPlayer can stream from.
     public let streamURL: URL
+    /// Tried when the first one can't be fetched, such as a short clip.
+    public let fallback: Fallback?
+    /// Not the listener's own copy.
+    public let isPreview: Bool
+    /// Added to keep the music going, rather than chosen.
+    public let isAutoplay: Bool
+
+    public struct Fallback: Hashable, Sendable {
+        public let request: URLRequest
+        public let url: URL
+        public init(request: URLRequest, url: URL) {
+            self.request = request
+            self.url = url
+        }
+    }
 
     public init(id: UUID = UUID(), mediaKey: String, title: String, artist: String, album: String, albumID: String,
                 artworkPath: String?, duration: Double?, sampleRate: Double?, fileExtension: String,
-                fileRequest: URLRequest, streamURL: URL) {
+                fileRequest: URLRequest, streamURL: URL, fallback: Fallback? = nil, isPreview: Bool = false, isAutoplay: Bool = false) {
         self.id = id
         self.mediaKey = mediaKey
         self.title = title
@@ -35,6 +50,9 @@ public struct PlaybackItem: Identifiable, Hashable, Sendable {
         self.fileExtension = fileExtension
         self.fileRequest = fileRequest
         self.streamURL = streamURL
+        self.fallback = fallback
+        self.isPreview = isPreview
+        self.isAutoplay = isAutoplay
     }
 }
 
@@ -45,17 +63,20 @@ public struct SourceInfo: Equatable, Sendable {
     /// Nil for lossy formats, which have none.
     public let bitDepth: Int?
     public let channels: Int
+    /// How long the file really is.
+    public let seconds: Double?
 
-    public init(codec: String, sampleRate: Double, bitDepth: Int?, channels: Int) {
+    public init(codec: String, sampleRate: Double, bitDepth: Int?, channels: Int, seconds: Double? = nil) {
         self.codec = codec
         self.sampleRate = sampleRate
         self.bitDepth = bitDepth
         self.channels = channels
+        self.seconds = seconds
     }
 
-    init(_ description: AudioStreamBasicDescription, bitDepth: Int?) {
+    init(_ description: AudioStreamBasicDescription, bitDepth: Int?, seconds: Double? = nil) {
         self.init(codec: Self.name(description.mFormatID), sampleRate: description.mSampleRate,
-                  bitDepth: bitDepth, channels: Int(description.mChannelsPerFrame))
+                  bitDepth: bitDepth, channels: Int(description.mChannelsPerFrame), seconds: seconds)
     }
 
     /// The source depth of a lossless format. Compressed ones keep it in the

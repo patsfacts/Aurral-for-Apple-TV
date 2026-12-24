@@ -10,6 +10,7 @@ final class AppModel {
     let player = Player()
     let images = ImageStore()
     let favorites = Favorites()
+    let activity = ActivityMonitor()
     /// What this account may add. Nothing, until the server says.
     private(set) var abilities = Abilities()
     /// Artists added since the app opened, and what that set downloading.
@@ -23,11 +24,18 @@ final class AppModel {
     @ObservationIgnored private var lyrics: [String: Lyrics?] = [:]
     @ObservationIgnored private var source: SongSource?
     @ObservationIgnored private var extending: Task<Void, Never>?
+    /// Carries on with similar music when the queue ends.
+    var isAutoplayOn = UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(isAutoplayOn, forKey: "autoplay")
+            if isAutoplayOn { extendQueue() } else { player.removeAutoplay() }
+        }
+    }
 
     init() {
         session = Keychain.load()
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
-        player.onListening = { [weak self] item in self?.song(for: item).map { self?.plays.listening(to: $0) } }
+        player.onListening = { [weak self] item in self?.song(for: item).map { if !$0.isPreview { self?.plays.listening(to: $0) } } }
         player.onPlayed = { [weak self] item in self?.song(for: item).map { self?.plays.played($0) } }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
         sessionChanged()
@@ -69,6 +77,7 @@ final class AppModel {
     private func sessionChanged() {
         images.client = client
         favorites.reset(client)
+        activity.use(client)
         plays.use(client, session: session)
         abilities = Abilities()
         followed = [:]
@@ -148,15 +157,39 @@ final class AppModel {
     }
 
     private func extendQueue() {
-        guard extending == nil, var source else { return }
+        guard extending == nil else { return }
+        if source != nil { extendFromSource() } else { autoplay() }
+    }
+
+    private func extendFromSource() {
+        guard var source else { return }
         extending = Task {
             // Whatever goes wrong, the next song asks again.
             let songs = try? await fetch(&source)
             guard !Task.isCancelled, let client else { return }
             extending = nil
             guard let songs else { return }
-            self.source = source
+            // Once the list has ended, Autoplay takes over.
+            self.source = songs.isEmpty ? nil : source
             player.append(songs.map { item($0, client) })
+            if songs.isEmpty { autoplay() }
+        }
+    }
+
+    /// Starts with the last chosen song, then keeps a couple ahead, as Aurral's
+    /// other players do.
+    private func autoplay() {
+        let upNext = player.queue.upNext
+        guard isAutoplayOn, extending == nil, player.current != nil, player.queue.repeatMode == .off, upNext.count <= 2, upNext.allSatisfy(\.isAutoplay) else { return }
+        let queue = player.queue.items.compactMap { song(for: $0) }
+        let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
+        let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)
+        extending = Task {
+            let songs = try? await load { try await $0.radio(like: seeds, excluding: queue.compactMap(\.trackID)) }
+            guard !Task.isCancelled, let client else { return }
+            extending = nil
+            guard let songs, isAutoplayOn, player.queue.repeatMode == .off else { return }
+            player.append(songs.map { item($0, client, isAutoplay: true) })
         }
     }
 
@@ -171,14 +204,15 @@ final class AppModel {
         return page.songs
     }
 
-    private func item(_ song: Song, _ client: AurralClient) -> PlaybackItem {
+    private func item(_ song: Song, _ client: AurralClient, isAutoplay: Bool = false) -> PlaybackItem {
         let path = song.streamPath ?? ""
         songs[path] = song
         let file = client.file(path, format: song.format)
         return PlaybackItem(
             mediaKey: path, title: song.title, artist: song.artist, album: song.album, albumID: song.albumID ?? "",
             artworkPath: song.artworkPath, duration: song.duration, sampleRate: song.sampleRate,
-            fileExtension: file.fileExtension, fileRequest: file.request, streamURL: client.playerURL(path, format: song.format)
+            fileExtension: file.fileExtension, fileRequest: file.request, streamURL: client.playerURL(path, format: song.format),
+            fallback: client.clip(of: song).map { .init(request: $0.request, url: $0.url) }, isPreview: song.isPreview, isAutoplay: isAutoplay
         )
     }
 }

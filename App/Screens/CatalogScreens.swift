@@ -19,12 +19,13 @@ struct CatalogAlbumScreen: View {
 
     var body: some View {
         CollectionPage(title: album.title, summary: summary, note: note, artworkPath: album.coverPath) {
-            Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused).disabled(tracks?.isEmpty != false)
+            PlayOrPreview(songs: tracks?.map(\.song), focus: $playIsFocused) { play(shuffled: $0) }
             if let status, status.state == .complete || status.isMoving || model.abilities.addsAlbums {
                 Button { act(on: status) } label: { label(for: status) }
             }
-            Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }
-                .buttonBorderShape(.circle).accessibilityLabel("Shuffle").disabled(tracks?.isEmpty != false)
+            if tracks?.contains(where: \.isOwned) == true {
+                Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }.buttonBorderShape(.circle).accessibilityLabel("Shuffle")
+            }
             if let artist = album.artistMBID {
                 Button { openPage(.catalogArtist(CatalogArtist(id: artist, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
                     .buttonBorderShape(.circle).accessibilityLabel("Go to \(album.artist)")
@@ -33,7 +34,7 @@ struct CatalogAlbumScreen: View {
             if let tracks, !tracks.isEmpty {
                 SongList { ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in row(track, at: index) } }
             } else if tracks != nil {
-                ContentUnavailableView("No songs listed yet", systemImage: "music.note.list")
+                ContentUnavailableView("No tracks available", systemImage: "music.note.list")
             } else if let error {
                 LoadFailure(title: "Couldn’t load this album", message: error) { attempt += 1 }
             } else {
@@ -43,9 +44,9 @@ struct CatalogAlbumScreen: View {
         .failureAlert("That didn’t work", $failure)
         .confirmationDialog("Stop downloading \(album.title)?", isPresented: $isCancelling, titleVisibility: .visible) {
             Button("Cancel downloads", role: .destructive) { cancel() }
-            Button("Keep downloading", role: .cancel) {}
+            Button("Keep", role: .cancel) {}
         } message: {
-            Text("Songs that are already here stay in your library.")
+            Text("Tracks that are already here stay in your Library.")
         }
         .task(id: attempt) { await load() }
         .task(id: status?.isMoving) {
@@ -92,20 +93,21 @@ struct CatalogAlbumScreen: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Nothing, unless there's something the button doesn't already say.
     private var note: String {
         guard let status else { return " " }
         let left = status.total - status.available
         switch status.state {
         case .complete: return hasJustArrived ? "Added just now" : " "
-        case .queued: return "Aurral is looking for it. You can still play it."
-        case .downloading: return "\(left.songs) left. You can still play it."
-        case .partial: return "\(status.available) of \(status.total.songs) are in your library."
-        case .failed, .blocked: return status.message ?? "Aurral couldn’t get this album."
-        case .cancelled: return "Downloads cancelled. You can still play it."
-        case .unreleased: return "Aurral will look for it when it comes out."
-        case .absent, .missing:
-            if let release = album.release, album.isUpcoming() { return "Comes out \(release.formatted(date: .long, time: .omitted))." }
-            return "Not in your library. You can still play it."
+        case .queued: return " "
+        case .downloading: return "\(left.tracks) left"
+        case .partial: return "Partially available"
+        case .missing: return "Missing"
+        case .cancelled: return "Cancelled"
+        case .failed: return status.message.map { "Failed. \($0)" } ?? "Failed"
+        case .blocked: return status.message ?? "Needs attention"
+        case .unreleased: return "Aurral will download it then."
+        case .absent: return album.release.flatMap { album.isUpcoming() ? "Comes out \($0.formatted(date: .long, time: .omitted))" : nil } ?? " "
         }
     }
 
@@ -114,14 +116,14 @@ struct CatalogAlbumScreen: View {
             Label("Requesting…", systemImage: "clock")
         } else {
             switch status.state {
-            case .absent, .missing, .cancelled: Label("Add to Library", systemImage: "plus")
-            case .queued: Label("Requested", systemImage: "clock")
+            case .absent: Label(album.isUpcoming() ? "Download when it’s out" : "Add to Library", systemImage: "arrow.down.circle")
+            case .missing, .partial: Label("Download missing tracks", systemImage: "arrow.down.circle")
+            case .failed, .cancelled: Label("Retry", systemImage: "arrow.counterclockwise")
+            case .queued: Label("Queued", systemImage: "clock")
             case .downloading: Label("Downloading \(status.available) of \(status.total)", systemImage: "arrow.down.circle")
-            case .complete: Label("In your library", systemImage: "checkmark")
-            case .failed: Label("Try again", systemImage: "arrow.clockwise")
-            case .partial: Label("Get missing songs", systemImage: "arrow.down.circle")
-            case .blocked: Label("Needs attention", systemImage: "exclamationmark.circle")
-            case .unreleased: Label(album.release.map { "Out \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Not out yet", systemImage: "calendar")
+            case .complete: Label("In Library", systemImage: "checkmark")
+            case .blocked: Label("Review in Activity", systemImage: "exclamationmark.circle")
+            case .unreleased: Label(album.release.map { "Downloads \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Downloads when it’s out", systemImage: "calendar")
             }
         }
     }
@@ -133,12 +135,12 @@ struct CatalogAlbumScreen: View {
         switch status.state {
         case .absent, .missing, .cancelled, .failed, .partial: request()
         case .queued, .downloading:
-            if status.canCancel { isCancelling = true } else { failure = "Only the person who asked for this album can cancel it." }
+            if status.canCancel { isCancelling = true } else { failure = "You can only cancel your own downloads" }
         case .complete:
             if let id = status.libraryID {
                 openPage(.album(Album(id: id, title: album.title, artist: album.artist, releaseDate: album.releaseDate, coverPath: album.coverPath, mbid: album.id)))
             }
-        case .blocked: failure = "\(status.message ?? "This album needs a decision.") Open Aurral on your phone or computer to sort it out."
+        case .blocked: openPage(.review)
         case .unreleased: failure = note
         }
     }
@@ -216,7 +218,8 @@ struct CatalogArtistScreen: View {
     @State private var status: ArtistStatus?
     @State private var error: String?
     @State private var failure: String?
-    @State private var isAdding = false
+    @State private var isUnfollowing = false
+    @State private var isChanging = false
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
 
@@ -224,17 +227,16 @@ struct CatalogArtistScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 60) {
                 ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
-                    if page?.topSongs.isEmpty == false {
-                        Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
-                    }
-                    addButton
+                    if page?.topSongs.isEmpty == false { PlayOrPreview(songs: page?.topSongs, focus: $playIsFocused) { _ in play() } }
+                    followButton
+                    if status?.isInLibrary == true { Button("In Library", systemImage: "books.vertical") { openLibrary() } }
                 }
                 if let page {
                     if !page.topSongs.isEmpty { TopSongs(songs: Array(page.topSongs.prefix(6))) }
                     let albums = page.releases.filter { !$0.isShort }, short = page.releases.filter(\.isShort)
                     if !albums.isEmpty { AlbumGrid(title: "Albums", items: albums, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
-                    if !short.isEmpty { AlbumGrid(title: "EPs and singles", items: short, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
-                    if !page.similar.isEmpty { Shelf(title: "Similar artists", items: page.similar, page: Page.catalogArtist) { Card($0) } }
+                    if !short.isEmpty { AlbumGrid(title: "Singles & EPs", items: short, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
+                    if !page.similar.isEmpty { Shelf(title: "Fans also like", items: page.similar, page: Page.catalogArtist) { Card($0) } }
                     if page.topSongs.isEmpty, page.releases.isEmpty {
                         ContentUnavailableView("Nothing listed for this artist", systemImage: "music.microphone").frame(maxWidth: .infinity, minHeight: 400).focusable()
                     }
@@ -248,28 +250,31 @@ struct CatalogArtistScreen: View {
         }
         .scrollClipDisabled()
         .background { Color.black.ignoresSafeArea() }
-        .failureAlert("Couldn’t add \(artist.name)", $failure)
+        .failureAlert("That didn’t work", $failure)
+        .confirmationDialog("Unfollow \(artist.name)?", isPresented: $isUnfollowing, titleVisibility: .visible) {
+            Button("Unfollow artist") { unfollow() }
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text("Stop automatic artist downloads. Keep your music.")
+        }
         .task(id: attempt) { await load() }
     }
 
-    @ViewBuilder private var addButton: some View {
-        if let status {
-            if status.isFollowed || status.isInLibrary && !model.abilities.followsArtists {
-                Button("In your library", systemImage: "checkmark") { openLibrary() }
-            } else if model.abilities.followsArtists {
-                Button(status.isInLibrary ? "Get everything" : "Add to Library", systemImage: status.isInLibrary ? "arrow.down.circle" : "plus") { openPage(.follow(artist)) }
-            } else if model.abilities.addsArtists {
-                Button(isAdding ? "Adding…" : "Add to Library", systemImage: "plus") { add() }
+    @ViewBuilder private var followButton: some View {
+        if let status, model.abilities.followsArtists {
+            if status.isFollowed {
+                Button(isChanging ? "Unfollowing…" : "Following", systemImage: "person.fill.checkmark") { isUnfollowing = !isChanging }
+            } else {
+                Button("Follow artist", systemImage: "person.badge.plus") { openPage(.follow(artist)) }
             }
         }
     }
 
     private var summary: String {
-        guard let status else { return artist.genre ?? " " }
-        if let plan = model.followed[artist.id], !plan.releases.isEmpty {
-            return "In your library. \(plan.releases.count) \(plan.releases.count == 1 ? "release" : "releases") requested."
+        if status?.isFollowed == true, let plan = model.followed[artist.id], !plan.releases.isEmpty {
+            return "Following. \(plan.releases.count) \(plan.releases.count == 1 ? "release" : "releases") queued."
         }
-        return status.isInLibrary ? "In your library." : "Not in your library. You can still play their music."
+        return artist.genre ?? " "
     }
 
     private func play() {
@@ -290,14 +295,13 @@ struct CatalogArtistScreen: View {
         }
     }
 
-    /// For accounts that can list an artist but not start their downloads.
-    private func add() {
-        guard !isAdding else { return }
-        isAdding = true
+    private func unfollow() {
+        isChanging = true
         Task {
-            defer { isAdding = false }
+            defer { isChanging = false }
             do {
-                try await model.load { try await $0.add(artist) }
+                try await model.load { try await $0.unfollow(artist) }
+                model.followed[artist.id] = nil
                 status = try await model.load { try await $0.status(of: artist) }
             } catch is CancellationError {
             } catch {
@@ -322,7 +326,7 @@ struct CatalogArtistScreen: View {
     }
 }
 
-/// Says what adding an artist downloads, before anything does.
+/// Says what following an artist downloads, before anything does.
 struct FollowScreen: View {
     let artist: CatalogArtist
 
@@ -340,14 +344,14 @@ struct FollowScreen: View {
         HStack(alignment: .top, spacing: 120) {
             VStack(alignment: .leading, spacing: 0) {
                 Artwork(path: artist.imagePath, size: .grid, cornerRadius: 100, placeholder: "music.microphone").frame(width: 200)
-                Text("Add \(artist.name)?").titleStyle(76).lineLimit(3).minimumScaleFactor(0.6).padding(.top, 40)
+                Text("Follow \(artist.name)?").titleStyle(76).lineLimit(3).minimumScaleFactor(0.6).padding(.top, 40)
                 Text(plan?.summary ?? (error == nil ? "Checking releases…" : " ")).font(.system(size: 30, weight: .medium)).padding(.top, 24)
                 if plan?.includesNewReleases == true {
-                    Text("New releases will download when they come out.").font(.system(size: 28)).foregroundStyle(.secondary).padding(.top, 12)
+                    Text("New releases download when they come out.").font(.system(size: 28)).foregroundStyle(.secondary).padding(.top, 12)
                 }
                 HStack(spacing: 20) {
-                    if let plan {
-                        Button(isAdding ? "Adding…" : plan.isEmpty ? "Add" : "Add and download") { add() }.focused($addIsFocused)
+                    if plan != nil {
+                        Button(isAdding ? "Following…" : "Follow artist") { add() }.focused($addIsFocused)
                     }
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
@@ -362,7 +366,7 @@ struct FollowScreen: View {
                 .focusSection()
         }
         .background { ArtworkBackdrop(path: artist.imagePath, shade: 0.8) }
-        .failureAlert("Couldn’t add \(artist.name)", $failure)
+        .failureAlert("Couldn’t follow \(artist.name)", $failure)
         .task(id: attempt) { await load() }
     }
 
@@ -455,8 +459,8 @@ extension DownloadPlan {
         }
         let known = releases.count { ["album", "ep", "single"].contains($0.kind?.lowercased()) }
         if known < releases.count { parts.append("\(releases.count - known) other") }
-        if songCount > 0 { parts.append("\(songCount) top \(songCount == 1 ? "song" : "songs")") }
-        guard !parts.isEmpty else { return "Nothing downloads right now." }
+        if songCount > 0 { parts.append("\(songCount) top \(songCount == 1 ? "track" : "tracks")") }
+        guard !parts.isEmpty else { return "Nothing to download right now." }
         return "This downloads " + parts.formatted(.list(type: .and)) + "."
     }
 }

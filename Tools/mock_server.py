@@ -50,6 +50,9 @@ MOODS = [("mood-focus", "Focus"), ("mood-late-night", "Late night"), ("mood-sund
 OWNED = len(ALBUMS)       # Anything after these was added while running.
 ADDED = {}                # Album mbid to its download.
 FOLLOWED, SAVED = set(), {}
+PAUSED = {"since": None}  # When downloads were paused.
+REVIEWED = {}             # Track ids that were reviewed, to when.
+LEAKS = []                # Requests that carried the session to another server.
 WAIT, STEP = 4, 2.5       # Seconds before a download starts, then for each song.
 
 
@@ -80,11 +83,56 @@ def refresh():
     for album, job in ADDED.items():
         title = ALBUMS[job["index"]][0]
         songs = ALBUMS[job["index"]][3]
-        if job["cancelled"] or title in ("Broken Signal", "Needs a Look", "Next Year's Record"):
+        if job["cancelled"] or title in ("Broken Signal", "Next Year's Record"):
             continue
-        done = max(0, int((time.time() - job["start"] - WAIT) / STEP))
+        done = max(0, int((downloading_until() - job["start"] - WAIT) / STEP))
         for i in range(min(done, len(songs))):
-            songs[i] = (44100, 16, 30, "flac")
+            if songs[i] is None and is_stuck(job, i) is False:
+                songs[i] = (44100, 16, 30, "flac")
+                job.setdefault("added", {})[i] = time.time()
+
+
+def downloading_until():
+    return PAUSED["since"] or time.time()
+
+
+def is_stuck(job, i):
+    """The last two tracks of one album wait for a review."""
+    if ALBUMS[job["index"]][0] != "Needs a Look" or i < 4:
+        return False
+    return time.time() < REVIEWED.get(f"{job['index']}-{i}", math.inf)
+
+
+def track_jobs():
+    """Every download, as Activity shows it."""
+    now, items = downloading_until(), []
+    for album, job in ADDED.items():
+        title, artist, _, songs = ALBUMS[job["index"]]
+        if title == "Next Year's Record":
+            continue
+        reached = (now - job["start"] - WAIT) / STEP
+        for i, name in enumerate(SONGS):
+            stuck, progress, subtitle = is_stuck(job, i), None, artist
+            job_id = f"{job['index']}-{i}"
+            if songs[i]: status, label = "completed", "Downloaded"
+            elif job["cancelled"]: status, label = "cancelled", "Cancelled"
+            elif title == "Broken Signal" and reached > 1: status, label, subtitle = "failed", "Not found", "No download source had this track."
+            elif stuck and job_id in REVIEWED: status, label = "processing", "Searching"
+            elif stuck and reached >= i:
+                status, label, subtitle = "blocked", "Review", "blocked-duration-mismatch:actualDurationMs=258000,expectedDurationMs=241000" if i == 4 else "blocked-title-mismatch"
+            elif i <= reached < i + 1: status, label, progress = "processing", "Downloading", int((reached - i) * 100)
+            else: status, label = "pending", "Queued"
+            stamp = job.get("added", {}).get(i) or job["start"]
+            items.append({"id": f"aurral-track_download-{job_id}", "source": "aurral", "type": "activity", "title": f"{label} {name}", "subtitle": subtitle, "status": status,
+                          "statusLabel": label, "requestedAt": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(stamp)), "kind": "track_download", "jobId": job_id,
+                          "trackName": name, "artistName": artist, "albumName": title, "albumMbid": album, "libraryAlbumId": str(job["index"] + 1),
+                          "requestedBy": {"id": 1, "username": "demo"}, "sourceFilename": f"{i + 1:02} - {name} (extended).flac" if status == "blocked" else None, "upgrade": None,
+                          "cause": {"kind": "monitoring" if mbid(artist) in FOLLOWED else "request", "name": None, "syncedFrom": None}, "progress": progress, "jobRemoved": False,
+                          "canControl": True, "canReview": status == "blocked", "group": f"request:{album}", "stamp": stamp})
+    return items
+
+
+ACTIVE = ("pending", "processing")
 
 
 def album_status(album):
@@ -95,9 +143,10 @@ def album_status(album):
     if done == len(songs): state = "complete"
     elif job["cancelled"]: state = "cancelled"
     elif title == "Next Year's Record": state = "unreleased"
+    elif any(j["status"] == "blocked" for j in track_jobs() if j["albumMbid"] == album) and not any(j["status"] in ACTIVE for j in track_jobs() if j["albumMbid"] == album):
+        state, message = "blocked", "Some tracks need review before they can be added to the library."
     elif waited < WAIT: state = "queued"
     elif title == "Broken Signal" and waited > WAIT + STEP: state, message = "failed", "No download source could provide the missing tracks."
-    elif title == "Needs a Look" and waited > WAIT + STEP: state, message = "blocked", "Some tracks need review before they can be added to the library."
     else: state = "downloading"
     return {"libraryId": str(job["index"] + 1), "status": state, "counts": {"total": len(songs), "available": done},
             "recovery": message and {"code": "x", "message": message, "action": "x"}, "canCancel": state in ("queued", "downloading")}
@@ -114,7 +163,7 @@ def release_group(artist, title, kind, date):
 
 
 def catalog_song(artist, title, song, name="trackName"):
-    return {name: song, "artistName": artist, "albumName": title, "durationMs": 30000, "artworkUrl": None, "preview_url": None, "deezerAlbumId": None,
+    return {name: song, "artistName": artist, "albumName": title, "durationMs": 241000, "artworkUrl": None, "preview_url": None, "deezerAlbumId": None,
             "artistMbid": mbid(artist), "albumMbid": mbid(artist, title), "trackMbid": mbid(artist, title, song), "owned": None}
 
 
@@ -337,7 +386,8 @@ class Handler(BaseHTTPRequestHandler):
             del ALBUMS[OWNED:]
             ARTISTS[:] = sorted({a[1] for a in ALBUMS})
             PLAYLISTS[:] = [p for p in PLAYLISTS if p[0] not in SAVED.values()]
-            ADDED.clear(), FOLLOWED.clear(), SAVED.clear()
+            ADDED.clear(), FOLLOWED.clear(), SAVED.clear(), REVIEWED.clear()
+            PAUSED["since"] = None
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -361,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"cancelledJobIds": [], "cleanupFailed": False}
         if match := re.fullmatch(r"/library/artists/([a-f0-9-]{36})(/monitoring/preview)?", path):
             name = next(n for n in CATALOG if mbid(n) == match[1])
+            if not body["monitoring"]["monitored"]:
+                FOLLOWED.discard(match[1])
+                return 200, {"monitored": False}
             wanted = [r for r in CATALOG[name][1] if r[1] != "Single"]
             plan = {"monitored": True, "useDefault": True, "rules": {"newReleases": True, "catalog": "all", "types": ["album", "ep"]},
                     "monitoring": {"queued": not match[2], "topTracks": [], "releases": [
@@ -374,6 +427,32 @@ class Handler(BaseHTTPRequestHandler):
                 for t, _, _ in wanted:
                     if mbid(name, t) not in ADDED: start_download(mbid(name, t))
             return 200, plan
+        if path == "/library/radio":
+            picks = [q for q in all_songs() if q["id"] not in body["exclude"] and q["id"] not in body["trackIds"]]
+            print("radio like", len(body["trackIds"]), "tracks and", len(body["artists"]), "artists", flush=True)
+            return 200, {"tracks": random.sample(picks, min(8, len(picks)))}
+        if path == "/playlists/worker/settings":
+            if body["paused"] and not PAUSED["since"]:
+                PAUSED["since"] = time.time()
+            elif not body["paused"] and PAUSED["since"]:
+                for job in ADDED.values(): job["start"] += time.time() - PAUSED["since"]
+                PAUSED["since"] = None
+            return 200, {"success": True}
+        if path == "/playlists/jobs/cancel":
+            for j in track_jobs():
+                if j["status"] in ACTIVE: ADDED[j["albumMbid"]]["cancelled"] = True
+            return 200, {"cancelledJobIds": []}
+        if path == "/playlists/jobs/retry?status=cancelled":
+            for album, job in ADDED.items():
+                if job["cancelled"]: start_download(album)
+            return 200, {"retried": 1, "skipped": 0}
+        if match := re.fullmatch(r"/playlists/jobs/(\d+)-(\d+)/(cancel|retry|approve|deny)", path):
+            album = next(m for m, job in ADDED.items() if job["index"] == int(match[1]))
+            print(match[3], SONGS[int(match[2])], flush=True)
+            if match[3] == "cancel": ADDED[album]["cancelled"] = True
+            if match[3] == "retry": start_download(album)
+            if match[3] in ("approve", "deny"): REVIEWED[f"{match[1]}-{match[2]}"] = time.time() + (6 if match[3] == "deny" else 0)
+            return 200, {"success": True}
         if match := re.fullmatch(r"/discover/playlists/([^/]+)/([^/]+)/library", path):
             entry = next(b for b in BROWSE if b[0] == match[1] and b[1] == unquote(match[2]))
             if entry[1] not in SAVED:
@@ -383,8 +462,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def discover(self, path, query):
         """Everything to do with music outside the library. Nil when the path is something else."""
+        if path == "/requests/snapshot":
+            jobs = track_jobs()
+            return 200, {"queue": {"total": sum(j["status"] in ACTIVE for j in jobs), "items": []}, "review": {"total": sum(j["status"] == "blocked" for j in jobs), "items": []},
+                         "added": [], "imports": None, "paused": bool(PAUSED["since"]), "analysis": None}
+        if path == "/requests/controls":
+            jobs = track_jobs()
+            return 200, {"cancelable": sum(j["status"] in ACTIVE for j in jobs), "retryable": sum(j["status"] == "cancelled" for j in jobs), "paused": bool(PAUSED["since"])}
+        if path == "/requests/groups":
+            groups = {}
+            for j in track_jobs(): groups.setdefault(j["group"], []).append(j)
+            rows = []
+            for key, jobs in groups.items():
+                left = sum(j["status"] in ACTIVE for j in jobs)
+                if left:
+                    rows.append({"key": key, "title": jobs[0]["albumName"], "remaining": left, "added": sum(j["status"] == "completed" for j in jobs), "playlistId": None,
+                                 "subtitle": jobs[0]["artistName"] + (" · Followed artist" if jobs[0]["cause"]["kind"] == "monitoring" else ""),
+                                 "artistName": jobs[0]["artistName"], "albumMbid": jobs[0]["albumMbid"]})
+            return 200, {"total": len(rows), "items": rows[:25]}
+        if path == "/requests/items":
+            jobs, view, start = track_jobs(), query["view"], int(query.get("offset", 0))
+            if view == "review": jobs = [j for j in jobs if j["status"] == "blocked"]
+            if view == "recent": jobs = sorted((j for j in jobs if j["status"] in ("completed", "failed", "cancelled")), key=lambda j: -j["stamp"])
+            if view == "group": jobs = [j for j in jobs if j["group"] == query["group"] and j["status"] in (*ACTIVE, "completed")]
+            return 200, {"total": len(jobs), "items": jobs[start:start + 25]}
         if path == "/auth/me":
-            return 200, {"user": {"id": 1, "username": "demo", "role": "user", "permissions": {
+            return 200, {"user": {"id": 1, "username": "demo", "role": "admin", "permissions": {
                 "accessPlaylists": True, "addArtist": True, "addAlbum": True, "changeMonitoring": True, "deleteAlbum": False}}, "expiresAt": None}
         if path == "/discover/home":
             fresh = sorted((c for c in catalog_albums().values() if c[3] > "2026"), key=lambda c: c[3])
@@ -418,7 +521,7 @@ class Handler(BaseHTTPRequestHandler):
                          "artists": [artist_card(n) | {"type": "artist"} for n in CATALOG if text in n.lower()],
                          "albums": [{"type": "album", "id": m, "title": t, "artistName": a, "artistMbid": mbid(a), "releaseDate": date, "primaryType": kind, "coverUrl": None,
                                      "inLibrary": m in ADDED} for m, (a, t, kind, date) in catalog_albums().items() if text in t.lower()],
-                         "tracks": [{"title": s, "artistName": a, "albumTitle": t, "albumMbid": m, "artistMbid": mbid(a), "trackMbid": mbid(a, t, s), "durationMs": 30000,
+                         "tracks": [{"title": s, "artistName": a, "albumTitle": t, "albumMbid": m, "artistMbid": mbid(a), "trackMbid": mbid(a, t, s), "durationMs": 241000,
                                      "coverUrl": None, "inLibrary": False} for m, (a, t, _, _) in catalog_albums().items() for s in SONGS if text in s.lower()][:12]}
         if path == "/library/downloads/state":
             busy = []
@@ -446,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
                 return 404, {"error": "Release not found"}
             if match[2] == "/cover/image": return 200, cover(title), "image/png"
             if match[2]:
-                return 200, [{"id": mbid(artist, title, n), "mbid": mbid(artist, title, n), "title": n, "trackNumber": i + 1, "discNumber": 1, "length": 30000,
+                return 200, [{"id": mbid(artist, title, n), "mbid": mbid(artist, title, n), "title": n, "trackNumber": i + 1, "discNumber": 1, "length": 241000 if match[1] in catalog_albums() else 30000,
                               "credits": [{"name": artist}]} for i, n in enumerate(names)]
             return 200, release_group(artist, title, kind, date)
         if match := re.fullmatch(r"/artists/([a-f0-9-]{36})(/image)?", path):
@@ -456,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
             releases = CATALOG.get(name, ("", []))[1]
             top = [(t, s) for t, _, _ in releases for s in SONGS[:3]][:5]
             return 200, {"id": match[1], "name": name, "images": [], "topTracks": [
-                {"id": mbid(name, t, s), "title": s, "duration_ms": 30000, "album": t, "albumMbid": mbid(name, t), "trackMbid": mbid(name, t, s),
+                {"id": mbid(name, t, s), "title": s, "duration_ms": 241000, "album": t, "albumMbid": mbid(name, t), "trackMbid": mbid(name, t, s),
                  "artworkUrl": f"/api/artists/release-group/{mbid(name, t)}/cover/image", "preview_url": None} for t, s in top],
                 "similar": [{"id": mbid(n), "name": n, "image": None, "match": 80} for n in CATALOG if n != name][:4],
                 "release-groups": [release_group(name, *r) for r in releases]}
@@ -517,6 +620,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path.removeprefix("/api")
+        if path == "/elsewhere/clip.m4a":
+            if self.headers.get("Authorization") or "token" in query:
+                LEAKS.append(path)
+            return self.file(audio(4, 0, "m4a"), "audio/mp4")
         if path == "/health/bootstrap":
             return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False,
                                     "appVersion": "mock", "api": {"version": 2, "features": []}})
@@ -526,9 +633,19 @@ class Handler(BaseHTTPRequestHandler):
         if (found := self.discover(path, query)) is not None:
             return self.reply(*found)
         if path == "/previews":
-            if "Nobody" in query["trackName"]:
-                return self.reply(404, b"")
-            return self.file(audio(4, 0, "m4a"), "audio/mp4")
+            # Whole songs only for one artist, so both kinds can be tried.
+            return self.file(audio(1, 0, "m4a"), "audio/mp4") if query["artistName"] == "Low Tide" else self.reply(404, b"")
+        if path == "/deezer/preview":
+            if "Nobody" in query["track"]:
+                return self.reply(404, {"error": "Preview not found"})
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{PORT}/elsewhere/clip.m4a")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if path == "/mock/leaks":
+            return self.reply(200, LEAKS)
+        if re.fullmatch(r"/playlists/staging-stream/.+", path):
+            return self.file(audio(4, 1, "m4a"), "audio/mp4")
         if path == "/library":
             return self.library(query)
         if path == "/lyrics":

@@ -35,7 +35,7 @@ struct NowPlayingScreen: View {
     private func controls(_ item: PlaybackItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.title).titleStyle(57).lineLimit(2)
-            Text(item.artist).font(.system(size: 38)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 14)
+            Text((item.isPreview ? "Preview · " : "") + item.artist).font(.system(size: 38)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 14)
             Text(item.album).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
             Scrubber(isScrubbing: $isScrubbing).padding(.top, 60)
             Group {
@@ -187,32 +187,47 @@ private struct ProgressBar: View {
 
 private struct UpNextPanel: View {
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
 
     var body: some View {
+        let queued = player.queue.upNext.filter { !$0.isAutoplay }, autoplayed = player.queue.upNext.filter(\.isAutoplay)
         VStack(alignment: .leading, spacing: 24) {
             Text("Up next").titleStyle(46)
-            if player.queue.upNext.isEmpty {
-                Text(nothingNext).foregroundStyle(.secondary).focusable()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(player.queue.upNext) { item in
-                            Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle())
-                        }
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    if queued.isEmpty { Text(nothingNext).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.bottom, 20) }
+                    ForEach(queued) { item in
+                        Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle())
                     }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 20)
+                    Button { model.isAutoplayOn.toggle() } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Autoplay").font(.system(size: 29, weight: .semibold))
+                                Text("Similar music when the queue ends").font(.system(size: 24)).opacity(0.65)
+                            }
+                            Spacer()
+                            Text(model.isAutoplayOn ? "On" : "Off").font(.system(size: 29, weight: .medium)).opacity(0.65)
+                        }
+                        .frame(height: 96)
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .padding(.top, queued.isEmpty ? 0 : 20)
+                    ForEach(autoplayed) { item in
+                        Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle())
+                    }
                 }
-                .padding(.horizontal, -40)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 20)
             }
+            .padding(.horizontal, -40)
         }
     }
 
     private var nothingNext: String {
         switch player.queue.repeatMode {
-        case .off: "Nothing after this song."
-        case .one: "This song is repeating."
-        case .all: "The queue starts again after this song."
+        case .off: "Nothing else in the queue."
+        case .one: "This track is repeating."
+        case .all: "The queue starts again after this track."
         }
     }
 
@@ -236,7 +251,7 @@ private struct SignalPathPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
             Text("Signal path").titleStyle(46)
-            step("Source", source, "Original file from your server.")
+            step("Source", source, player.isClip ? "A 30-second preview, not the whole track." : player.current?.isPreview == true ? "A preview, found online by Aurral." : "Original file from your server.")
             step("Player", player.engineKind.label, player.engineKind.detail)
             step("Output", player.outputRate > 0 ? player.outputRate.kilohertz : "–", output.text, isWarning: output.isWarning)
             Spacer(minLength: 0)

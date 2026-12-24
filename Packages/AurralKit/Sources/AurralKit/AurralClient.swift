@@ -191,8 +191,8 @@ public struct AurralClient: Sendable {
         return request
     }
 
-    func post(_ path: String, _ body: some Encodable, timeout: TimeInterval = 30) async throws {
-        _ = try await data(for: request(path, method: "POST", body: JSONEncoder().encode(body), timeout: timeout))
+    func post(_ path: String, _ body: some Encodable, method: String = "POST", timeout: TimeInterval = 30) async throws {
+        _ = try await data(for: request(path, method: method, body: JSONEncoder().encode(body), timeout: timeout))
     }
 
     func send<Response: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],

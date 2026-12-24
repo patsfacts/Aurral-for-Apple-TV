@@ -60,7 +60,13 @@ public final class Player {
 
     public var current: PlaybackItem? { queue.current }
     public var isPlaying: Bool { state == .playing || state == .loading }
-    public var duration: Double { current?.duration ?? 0 }
+    /// A preview can be shorter than the song, so there the file has the last word.
+    public var duration: Double { (current?.isPreview == true ? source?.seconds : nil) ?? current?.duration ?? 0 }
+    /// Playing a short piece of the song, rather than all of it.
+    public var isClip: Bool {
+        guard current?.isPreview == true, let seconds = source?.seconds, seconds < 45 else { return false }
+        return current?.duration.map { $0 > seconds + 5 } ?? true
+    }
     /// Exact to the moment, where `position` is refreshed four times a second.
     /// Not observable, so ask for it on a timer.
     public var currentTime: Double { state == .idle ? 0 : engine?.currentTime ?? position }
@@ -79,6 +85,13 @@ public final class Player {
         guard !items.isEmpty, current != nil else { return }
         let following = queue.following?.id
         queue.append(items)
+        if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) }
+    }
+
+    /// Forgets songs that were added to keep the music going.
+    public func removeAutoplay() {
+        let following = queue.following?.id
+        queue.removeUpcoming(where: \.isAutoplay)
         if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) }
     }
 
@@ -219,7 +232,9 @@ public final class Player {
             endReached()
         case .failed(let error):
             failures += 1
-            let message = (error as? PlaybackError)?.errorDescription ?? "This track couldn’t be played."
+            let failed = current
+            let message = failed?.isPreview == true ? "No preview found for \(failed?.title ?? "this track")"
+                : (error as? PlaybackError)?.errorDescription ?? "This track couldn’t be played."
             // Skip a bad file, but don't race through a queue that can't play.
             if failures < min(3, queue.items.count), queue.skipForward() {
                 playCurrent()
@@ -244,7 +259,8 @@ public final class Player {
             hasAnnounced = true
             onListening?(item)
         }
-        if counter.hear(position: position, duration: duration) { onPlayed?(item) }
+        // A clip isn't the song, so hearing one isn't playing it.
+        if counter.hear(position: position, duration: duration), !isClip { onPlayed?(item) }
     }
 
     private func endReached() {

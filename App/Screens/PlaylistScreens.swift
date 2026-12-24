@@ -123,7 +123,7 @@ struct PlaylistScreen: View {
                     }
                 }
             } else if songs != nil {
-                ContentUnavailableView("No songs yet", systemImage: "music.note.list")
+                ContentUnavailableView("No tracks yet", systemImage: "music.note.list")
             } else if let error {
                 LoadFailure(title: "Couldn’t load this playlist", message: error) { attempt += 1 }
             } else {

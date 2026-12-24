@@ -161,7 +161,7 @@ public struct DownloadPlan: Equatable, Sendable {
 /// What this account may do.
 public struct Abilities: Equatable, Sendable {
     public var addsAlbums = false
-    public var addsArtists = false
+    public var isAdmin = false
     /// Following an artist, and seeing first what that downloads.
     public var followsArtists = false
     public var addsPlaylists = false
@@ -179,8 +179,8 @@ extension AurralClient {
         let user = try await (send("/auth/me") as Response).user
         func may(_ key: String) -> Bool { user.role == "admin" || user.permissions?[key] == .some(true) }
         var abilities = Abilities()
+        abilities.isAdmin = user.role == "admin"
         abilities.addsAlbums = may("addAlbum")
-        abilities.addsArtists = may("addArtist")
         abilities.followsArtists = may("addArtist") && may("changeMonitoring")
         abilities.addsPlaylists = may("accessPlaylists")
         return abilities
@@ -218,10 +218,11 @@ extension AurralClient {
                       albums: (wire.albums ?? []).compactMap(\.album).unique, artists: (wire.artists ?? []).compactMap(\.artist).unique)
     }
 
-    public func open(_ playlist: BrowsePlaylist) async throws -> (songs: [Song], libraryID: String?) {
-        struct Response: Decodable { let tracks: [CatalogSongWire]; let libraryPlaylistId: String? }
+    /// `updates` says how often it changes: daily, weekly or monthly.
+    public func open(_ playlist: BrowsePlaylist) async throws -> (songs: [Song], libraryID: String?, updates: String?) {
+        struct Response: Decodable { let tracks: [CatalogSongWire]; let libraryPlaylistId: String?; let updateCadence: String? }
         let wire: Response = try await send(Self.path(playlist), timeout: 60)
-        return (wire.tracks.enumerated().map { $1.song(at: $0) }, wire.libraryPlaylistId)
+        return (wire.tracks.enumerated().map { $1.song(at: $0) }, wire.libraryPlaylistId, wire.updateCadence)
     }
 
     /// Everything Aurral can find that isn't in the library.
@@ -322,10 +323,9 @@ extension AurralClient {
         return wire.plan(for: artist)
     }
 
-    /// Lists the artist in the library without downloading anything.
-    public func add(_ artist: CatalogArtist) async throws {
-        struct Body: Encodable { let foreignArtistId: String, artistName: String }
-        try await post("/library/artists", Body(foreignArtistId: artist.id, artistName: artist.name), timeout: 90)
+    /// Stops new downloads. The music that's here stays.
+    public func unfollow(_ artist: CatalogArtist) async throws {
+        try await post("/library/artists/\(artist.id)", FollowBody(artist, on: false), method: "PUT", timeout: 90)
     }
 
     /// Starts real downloads of the songs that aren't owned yet.
@@ -337,8 +337,8 @@ extension AurralClient {
 
     private static func path(_ playlist: BrowsePlaylist) -> String { "/discover/playlists/\(playlist.provider)/\(encoded(playlist.playlistID))" }
 
-    /// Where a song that isn't in the library plays from. Aurral finds it
-    /// online and streams it, and answers 404 when it can't.
+    /// Where a song that isn't in the library plays from. Aurral looks for the
+    /// whole song, and answers 404 when it can't. `clip(of:)` is next.
     static func previewPath(title: String, artist: String, album: String?, mbid: String?, duration: Double?) -> String? {
         func clean(_ text: String?) -> String? {
             let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)
@@ -354,7 +354,29 @@ extension AurralClient {
     }
 }
 
-private extension Array where Element: Identifiable {
+extension AurralClient {
+    /// Thirty seconds of a song, from Deezer.
+    public func clip(of song: Song) -> (request: URLRequest, url: URL)? {
+        guard song.streamPath?.hasPrefix("/previews?") == true else { return nil }
+        var fields = ["artist": song.artist, "track": song.title]
+        if let duration = song.duration, duration >= 0.001 { fields["durationMs"] = String(Int(duration * 1000)) }
+        let path = "/deezer/preview?" + fields.sorted { $0.key < $1.key }.map { "\($0)=\(encoded($1))" }.joined(separator: "&")
+        return (file(path, format: nil).request, playerURL(path, format: nil))
+    }
+
+    /// Library songs that go well with these, for Autoplay.
+    public func radio(like songs: [Song], excluding: [String]) async throws -> [Song] {
+        struct Artist: Encodable { let mbid: String?; let name: String }
+        struct Body: Encodable { let trackIds: [String]; let artists: [Artist]; let exclude: [String] }
+        struct Response: Decodable { let tracks: [QueueTrackWire] }
+        let body = Body(trackIds: songs.compactMap(\.trackID), artists: songs.filter { $0.trackID == nil && !$0.artist.isEmpty }.map { Artist(mbid: $0.artistMBID, name: $0.artist) },
+                        exclude: excluding.suffix(500))
+        let response: Response = try await send("/library/radio", method: "POST", body: JSONEncoder().encode(body), timeout: 60)
+        return response.tracks.map(\.song)
+    }
+}
+
+extension Array where Element: Identifiable {
     /// Lists from outside can repeat themselves, which SwiftUI can't show.
     var unique: [Element] {
         var seen = Set<Element.ID>()
@@ -365,10 +387,13 @@ private extension Array where Element: Identifiable {
 // MARK: - Wire format
 
 private struct FollowBody: Encodable {
-    struct Monitoring: Encodable { let monitored = true }
+    struct Monitoring: Encodable { let monitored: Bool }
     let artistName: String
-    let monitoring = Monitoring()
-    init(_ artist: CatalogArtist) { artistName = artist.name }
+    let monitoring: Monitoring
+    init(_ artist: CatalogArtist, on: Bool = true) {
+        artistName = artist.name
+        monitoring = Monitoring(monitored: on)
+    }
 }
 
 struct DiscoverHomeWire: Decodable {

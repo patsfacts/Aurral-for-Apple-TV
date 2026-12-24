@@ -87,7 +87,7 @@ struct AlbumScreen: View {
         var parts = [album.artist, album.year].compactMap { $0 }.filter { !$0.isEmpty }
         if let tracks, !tracks.isEmpty {
             let minutes = Int((tracks.compactMap(\.duration).reduce(0, +) / 60).rounded())
-            parts.append("\(tracks.count) \(tracks.count == 1 ? "song" : "songs")" + (minutes > 0 ? ", \(minutes) min" : ""))
+            parts.append(tracks.count.tracks + (minutes > 0 ? ", \(minutes) min" : ""))
         }
         return parts.joined(separator: " · ")
     }

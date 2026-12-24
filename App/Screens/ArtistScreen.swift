@@ -48,7 +48,7 @@ struct ArtistScreen: View {
             }
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($playIsFocused, true)
         .task(id: attempt) { await load() }

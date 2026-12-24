@@ -38,7 +38,7 @@ struct ListeningScreen: View {
             }
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .task(id: "\(range) \(attempt)") {
             guard let name = model.session?.user.username else { return }

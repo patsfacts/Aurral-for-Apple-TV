@@ -258,7 +258,7 @@ struct CatalogArtistScreen: View {
             }
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .failureAlert("That didn’t work", $failure)
         .confirmationDialog("Unfollow \(artist.name)?", isPresented: $isUnfollowing, titleVisibility: .visible) {

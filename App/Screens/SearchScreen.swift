@@ -49,7 +49,7 @@ struct SearchScreen: View {
             }
             .padding(.vertical, 40)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .searchable(text: $text, prompt: "Artists, albums, tracks and playlists")
         .task(id: "\(attempt) \(text)") { await search() }

@@ -57,7 +57,7 @@ struct ActivityScreen: View {
             .padding(.top, 60)
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .failureAlert("Couldn’t update downloads", $failure)
         .itemActions($chosen, failure: $failure) { await refresh() }
@@ -238,7 +238,7 @@ struct DownloadsScreen: View {
             }
             .padding(.vertical, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .failureAlert("Couldn’t update downloads", $failure)
         .itemActions($chosen, failure: $failure) { await refresh() }

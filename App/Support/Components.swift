@@ -66,34 +66,78 @@ struct ArtworkBackdrop: View {
 
 struct PlayingBars: View {
     let isPlaying: Bool
+    @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         Image(systemName: "chart.bar.fill")
             .symbolEffect(.variableColor.iterative, options: .repeating, isActive: isPlaying)
-            .foregroundStyle(Color.brand)
+            .foregroundStyle(isFocused ? Color.brandOnLight : .brand)
             .accessibilityLabel(isPlaying ? "Playing" : "Paused")
     }
 }
 
-/// What's playing, always top right. Never takes focus: Now Playing in the
-/// sidebar is the way in.
-struct PlayingStatus: View {
+/// What's playing, always top right, and the way to the player. With nothing
+/// playing here, it's what could be picked up from elsewhere.
+struct PlayingButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
 
     var body: some View {
         let player = model.deck
         if let item = player.current, !player.isIdle {
-            HStack(spacing: 16) {
-                Artwork(path: item.artworkPath, size: .grid).frame(width: 42).clipShape(.circle)
-                Text(item.title).font(.system(size: 25, weight: .semibold)).lineLimit(1).frame(maxWidth: 380, alignment: .leading).fixedSize()
-                if model.connect.remote != nil { Text("on \(model.connect.remote?.device.shortName ?? "")").font(.system(size: 22, weight: .medium)).foregroundStyle(.secondary).lineLimit(1) }
-                PlayingBars(isPlaying: player.isPlaying).font(.system(size: 24))
+            Button { openPage(.player) } label: {
+                HStack(spacing: 16) {
+                    Artwork(path: item.artworkPath, size: .grid).frame(width: 42).clipShape(.circle)
+                    words(item.title)
+                    if let remote = model.connect.remote { Text("on \(remote.device.shortName)").font(.system(size: 22, weight: .medium)).opacity(0.65).lineLimit(1) }
+                    PlayingBars(isPlaying: player.isPlaying).font(.system(size: 24))
+                }
+                .padding(.leading, 8)
+                .padding(.trailing, 24)
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 24)
-            .frame(height: 58)
-            .glassEffect(.regular, in: .capsule)
-            .accessibilityElement(children: .combine)
+            .buttonStyle(PlayingButtonStyle())
+            .accessibilityLabel("Now Playing, \(item.title)")
+        } else if let offer = model.connect.offer {
+            Button { openPage(.devices) } label: {
+                HStack(spacing: 14) {
+                    switch offer {
+                    case .live(let remote):
+                        Image(systemName: remote.device.symbol).font(.system(size: 24))
+                        words(remote.isPlaying ? "Playing on \(remote.device.shortName)" : "Paused on \(remote.device.shortName)")
+                        PlayingBars(isPlaying: remote.isPlaying).font(.system(size: 24))
+                    case .saved:
+                        Image(systemName: "play.fill").font(.system(size: 22))
+                        words(model.connect.savedTitle)
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+            .buttonStyle(PlayingButtonStyle())
+        }
+    }
+
+    private func words(_ text: String) -> some View {
+        Text(text).font(.system(size: 25, weight: .semibold)).lineLimit(1).frame(maxWidth: 380, alignment: .leading).fixedSize()
+    }
+}
+
+private struct PlayingButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration) }
+
+    /// Looks the same while it can't be reached, since the song still plays.
+    private struct Label: View {
+        let configuration: Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(isFocused ? .black : .white)
+                .frame(height: 58)
+                .background(.white.opacity(isFocused ? 1 : 0), in: .capsule)
+                .glassEffect(.regular, in: .capsule)
+                .scaleEffect(isFocused ? 1.06 : 1)
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .animation(.smooth(duration: 0.18), value: isFocused)
         }
     }
 }

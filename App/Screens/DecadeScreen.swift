@@ -34,7 +34,7 @@ struct DecadeScreen: View {
             }
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { LinearGradient(colors: [decade.color.opacity(0.55), .black], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.65)).background(.black).ignoresSafeArea() }
         .defaultFocus($isOnShuffle, true)
         .alert("Couldn’t play that", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {

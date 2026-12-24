@@ -17,7 +17,7 @@ struct DevicesScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { ArtworkBackdrop(path: model.deck.current?.artworkPath) }
         .connectNotices()
     }

@@ -61,7 +61,6 @@ struct DiscoverScreen: View {
                 }
             }
         }
-        .padding(.top, showsOffer && offer != nil ? 0 : 30)
         .padding(.bottom, 60)
         .focused($isInside)
         .onChange(of: [offer != nil, recap != nil, isInside], initial: true) {
@@ -79,7 +78,6 @@ struct DiscoverScreen: View {
                 waiting(.explore, "Nothing to explore yet")
             }
         }
-        .padding(.top, 30)
         .padding(.bottom, 60)
     }
 
@@ -102,7 +100,6 @@ struct DiscoverScreen: View {
                 waiting(.charts, "Nothing trending right now")
             }
         }
-        .padding(.top, 30)
         .padding(.bottom, 60)
     }
 
@@ -288,7 +285,7 @@ struct TopicScreen: View {
             .padding(.top, 60)
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .task(id: attempt) { await load() }
     }

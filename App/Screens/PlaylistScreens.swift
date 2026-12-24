@@ -51,7 +51,7 @@ struct PlaylistsScreen: View {
             .padding(.top, 60)
             .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($focused, opened ?? shown.first?.id, priority: .userInitiated)
         .task(id: attempt) { await load() }

@@ -33,9 +33,9 @@ enum Page: Hashable {
 
 struct MainScreen: View {
     enum Place: String, Hashable {
-        case search, nowPlaying, discover, favorites, library, flows, playlists, activity, settings
-        /// Tabs of Discover and Library, for links.
-        case explore, releases, trending, artists, albums, songs = "tracks", genres
+        case search, discover, favorites, library, flows, playlists, activity, settings
+        /// Tabs of Discover and Library, and the player, for links.
+        case nowPlaying, explore, releases, trending, artists, albums, songs = "tracks", genres
     }
 
     @Environment(AppModel.self) private var model
@@ -49,26 +49,26 @@ struct MainScreen: View {
         NavigationStack(path: $navigator.path) {
             tabs.navigationDestination(for: Page.self) { page in
                 switch page {
-                case .album(let album): AlbumScreen(album: album).playingStatus()
-                case .artist(let artist): ArtistScreen(artist: artist).playingStatus()
-                case .playlist(let playlist): PlaylistScreen(playlist: playlist).playingStatus()
-                case .catalogAlbum(let album): CatalogAlbumScreen(album: album).playingStatus()
-                case .catalogArtist(let artist): CatalogArtistScreen(artist: artist).playingStatus()
+                case .album(let album): AlbumScreen(album: album).playingButton(isAlone: true)
+                case .artist(let artist): ArtistScreen(artist: artist).playingButton(isAlone: true)
+                case .playlist(let playlist): PlaylistScreen(playlist: playlist).playingButton(isAlone: true)
+                case .catalogAlbum(let album): CatalogAlbumScreen(album: album).playingButton(isAlone: true)
+                case .catalogArtist(let artist): CatalogArtistScreen(artist: artist).playingButton(isAlone: true)
                 case .follow(let artist): FollowScreen(artist: artist)
-                case .browse(let playlist): BrowsePlaylistScreen(playlist: playlist).playingStatus()
-                case .topic(let topic): TopicScreen(topic: topic).playingStatus()
+                case .browse(let playlist): BrowsePlaylistScreen(playlist: playlist).playingButton(isAlone: true)
+                case .topic(let topic): TopicScreen(topic: topic).playingButton(isAlone: true)
                 case .review: ReviewScreen()
                 case .equalizer: EqualizerScreen()
-                case .downloads(let group): DownloadsScreen(group: group).playingStatus()
+                case .downloads(let group): DownloadsScreen(group: group).playingButton(isAlone: true)
                 case .devices: DevicesScreen()
                 case .addToPlaylist(let songs): AddToPlaylistScreen(songs: songs)
-                case .genre(let genre): GenreScreen(genre: genre).playingStatus()
-                case .decade(let decade): DecadeScreen(decade: decade).playingStatus()
-                case .credits(let title, let path, let credits): CreditsScreen(title: title, artworkPath: path, credits: credits).playingStatus()
+                case .genre(let genre): GenreScreen(genre: genre).playingButton(isAlone: true)
+                case .decade(let decade): DecadeScreen(decade: decade).playingButton(isAlone: true)
+                case .credits(let title, let path, let credits): CreditsScreen(title: title, artworkPath: path, credits: credits).playingButton(isAlone: true)
                 case .about(let name, let bio, let imagePath): AboutScreen(name: name, bio: bio, imagePath: imagePath)
                 case .wrapped(let recap): WrappedScreen(recap: recap)
                 case .guess: GuessScreen()
-                case .listening: ListeningScreen().playingStatus()
+                case .listening: ListeningScreen().playingButton(isAlone: true)
                 case .player: NowPlayingScreen()
                 case .visualizer: VisualizerScreen()
                 case .lyrics: LyricsScreen()
@@ -132,67 +132,30 @@ struct MainScreen: View {
         } else if let tab = inLibrary[new] {
             libraryTab = tab
             place = .library
+        } else if new == .nowPlaying {
+            navigator.path = [model.deck.current == nil ? .devices : .player]
         } else {
             place = new
         }
     }
 
     private var tabs: some View {
-        TabView(selection: selection) {
-            Tab(value: Place.search, role: .search) { NavigationStack { SearchScreen() } }
-            Tab("Now Playing", systemImage: "waveform", value: Place.nowPlaying) { NothingPlaying() }
+        TabView(selection: $place) {
+            Tab(value: Place.search, role: .search) { NavigationStack { SearchScreen() }.playingButton(isAlone: true) }
             TabSection {
-                Tab("Discover", systemImage: "sparkles", value: Place.discover) { DiscoverScreen(tab: $discoverTab) { go(to: .library) } }
-                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen() }
-                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen(tab: $libraryTab) }
-                if model.abilities.usesFlows { Tab("Flows", systemImage: "water.waves", value: Place.flows) { PlaylistsScreen(showsFlows: true) } }
+                Tab("Discover", systemImage: "sparkles", value: Place.discover) { DiscoverScreen(tab: $discoverTab) { go(to: .library) }.playingButton() }
+                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen().playingButton() }
+                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen(tab: $libraryTab).playingButton() }
+                if model.abilities.usesFlows { Tab("Flows", systemImage: "water.waves", value: Place.flows) { PlaylistsScreen(showsFlows: true).playingButton(isAlone: true) } }
             }
             TabSection {
-                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen() }
+                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen().playingButton(isAlone: true) }
             }
             TabSection {
-                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { go(to: .discover) } }
-                Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen() }
+                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { go(to: .discover) }.playingButton(isAlone: true) }
+                Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen().playingButton(isAlone: true) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .playingStatus()
-    }
-
-    /// Choosing Now Playing opens the player over the current page, so Back
-    /// returns to where the listener was.
-    private var selection: Binding<Place> {
-        Binding {
-            place
-        } set: { new in
-            if new == .nowPlaying, model.deck.current != nil {
-                navigator.path.append(.player)
-            } else {
-                place = new
-            }
-        }
-    }
-}
-
-private extension View {
-    func playingStatus() -> some View {
-        overlay(alignment: .topTrailing) {
-            PlayingStatus()
-                .padding(.top, 53)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
-    }
-}
-
-private struct NothingPlaying: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if model.connect.others.isEmpty && model.connect.saved == nil {
-            ContentUnavailableView("Nothing playing", systemImage: "waveform", description: Text("Play something and it will show up here."))
-        } else {
-            DevicesScreen()
-        }
     }
 }

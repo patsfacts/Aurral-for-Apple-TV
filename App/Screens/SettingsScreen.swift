@@ -36,7 +36,7 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 60)
         }
-        .scrollClipDisabled()
+        .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .confirmationDialog("Sign out of this server?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { model.signOut() }

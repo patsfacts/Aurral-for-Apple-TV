@@ -7,7 +7,11 @@ import Foundation
 
 /// Another place this account is signed in.
 public struct ConnectDevice: Identifiable, Hashable, Sendable, Decodable {
-    public enum Kind: String, Sendable, Decodable { case desktop, mobile, web }
+    public enum Kind: String, Sendable, Decodable {
+        case desktop, mobile, web
+        /// A kind Aurral adds later shouldn't hide the whole list.
+        public init(from decoder: Decoder) throws { self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .desktop }
+    }
     /// Changes each time it connects.
     public let clientId: String
     /// What it signs saved queues with.

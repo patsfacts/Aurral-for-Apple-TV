@@ -73,6 +73,11 @@ private func json(_ value: some Encodable) throws -> [String: Any] {
             return
         }
         #expect(command.playbackIndex == 4 && command.revision == 2)
+        guard case .devices(let devices, "me") = try event(#"{"type":"player_roster","selfClientId":"me","devices":[{"clientId":"a","writerId":"w","name":"Speaker","kind":"toaster","canSetVolume":true,"outputLabel":null,"hasQueue":false,"isPlaying":false,"trackTitle":null,"trackArtist":null}]}"#) else {
+            Issue.record("A new kind of device hid the list")
+            return
+        }
+        #expect(devices.first?.kind == .desktop)
         #expect(try event(#"{"type":"library_scan_completed","channel":"library"}"#) == nil)
         #expect(SavedQueue(changed: .now, writerID: "Chrome on Mac 0a1b2c3d", songs: [], index: 0, position: 0).deviceName == "Chrome on Mac")
     }

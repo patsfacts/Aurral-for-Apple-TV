@@ -317,9 +317,9 @@ struct ArtistWire: Decodable {
 
 struct QueueTrackWire: Decodable {
     let id: FlexibleID
-    let title: String
-    let artist: String
-    let album: String
+    let title: String?
+    let artist: String?
+    let album: String?
     let streamPath: String
     let streamFormat: String?
     let durationMs: Double?
@@ -332,7 +332,7 @@ struct QueueTrackWire: Decodable {
     var song: Song { song(id: id.value) }
 
     func song(id listID: String) -> Song {
-        Song(id: listID, title: title, artist: artist, album: album, duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
+        Song(id: listID, title: title ?? "Untitled", artist: artist ?? "", album: album ?? "", duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
              streamPath: streamPath, artworkPath: artworkUrl, trackID: id.value, albumID: libraryAlbumId?.value,
              artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
     }

@@ -37,6 +37,11 @@ public struct PlayQueue: Equatable, Sendable {
         }
     }
 
+    public mutating func append(_ newItems: [PlaybackItem]) {
+        items += newItems
+        originalOrder += newItems
+    }
+
     /// Moves to `following`. Returns false, and stays put, at the end.
     public mutating func advance() -> Bool {
         guard following != nil else { return false }

@@ -4,10 +4,10 @@ import SwiftUI
 
 struct AlbumScreen: View {
     let album: Album
-    let showPlayer: () -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(\.openPage) private var openPage
     @State private var tracks: [Track]?
     @State private var error: String?
     @State private var attempt = 0
@@ -30,11 +30,19 @@ struct AlbumScreen: View {
                 .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
             Text(album.title).titleStyle(54).lineLimit(2).minimumScaleFactor(0.7).padding(.top, 36)
             Text(summary).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
-            HStack(spacing: 20) {
-                Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
-                Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+            HStack(spacing: 12) {
+                Group {
+                    Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+                    Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+                }
+                .disabled(tracks?.contains(where: \.isPlayable) != true)
+                if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
+                if let id = album.artistID {
+                    Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
+                        .buttonBorderShape(.circle)
+                        .accessibilityLabel("Go to \(album.artist)")
+                }
             }
-            .disabled(tracks?.contains(where: \.isPlayable) != true)
             .padding(.top, 28)
         }
     }
@@ -117,19 +125,21 @@ struct AlbumScreen: View {
     private func play(from track: Track? = nil, shuffled: Bool = false) {
         guard let tracks else { return }
         // Choosing the song that's already on opens it rather than restarting it.
-        if let track, isCurrent(track) { return showPlayer() }
-        model.play(tracks, of: album, from: track, shuffled: shuffled)
-        showPlayer()
+        if let track, isCurrent(track) { return openPage(.player) }
+        let start = track.flatMap { tracks.firstIndex(of: $0) } ?? 0
+        model.play(tracks.map { $0.song(on: album) }, from: start, shuffled: shuffled)
+        openPage(.player)
     }
 
     private func load() async {
+        guard tracks == nil else { return }
         error = nil
         do {
             tracks = try await model.load { try await $0.tracks(albumID: album.id) }
             playIsFocused = true
         } catch is CancellationError {
         } catch {
-            self.error = (error as? AurralError)?.errorDescription ?? "Something went wrong. Try again."
+            self.error = error.explanation
         }
     }
 }

@@ -34,13 +34,22 @@ public struct Album: Identifiable, Hashable, Sendable {
     public let artist: String
     public let releaseDate: String?
     public let coverPath: String?
+    public let artistID: String?
+    public let mbid: String?
+    public let favoriteID: String?
+    public let isFavorite: Bool
 
-    public init(id: String, title: String, artist: String, releaseDate: String?, coverPath: String?) {
+    public init(id: String, title: String, artist: String, releaseDate: String?, coverPath: String?, artistID: String? = nil,
+                mbid: String? = nil, favoriteID: String? = nil, isFavorite: Bool = false) {
         self.id = id
         self.title = title
         self.artist = artist
         self.releaseDate = releaseDate
         self.coverPath = coverPath
+        self.artistID = artistID
+        self.mbid = mbid
+        self.favoriteID = favoriteID
+        self.isFavorite = isFavorite
     }
 
     public var year: String? {
@@ -61,8 +70,15 @@ public struct Track: Identifiable, Hashable, Sendable {
     public let sampleRate: Double?
     /// Relative to `/api`. Nil when the server has no file for the track.
     public let streamPath: String?
+    public let mbid: String?
 
     public var isPlayable: Bool { streamPath != nil }
+
+    public func song(on album: Album) -> Song {
+        Song(id: id, title: title, artist: artist.isEmpty ? album.artist : artist, album: album.title, duration: duration, format: format,
+             sampleRate: sampleRate, streamPath: streamPath, artworkPath: album.coverPath, trackID: id, albumID: album.id,
+             albumMBID: album.mbid, trackMBID: mbid)
+    }
 }
 
 public struct Page<Item: Sendable>: Sendable {
@@ -71,7 +87,7 @@ public struct Page<Item: Sendable>: Sendable {
     public let hasMore: Bool
 }
 
-public enum AlbumSort: String, CaseIterable, Sendable, Identifiable {
+public enum LibrarySort: String, CaseIterable, Sendable, Identifiable {
     // The server's "asc" means newest or most first for every order but name
     // and artist, so all of these are sent ascending.
     case newest, name, artist, played, plays, released, random
@@ -106,6 +122,7 @@ struct FlexibleNumber: Decodable {
 struct LibraryPageWire: Decodable {
     let total: Int?
     let hasMore: Bool?
+    let artists: [ArtistWire]?
     let albums: [AlbumWire]?
     let tracks: [TrackWire]?
 }
@@ -116,10 +133,16 @@ struct AlbumWire: Decodable {
     let albumArtist: String?
     let releaseDate: String?
     let coverUrl: String?
+    let artistId: FlexibleID?
+    let releaseGroupMbid: String?
+    let mbid: String?
+    let identityKey: String?
+    let userFavorite: Bool?
 
     var album: Album {
         Album(id: id.value, title: title ?? "Untitled", artist: albumArtist ?? "",
-              releaseDate: releaseDate, coverPath: coverUrl)
+              releaseDate: releaseDate, coverPath: coverUrl, artistID: artistId?.value, mbid: releaseGroupMbid ?? mbid,
+              favoriteID: AurralKit.favoriteID("album", identityKey), isFavorite: userFavorite ?? false)
     }
 }
 
@@ -142,6 +165,7 @@ struct TrackWire: Decodable {
     let id: FlexibleID
     let title: String?
     let artistName: String?
+    let mbid: String?
     let albums: [Placement]?
     let files: [File]?
 
@@ -161,7 +185,8 @@ struct TrackWire: Decodable {
             duration: file?.durationMs.map { $0 / 1000 },
             format: file?.format?.lowercased(),
             sampleRate: file?.quality?.sampleRate?.value.flatMap { $0 > 0 ? $0 : nil },
-            streamPath: file == nil ? nil : "/library/stream/\(albumID)/\(id.value)"
+            streamPath: file == nil ? nil : "/library/stream/\(albumID)/\(id.value)",
+            mbid: mbid
         )
     }
 }

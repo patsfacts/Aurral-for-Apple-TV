@@ -62,11 +62,14 @@ struct LyricsScreen: View {
         guard let item = player.current else { return }
         if !model.hasLyrics(for: item) { phase = .loading }
         do {
-            phase = try await model.lyrics(for: item).map(Phase.found) ?? .none
+            let found = try await model.lyrics(for: item)
+            // The song may have changed while waiting.
+            try Task.checkCancellation()
+            phase = found.map(Phase.found) ?? .none
             if let next = player.queue.following { _ = try? await model.lyrics(for: next) }
         } catch is CancellationError {
         } catch {
-            phase = .failed
+            if !Task.isCancelled { phase = .failed }
         }
     }
 

@@ -1,0 +1,62 @@
+import AurralKit
+import Foundation
+
+/// Tells Aurral what was played, so it reaches Recently played and
+/// recommendations. Plays wait here until the server has them.
+final class PlayReporter {
+    private static let key = "unsentPlays"
+    private static let limit = 200
+
+    /// A play belongs to whoever was signed in when it was heard.
+    private struct Unsent: Codable { let account: String; let play: PlayReport }
+
+    private var client: AurralClient?
+    private var account = ""
+    private var sending: Task<Void, Never>?
+    /// Changes when the server's lists do.
+    private(set) var sent = 0
+
+    func use(_ client: AurralClient?, session: Session?) {
+        self.client = client
+        account = session.map { "\($0.server.url.absoluteString) \($0.user.id)" } ?? ""
+        send()
+    }
+
+    /// Only for showing what's on right now, so a failure doesn't matter.
+    func listening(to song: Song) {
+        guard let client, song.recordsHistory else { return }
+        Task { try? await client.report(PlayReport(song, playedAt: nil)) }
+    }
+
+    func played(_ song: Song) {
+        guard song.recordsHistory else { return }
+        unsent = (unsent + [Unsent(account: account, play: PlayReport(song, playedAt: .now))]).suffix(Self.limit)
+        send()
+    }
+
+    private func send() {
+        guard sending == nil, let client else { return }
+        let account = account
+        sending = Task {
+            defer { sending = nil }
+            while account == self.account, let next = unsent.first(where: { $0.account == account }) {
+                do {
+                    try await client.report(next.play)
+                    sent += 1
+                } catch AurralError.server(let status, _) where (400..<500).contains(status) {
+                    // The server will never take this one, so don't let it block the rest.
+                } catch {
+                    return
+                }
+                var left = unsent
+                if let index = left.firstIndex(where: { $0.account == account && $0.play == next.play }) { left.remove(at: index) }
+                unsent = left
+            }
+        }
+    }
+
+    private var unsent: [Unsent] {
+        get { UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Unsent].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.key) }
+    }
+}

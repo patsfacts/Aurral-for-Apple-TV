@@ -54,6 +54,18 @@ private func items(_ count: Int) -> [PlaybackItem] {
         #expect(queue.items.map(\.title) == (0..<20).map(String.init) && queue.index == 7)
     }
 
+    @Test func addedSongsSurviveUnshuffling() {
+        var queue = PlayQueue()
+        let all = items(6)
+        queue.replace(with: Array(all.prefix(3)), startingAt: 2)
+        #expect(queue.following == nil)
+        queue.append(Array(all.suffix(3)))
+        #expect(queue.following?.title == "3")
+        queue.setShuffled(true)
+        queue.setShuffled(false)
+        #expect(queue.items.map(\.title) == (0..<6).map(String.init) && queue.index == 2)
+    }
+
     @Test func emptyQueueIsSafe() {
         var queue = PlayQueue()
         queue.repeatMode = .all

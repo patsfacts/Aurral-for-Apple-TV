@@ -47,6 +47,25 @@ import Testing
     }
 }
 
+@Suite struct LibraryTests {
+    @Test func favoriteIDsMatchTheServers() {
+        #expect(favoriteID("album", "name:björk|homogenic (live)") == "album:name:bj%C3%B6rk%7Chomogenic%20(live)")
+        #expect(favoriteID("album", nil) == nil && favoriteID("album", "") == nil)
+    }
+
+    @Test(arguments: [("apple", "B", true), ("Banana", "b", false), ("99 Red", "A", true), ("Éclair", "Z", false), ("", "A", true)])
+    func ordersTitlesAsTheServerDoes(title: String, letter: Character, before: Bool) {
+        #expect(AurralClient.comes(title, before: letter) == before)
+    }
+
+    @Test func aPlayReportSaysWhenItHappened() throws {
+        let song = Song(id: "0-job", title: "T", artist: "A", album: "", duration: 12.5, format: nil, streamPath: "/x", artworkPath: nil, trackID: "7")
+        let play = PlayReport(song, playedAt: Date(timeIntervalSince1970: 100))
+        #expect(play.trackId == "7" && play.playedAt == 100_000 && play.durationMs == 12500 && play.album == nil && play.streamPath == nil)
+        #expect(PlayReport(song, playedAt: nil).streamPath == "/x")
+    }
+}
+
 @Suite struct URLTests {
     let client = AurralClient(server: ServerAddress("nas.local:3001")!, token: "a+b&c")
 

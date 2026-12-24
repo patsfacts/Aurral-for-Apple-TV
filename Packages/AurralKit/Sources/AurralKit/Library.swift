@@ -1,0 +1,399 @@
+import Foundation
+
+public struct Artist: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let imagePath: String?
+    public let albumCount: Int?
+    public let songCount: Int?
+    public let favoriteID: String?
+    public let isFavorite: Bool
+
+    public init(id: String, name: String, imagePath: String? = nil, albumCount: Int? = nil, songCount: Int? = nil,
+                favoriteID: String? = nil, isFavorite: Bool = false) {
+        self.id = id
+        self.name = name
+        self.imagePath = imagePath ?? "/api/library/artists/\(id)/cover"
+        self.albumCount = albumCount
+        self.songCount = songCount
+        self.favoriteID = favoriteID
+        self.isFavorite = isFavorite
+    }
+}
+
+/// A song as it's listed and queued, wherever it comes from.
+public struct Song: Identifiable, Hashable, Sendable {
+    /// Unique within its list. A playlist can hold the same song twice.
+    public let id: String
+    public let title: String
+    public let artist: String
+    public let album: String
+    public let duration: Double?
+    /// The file's container, such as `flac`.
+    public let format: String?
+    public let sampleRate: Double?
+    /// Relative to `/api`. Nil when there's nothing to play.
+    public let streamPath: String?
+    public let artworkPath: String?
+    public let trackID: String?
+    public let albumID: String?
+    public let artistMBID: String?
+    public let albumMBID: String?
+    public let trackMBID: String?
+    /// False for a playlist its owner keeps out of listening history.
+    public let recordsHistory: Bool
+
+    public var isPlayable: Bool { streamPath != nil }
+
+    public init(id: String, title: String, artist: String, album: String, duration: Double?, format: String?, sampleRate: Double? = nil,
+                streamPath: String?, artworkPath: String?, trackID: String? = nil, albumID: String? = nil,
+                artistMBID: String? = nil, albumMBID: String? = nil, trackMBID: String? = nil, recordsHistory: Bool = true) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        self.format = format
+        self.sampleRate = sampleRate
+        self.streamPath = streamPath
+        self.artworkPath = artworkPath
+        self.trackID = trackID
+        self.albumID = albumID
+        self.artistMBID = artistMBID
+        self.albumMBID = albumMBID
+        self.trackMBID = trackMBID
+        self.recordsHistory = recordsHistory
+    }
+}
+
+/// Which of the library's songs, and in what order.
+public struct SongQuery: Hashable, Sendable {
+    public var sort: LibrarySort
+    public var isReversed: Bool
+    public var artistID: String?
+    public var favoritesOnly: Bool
+
+    public init(sort: LibrarySort, isReversed: Bool = false, artistID: String? = nil, favoritesOnly: Bool = false) {
+        self.sort = sort
+        self.isReversed = isReversed
+        self.artistID = artistID
+        self.favoritesOnly = favoritesOnly
+    }
+}
+
+/// Library home's lists, each already in order.
+public struct LibraryHome: Sendable {
+    public let played: [Album]
+    public let newest: [Album]
+    public let random: [Album]
+    public let mostPlayed: [Album]
+    public let released: [Album]
+}
+
+/// A playlist, or a Flow: a playlist Aurral refreshes by itself.
+public struct Playlist: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let isFlow: Bool
+    public let songCount: Int
+    public let artworkPath: String
+    public let updated: Date?
+    public let recordsHistory: Bool
+
+    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true) {
+        self.id = id
+        self.name = name
+        self.isFlow = isFlow
+        self.songCount = songCount
+        artworkPath = "/api/playlists/artwork/\(id)" + (artworkRevision.map { "?v=\($0)" } ?? "")
+        self.updated = updated
+        self.recordsHistory = recordsHistory
+    }
+}
+
+public struct SearchResults: Equatable, Sendable {
+    public let artists: [Artist]
+    public let albums: [Album]
+    public let songs: [Song]
+    public let playlists: [Playlist]
+
+    public var isEmpty: Bool { artists.isEmpty && albums.isEmpty && songs.isEmpty && playlists.isEmpty }
+}
+
+public struct SongFavorite: Equatable, Sendable {
+    /// What the server calls the song when starring it.
+    public let id: String
+    public let isFavorite: Bool
+}
+
+/// One finished listen.
+public struct PlayReport: Codable, Equatable, Sendable {
+    public let trackId: String
+    public let title: String
+    public let artist: String
+    public let album: String?
+    public let artistMbid: String?
+    public let albumMbid: String?
+    public let trackMbid: String?
+    public let durationMs: Int?
+    /// Milliseconds since 1970. Nil when it's only just started.
+    public let playedAt: Int?
+    public let source: String
+    public let streamPath: String?
+
+    public init(_ song: Song, playedAt: Date?) {
+        trackId = song.trackID ?? song.id
+        title = song.title
+        artist = song.artist
+        album = song.album.isEmpty ? nil : song.album
+        artistMbid = song.artistMBID
+        albumMbid = song.albumMBID
+        trackMbid = song.trackMBID
+        durationMs = song.duration.map { Int($0 * 1000) }
+        self.playedAt = playedAt.map { Int($0.timeIntervalSince1970 * 1000) }
+        source = "aurral-tv"
+        streamPath = playedAt == nil ? song.streamPath : nil
+    }
+}
+
+/// How the server names a thing when starring it.
+func favoriteID(_ kind: String, _ key: String?) -> String? {
+    guard let key, !key.isEmpty else { return nil }
+    // As JavaScript's encodeURIComponent does it, except that colons stay.
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'():")
+    return key.addingPercentEncoding(withAllowedCharacters: allowed).map { "\(kind):\($0)" }
+}
+
+// MARK: - Requests
+
+extension AurralClient {
+    public func home() async throws -> LibraryHome {
+        let wire: HomeWire = try await send("/library/home", query: ["compact": "true", "limit": "20"])
+        let albums = Dictionary(wire.albums.map { ($0.id.value, $0.album) }) { first, _ in first }
+        func rail(_ ids: [FlexibleID]?) -> [Album] { (ids ?? []).compactMap { albums[$0.value] } }
+        return LibraryHome(played: rail(wire.rails.played), newest: rail(wire.rails.newest), random: rail(wire.rails.random),
+                           mostPlayed: rail(wire.rails.plays), released: rail(wire.rails.released))
+    }
+
+    public func artists(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, favoritesOnly: Bool = false) async throws -> Page<Artist> {
+        let wire = try await libraryPage("artists", sort: sort, page: page, pageSize: pageSize, favoritesOnly: favoritesOnly)
+        let artists = (wire.artists ?? []).map(\.artist)
+        return Page(items: artists, total: wire.total ?? artists.count, hasMore: wire.hasMore ?? false)
+    }
+
+    /// Playable songs only, so what's listed is exactly what the queue plays.
+    public func songs(_ query: SongQuery, offset: Int = 0, limit: Int = 100, shuffled: Bool = false,
+                      excluding: [String] = []) async throws -> (songs: [Song], hasMore: Bool) {
+        struct Body: Encodable {
+            let sort: String?, direction: String?, artistId: String?, favorite: Bool?
+            let shuffle: Bool, offset: Int?, limit: Int, exclude: [String]?
+        }
+        struct Response: Decodable { let tracks: [QueueTrackWire]; let hasMore: Bool? }
+        let body = Body(sort: shuffled ? nil : query.sort.rawValue, direction: shuffled ? nil : query.isReversed ? "desc" : "asc",
+                        artistId: query.artistID, favorite: query.favoritesOnly ? true : nil,
+                        shuffle: shuffled, offset: shuffled ? nil : offset, limit: limit, exclude: excluding.isEmpty ? nil : excluding)
+        let response: Response = try await send("/library/tracks/queue", method: "POST", body: JSONEncoder().encode(body))
+        return (response.tracks.map(\.song), response.hasMore ?? false)
+    }
+
+    /// How many songs the library can play.
+    public func songCount() async throws -> Int {
+        try await libraryPage("tracks", sort: .name, page: 1, pageSize: 1).total ?? 0
+    }
+
+    /// Where a letter starts among songs sorted by name. The server has no way
+    /// to ask, so this narrows it down one song at a time.
+    public func firstSong(from letter: Character) async throws -> Int {
+        var low = 0, high = try await songCount()
+        while low < high {
+            let middle = (low + high) / 2
+            let title = try await songs(SongQuery(sort: .name), offset: middle, limit: 1).songs.first?.title
+            if let title, Self.comes(title, before: letter) { low = middle + 1 } else { high = middle }
+        }
+        return low
+    }
+
+    /// The server sorts by character code, ignoring case for A to Z only.
+    static func comes(_ title: String, before letter: Character) -> Bool {
+        guard let first = title.unicodeScalars.first, let target = letter.lowercased().unicodeScalars.first else { return true }
+        let code = first.isASCII ? String(first).lowercased().unicodeScalars.first! : first
+        return code < target
+    }
+
+    public func playlists() async throws -> [Playlist] {
+        let wire: PlaylistStatusWire = try await send("/playlists/status")
+        return wire.staticPlaylists.map(\.playlist) + wire.flows.map { $0.playlist(songs: wire.flowStats?[$0.id]?.done) }
+    }
+
+    /// Every song in order, including ones that aren't downloaded yet.
+    public func songs(in playlist: Playlist) async throws -> [Song] {
+        let jobs: [PlaylistJobWire] = try await send("/playlists/jobs/\(playlist.id)")
+        return jobs.enumerated().map { $1.song(at: $0, recordsHistory: playlist.recordsHistory) }
+    }
+
+    public func search(_ text: String) async throws -> SearchResults {
+        let wire: SearchWire = try await send("/search/library", query: ["q": text, "limit": "20"])
+        return SearchResults(artists: wire.artists.map(\.artist), albums: wire.albums.map(\.album),
+                             songs: wire.tracks.map(\.song), playlists: (wire.playlists ?? []).map(\.playlist))
+    }
+
+    /// Whether library songs are starred, by track id.
+    public func songFavorites(_ trackIDs: [String]) async throws -> [String: SongFavorite] {
+        struct Wire: Decodable { let id: String; let active: Bool }
+        let wire: [String: Wire] = try await send("/library/favorites/tracks", query: ["ids": trackIDs.joined(separator: ",")])
+        return wire.mapValues { SongFavorite(id: $0.id, isFavorite: $0.active) }
+    }
+
+    public func setFavorite(_ favoriteID: String, _ on: Bool) async throws {
+        struct Body: Encodable { let ids: [String]; let starred: Bool }
+        try await post("/library/favorites", Body(ids: [favoriteID], starred: on))
+    }
+
+    public func report(_ play: PlayReport) async throws {
+        try await post(play.playedAt == nil ? "/play-events/now-playing" : "/play-events", play)
+    }
+}
+
+// MARK: - Wire format
+
+struct HomeWire: Decodable {
+    struct Rails: Decodable {
+        let plays: [FlexibleID]?, random: [FlexibleID]?, newest: [FlexibleID]?, played: [FlexibleID]?, released: [FlexibleID]?
+    }
+    let rails: Rails
+    let albums: [AlbumWire]
+}
+
+struct ArtistWire: Decodable {
+    let id: FlexibleID
+    let name: String?
+    let sortName: String?
+    let identityKey: String?
+    let coverUrl: String?
+    let albumCount: Int?
+    let trackCount: Int?
+    let userFavorite: Bool?
+
+    var artist: Artist {
+        Artist(id: id.value, name: name ?? sortName ?? "Unknown artist", imagePath: coverUrl, albumCount: albumCount, songCount: trackCount,
+               favoriteID: favoriteID("artist", identityKey), isFavorite: userFavorite ?? false)
+    }
+}
+
+struct QueueTrackWire: Decodable {
+    let id: FlexibleID
+    let title: String
+    let artist: String
+    let album: String
+    let streamPath: String
+    let streamFormat: String?
+    let durationMs: Double?
+    let artistMbid: String?
+    let albumMbid: String?
+    let trackMbid: String?
+    let libraryAlbumId: FlexibleID?
+    let artworkUrl: String?
+
+    var song: Song {
+        Song(id: id.value, title: title, artist: artist, album: album, duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
+             streamPath: streamPath, artworkPath: artworkUrl, trackID: id.value, albumID: libraryAlbumId?.value,
+             artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
+    }
+}
+
+struct PlaylistStatusWire: Decodable {
+    struct Stats: Decodable { let done: Int? }
+    struct Item: Decodable {
+        let id: String
+        let name: String
+        let trackCount: Int?
+        let updatedAt: Double?
+        let lastRunAt: Double?
+        let artworkRevision: Int?
+        let recordHistory: Bool?
+
+        var playlist: Playlist { make(isFlow: false, songs: trackCount ?? 0, date: updatedAt) }
+        func playlist(songs: Int?) -> Playlist { make(isFlow: true, songs: songs ?? 0, date: lastRunAt) }
+
+        private func make(isFlow: Bool, songs: Int, date: Double?) -> Playlist {
+            Playlist(id: id, name: name, isFlow: isFlow, songCount: songs, artworkRevision: artworkRevision,
+                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true)
+        }
+    }
+    let staticPlaylists: [Item]
+    let flows: [Item]
+    let flowStats: [String: Stats]?
+}
+
+struct PlaylistJobWire: Decodable {
+    let id: String
+    let trackName: String?
+    let artistName: String?
+    let albumName: String?
+    let status: String
+    let streamFormat: String?
+    let durationMs: Double?
+    let artworkUrl: String?
+    let artistMbid: String?
+    let albumMbid: String?
+    let trackMbid: String?
+    let libraryTrackId: FlexibleID?
+    let libraryAlbumId: FlexibleID?
+
+    func song(at index: Int, recordsHistory: Bool) -> Song {
+        Song(id: "\(index)-\(id)", title: trackName ?? "Untitled", artist: artistName ?? "", album: albumName ?? "",
+             duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
+             // Other states have no whole file yet.
+             streamPath: status == "done" ? "/playlists/stream/\(id)" : nil,
+             artworkPath: artworkUrl ?? libraryAlbumId.map { "/api/library/albums/\($0.value)/cover" },
+             trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
+             artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordsHistory)
+    }
+}
+
+struct SearchWire: Decodable {
+    struct ArtistItem: Decodable {
+        let libraryId: FlexibleID
+        let name: String
+        let image: String?
+        var artist: Artist { Artist(id: libraryId.value, name: name, imagePath: image) }
+    }
+    struct AlbumItem: Decodable {
+        let libraryId: FlexibleID
+        let title: String
+        let artistName: String?
+        let releaseDate: String?
+        let coverUrl: String?
+        var album: Album { Album(id: libraryId.value, title: title, artist: artistName ?? "", releaseDate: releaseDate, coverPath: coverUrl) }
+    }
+    struct TrackItem: Decodable {
+        let id: FlexibleID
+        let title: String
+        let artistName: String?
+        let albumTitle: String?
+        let albumMbid: String?
+        let artistMbid: String?
+        let trackMbid: String?
+        let libraryAlbumId: FlexibleID?
+        let durationMs: Double?
+        let streamPath: String?
+        let streamFormat: String?
+        let coverUrl: String?
+        var song: Song {
+            Song(id: id.value, title: title, artist: artistName ?? "", album: albumTitle ?? "", duration: durationMs.map { $0 / 1000 },
+                 format: streamFormat?.lowercased(), streamPath: streamPath, artworkPath: coverUrl, trackID: id.value, albumID: libraryAlbumId?.value,
+                 artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
+        }
+    }
+    struct PlaylistItem: Decodable {
+        let id: String
+        let name: String
+        let trackCount: Int?
+        let sourceFlowId: String?
+        var playlist: Playlist { Playlist(id: sourceFlowId ?? id, name: name, isFlow: sourceFlowId != nil, songCount: trackCount ?? 0) }
+    }
+    let artists: [ArtistItem]
+    let albums: [AlbumItem]
+    let tracks: [TrackItem]
+    let playlists: [PlaylistItem]?
+}

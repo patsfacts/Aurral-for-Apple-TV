@@ -53,9 +53,12 @@ import Testing
     }
 
     @Test func asksByLibraryFileWhenItCan() {
-        let query = AurralClient.lyricsQuery(streamPath: "/library/stream/4/7", title: "T", artist: "A", album: "", duration: 61.5)
-        #expect(query == ["title": "T", "artist": "A", "durationMs": "61500", "libraryAlbumId": "4", "libraryTrackId": "7"])
-        #expect(AurralClient.lyricsQuery(streamPath: "/playlists/stream/9", title: "T", artist: "A", album: "B", duration: nil)
-            == ["title": "T", "artist": "A", "album": "B"])
+        func song(_ album: String, duration: Double?, trackID: String?) -> Song {
+            Song(id: "1", title: "T", artist: "A", album: album, duration: duration, format: nil, streamPath: nil, artworkPath: nil,
+                 trackID: trackID, albumID: trackID == nil ? nil : "4")
+        }
+        #expect(AurralClient.lyricsQuery(for: song("", duration: 61.5, trackID: "7"))
+            == ["title": "T", "artist": "A", "durationMs": "61500", "libraryAlbumId": "4", "libraryTrackId": "7"])
+        #expect(AurralClient.lyricsQuery(for: song("B", duration: nil, trackID: nil)) == ["title": "T", "artist": "A", "album": "B"])
     }
 }

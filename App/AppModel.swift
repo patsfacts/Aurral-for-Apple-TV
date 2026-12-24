@@ -9,18 +9,31 @@ final class AppModel {
     private(set) var signInNotice: String?
     let player = Player()
     let images = ImageStore()
+    let favorites = Favorites()
+    @ObservationIgnored let plays = PlayReporter()
+
+    /// What's queued, by where it streams from. The player only knows how to
+    /// play a song, not what Aurral calls it.
+    @ObservationIgnored private var songs: [String: Song] = [:]
     /// By song, including the ones that have none.
     @ObservationIgnored private var lyrics: [String: Lyrics?] = [:]
+    @ObservationIgnored private var source: SongSource?
+    @ObservationIgnored private var extending: Task<Void, Never>?
 
     init() {
         session = Keychain.load()
-        images.client = client
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
+        player.onListening = { [weak self] item in self?.song(for: item).map { self?.plays.listening(to: $0) } }
+        player.onPlayed = { [weak self] item in self?.song(for: item).map { self?.plays.played($0) } }
+        player.onRunningLow = { [weak self] in self?.extendQueue() }
+        sessionChanged()
     }
 
     var client: AurralClient? {
         session.map { AurralClient(server: $0.server, token: $0.token) }
     }
+
+    // MARK: Session
 
     func signIn(address: String, username: String, password: String) async throws {
         guard let server = ServerAddress(address) else { throw AurralError.unreachable }
@@ -32,17 +45,27 @@ final class AppModel {
         UserDefaults.standard.set(username, forKey: "lastUsername")
         signInNotice = nil
         self.session = session
-        images.client = self.client
+        sessionChanged()
     }
 
     func signOut(notice: String? = nil) {
         if notice == nil, let client { Task { try? await client.signOut() } }
+        source = nil
+        extending?.cancel()
         player.stop()
         Keychain.clear()
         images.reset()
         lyrics = [:]
+        songs = [:]
         signInNotice = notice
         session = nil
+        sessionChanged()
+    }
+
+    private func sessionChanged() {
+        images.client = client
+        favorites.reset(client)
+        plays.use(client, session: session)
     }
 
     /// Runs a library request, returning to sign-in if the session has ended.
@@ -56,33 +79,126 @@ final class AppModel {
         }
     }
 
+    // MARK: Songs
+
+    func song(for item: PlaybackItem?) -> Song? { item.flatMap { songs[$0.mediaKey] } }
+
+    func isCurrent(_ song: Song) -> Bool {
+        player.state != .idle && song.streamPath != nil && player.current?.mediaKey == song.streamPath
+    }
+
     func hasLyrics(for item: PlaybackItem) -> Bool { lyrics[item.mediaKey] != nil }
 
     /// Nil when the song has none. Asked once per song.
     func lyrics(for item: PlaybackItem) async throws -> Lyrics? {
         if let known = lyrics[item.mediaKey] { return known }
-        let found = try await load {
-            try await $0.lyrics(streamPath: item.mediaKey, title: item.title, artist: item.artist, album: item.album, duration: item.duration)
-        }
+        guard let song = song(for: item) else { return nil }
+        let found = try await load { try await $0.lyrics(for: song) }
         lyrics[item.mediaKey] = .some(found)
         return found
     }
 
-    /// Plays the album's playable tracks, from `track` if given.
-    func play(_ tracks: [Track], of album: Album, from track: Track? = nil, shuffled: Bool = false) {
+    // MARK: Playing
+
+    /// A list too long to queue whole. More is fetched as it plays.
+    struct SongSource {
+        let query: SongQuery
+        var offset = 0
+        var isShuffled = false
+        var played: [String] = []
+    }
+
+    /// Plays what's playable, starting with `start` or the first song after it.
+    func play(_ list: [Song], from start: Int = 0, shuffled: Bool = false, then source: SongSource? = nil) {
         guard let client else { return }
-        let playable = tracks.filter(\.isPlayable)
-        let items = playable.compactMap { track -> PlaybackItem? in
-            guard let path = track.streamPath else { return nil }
-            let file = client.file(path, format: track.format)
-            return PlaybackItem(
-                mediaKey: path, title: track.title, artist: track.artist.isEmpty ? album.artist : track.artist,
-                album: album.title, albumID: album.id, artworkPath: album.coverPath,
-                duration: track.duration, sampleRate: track.sampleRate, fileExtension: file.fileExtension,
-                fileRequest: file.request, streamURL: client.playerURL(path, format: track.format)
-            )
+        let playable = list.enumerated().filter { $0.element.isPlayable }
+        guard !playable.isEmpty else { return }
+        extending?.cancel()
+        extending = nil
+        self.source = source
+        let index = playable.firstIndex { $0.offset >= start } ?? 0
+        player.play(playable.map { item($0.element, client) }, startingAt: index, shuffled: shuffled)
+    }
+
+    func play(_ album: Album, shuffled: Bool = false) async throws {
+        let tracks = try await load { try await $0.tracks(albumID: album.id) }
+        play(tracks.map { $0.song(on: album) }, shuffled: shuffled)
+    }
+
+    func play(_ query: SongQuery, shuffled: Bool = false) async throws {
+        var source = SongSource(query: query, isShuffled: shuffled)
+        let songs = try await fetch(&source)
+        play(songs, then: source)
+    }
+
+    private func extendQueue() {
+        guard extending == nil, var source else { return }
+        extending = Task {
+            // Whatever goes wrong, the next song asks again.
+            let songs = try? await fetch(&source)
+            guard !Task.isCancelled, let client else { return }
+            extending = nil
+            guard let songs else { return }
+            self.source = source
+            player.append(songs.map { item($0, client) })
         }
-        let start = track.flatMap { playable.firstIndex(of: $0) } ?? 0
-        player.play(items, startingAt: start, shuffled: shuffled)
+    }
+
+    private func fetch(_ source: inout SongSource) async throws -> [Song] {
+        let request = source
+        let page = try await load {
+            try await $0.songs(request.query, offset: request.offset, shuffled: request.isShuffled, excluding: request.played)
+        }
+        source.offset += page.songs.count
+        // The server takes at most 2000 to leave out.
+        if source.isShuffled { source.played = (source.played + page.songs.compactMap(\.trackID)).suffix(2000) }
+        return page.songs
+    }
+
+    private func item(_ song: Song, _ client: AurralClient) -> PlaybackItem {
+        let path = song.streamPath ?? ""
+        songs[path] = song
+        let file = client.file(path, format: song.format)
+        return PlaybackItem(
+            mediaKey: path, title: song.title, artist: song.artist, album: song.album, albumID: song.albumID ?? "",
+            artworkPath: song.artworkPath, duration: song.duration, sampleRate: song.sampleRate,
+            fileExtension: file.fileExtension, fileRequest: file.request, streamURL: client.playerURL(path, format: song.format)
+        )
+    }
+}
+
+/// Hearts, kept right everywhere at once.
+@Observable
+final class Favorites {
+    @ObservationIgnored private var client: AurralClient?
+    /// What's been changed or looked up here, which is newer than any list.
+    private var known: [String: Bool] = [:]
+    private var songIDs: [String: String] = [:]
+
+    func reset(_ client: AurralClient?) {
+        self.client = client
+        known = [:]
+        songIDs = [:]
+    }
+
+    func isOn(_ id: String, otherwise listed: Bool = false) -> Bool { known[id] ?? listed }
+
+    /// Nil until it's been looked up, and for songs outside the library.
+    func id(for song: Song?) -> String? { song?.trackID.flatMap { songIDs[$0] } }
+
+    func lookUp(_ song: Song?) async {
+        guard let client, let trackID = song?.trackID, songIDs[trackID] == nil,
+              let found = try? await client.songFavorites([trackID])[trackID] else { return }
+        if known[found.id] == nil { known[found.id] = found.isFavorite }
+        songIDs[trackID] = found.id
+    }
+
+    func toggle(_ id: String, listed: Bool) {
+        guard let client else { return }
+        let on = !isOn(id, otherwise: listed)
+        known[id] = on
+        Task {
+            do { try await client.setFavorite(id, on) } catch { if known[id] == on { known[id] = !on } }
+        }
     }
 }

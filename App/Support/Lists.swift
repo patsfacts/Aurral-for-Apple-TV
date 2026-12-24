@@ -1,0 +1,282 @@
+import AurralKit
+import Observation
+import SwiftUI
+
+extension EnvironmentValues {
+    /// Opens a page over the tabs. A NavigationLink inside a tab doesn't reach
+    /// the stack around them.
+    @Entry var openPage = OpenPage()
+}
+
+/// The pages open over the tabs.
+@Observable
+final class Navigator {
+    var path: [Page] = []
+}
+
+/// Comparable, unlike a closure, so opening a page doesn't redraw every card.
+struct OpenPage: Equatable {
+    var navigator: Navigator?
+
+    nonisolated static func == (a: OpenPage, b: OpenPage) -> Bool { a.navigator === b.navigator }
+
+    func callAsFunction(_ page: Page) { navigator?.path.append(page) }
+}
+
+/// A long list, fetched a page at a time.
+@Observable
+final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
+    typealias Fetch = (_ page: Int, _ loaded: Int) async throws -> (items: [Item], hasMore: Bool)
+
+    private(set) var items: [Item] = []
+    private(set) var error: String?
+    private(set) var isComplete = false
+    /// What was asked for, so coming Back to a list doesn't load it again.
+    private(set) var request: AnyHashable?
+    @ObservationIgnored private var page = 1
+    @ObservationIgnored private var isLoading = false
+    @ObservationIgnored private var fetch: Fetch?
+
+    /// False when that's already what's here.
+    func load(_ request: AnyHashable, _ fetch: @escaping Fetch) async -> Bool {
+        guard self.request != request || items.isEmpty else { return false }
+        self.request = request
+        self.fetch = fetch
+        items = []
+        isComplete = false
+        isLoading = false
+        page = 1
+        await loadMore()
+        return true
+    }
+
+    func loadMore() async {
+        guard !isLoading, !isComplete, let fetch else { return }
+        let request = request
+        isLoading = true
+        error = nil
+        do {
+            let result = try await fetch(page, items.count)
+            guard request == self.request else { return }
+            // The library can change between pages and repeat an item.
+            let known = Set(items.map(\.id))
+            items += result.items.filter { !known.contains($0.id) }
+            isComplete = !result.hasMore
+            page += 1
+        } catch is CancellationError {
+            if request == self.request { self.request = nil }
+        } catch {
+            guard request == self.request else { return }
+            self.error = error.explanation
+        }
+        isLoading = false
+    }
+
+    /// Call as each item appears.
+    func reached(_ item: Item) {
+        if items.suffix(24).first?.id == item.id || items.last?.id == item.id { Task { await loadMore() } }
+    }
+
+    func forget() { request = nil }
+}
+
+extension Error {
+    var explanation: String { (self as? AurralError)?.errorDescription ?? "Something went wrong. Try again." }
+}
+
+struct LoadFailure: View {
+    let title: String
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "wifi.exclamationmark")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try again", action: retry)
+        }
+    }
+}
+
+/// Something with a picture that opens a page.
+struct Card: View {
+    let title: String
+    var subtitle: String?
+    let imagePath: String?
+    var isRound = false
+    var width: CGFloat = 320
+
+    var body: some View {
+        VStack(alignment: isRound ? .center : .leading, spacing: 0) {
+            Artwork(path: imagePath, size: .grid, placeholder: isRound ? "music.microphone" : "music.note")
+                .clipShape(.rect(cornerRadius: isRound ? width / 2 : 14))
+                .frame(width: width, height: width)
+                .hoverEffect(.highlight)
+                .buttonBorderShape(isRound ? .circle : .roundedRectangle(radius: 14))
+                .padding(.bottom, 28)
+            Text(title).font(.system(size: 28, weight: .medium)).lineLimit(1)
+            if let subtitle { Text(subtitle).font(.system(size: 24)).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        .frame(width: width, alignment: isRound ? .center : .leading)
+    }
+}
+
+extension Card {
+    init(_ album: Album, showsYear: Bool = false, width: CGFloat = 320) {
+        self.init(title: album.title, subtitle: showsYear ? album.year : album.artist, imagePath: album.coverPath, width: width)
+    }
+
+    init(_ artist: Artist, width: CGFloat = 320) {
+        self.init(title: artist.name, imagePath: artist.imagePath, isRound: true, width: width)
+    }
+
+    init(_ playlist: Playlist, width: CGFloat = 320) {
+        self.init(title: playlist.name, subtitle: playlist.songCount.songs, imagePath: playlist.artworkPath, width: width)
+    }
+}
+
+/// A titled row of cards that scrolls sideways.
+struct Shelf<Item: Identifiable, Label: View>: View {
+    let title: String
+    let items: [Item]
+    let page: (Item) -> Page
+    @ViewBuilder let card: (Item) -> Label
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 34) {
+            Text(title).titleStyle(38)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 40) {
+                    ForEach(items) { item in
+                        Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+        }
+        .focusSection()
+    }
+}
+
+/// A song with its cover, for lists that mix albums.
+struct SongRow: View {
+    let song: Song
+    var showsAlbum = false
+    /// Under the title, instead of the artist.
+    var subtitle: String?
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        HStack(spacing: 26) {
+            Artwork(path: song.artworkPath, size: .grid, cornerRadius: 8).frame(width: 72)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title).font(.system(size: 29, weight: .medium)).lineLimit(1)
+                Text(subtitle ?? song.artist).font(.system(size: 24)).opacity(0.65).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showsAlbum {
+                Text(song.album).font(.system(size: 25)).opacity(0.65).lineLimit(1).frame(width: 480, alignment: .leading)
+            }
+            HStack(spacing: 20) {
+                if model.isCurrent(song) { PlayingBars(isPlaying: model.player.isPlaying).font(.system(size: 26)) }
+                Text(song.isPlayable ? song.duration?.clock ?? "" : "Not downloaded").font(.system(size: 25)).monospacedDigit().opacity(0.65)
+            }
+            .fixedSize()
+            // The same with or without the bars, so columns line up.
+            .frame(minWidth: 150, alignment: .trailing)
+        }
+        .frame(height: 96)
+    }
+}
+
+/// Picking a song plays on from there. Picking the one that's on opens the player.
+struct SongButton: View {
+    let song: Song
+    var showsAlbum = false
+    var subtitle: String?
+    let play: () -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        Button {
+            if !model.isCurrent(song) { play() }
+            openPage(.player)
+        } label: {
+            SongRow(song: song, showsAlbum: showsAlbum, subtitle: subtitle)
+        }
+        .buttonStyle(RowButtonStyle())
+        .disabled(!song.isPlayable)
+    }
+}
+
+struct FavoriteButton: View {
+    let id: String
+    var isListed = false
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let isOn = model.favorites.isOn(id, otherwise: isListed)
+        Button { model.favorites.toggle(id, listed: isListed) } label: {
+            RoundIcon(symbol: isOn ? "heart.fill" : "heart", isOn: isOn)
+        }
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Favorite")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Play and Shuffle for something that has to be fetched first.
+struct PlayButtons: View {
+    let play: (_ shuffled: Bool) async throws -> Void
+    @Environment(\.openPage) private var openPage
+    @State private var failure: String?
+    @State private var isStarting = false
+
+    var body: some View {
+        Group {
+            Button("Play", systemImage: "play.fill") { start(shuffled: false) }
+            Button("Shuffle", systemImage: "shuffle") { start(shuffled: true) }
+        }
+        .alert("Couldn’t play that", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func start(shuffled: Bool) {
+        guard !isStarting else { return }
+        isStarting = true
+        Task {
+            defer { isStarting = false }
+            do {
+                try await play(shuffled)
+                openPage(.player)
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+}
+
+extension Int {
+    var songs: String { self == 1 ? "1 song" : "\(formatted()) songs" }
+    var albums: String { self == 1 ? "1 album" : "\(formatted()) albums" }
+}
+
+extension Sequence<Song> {
+    /// Such as "5 hr 52 min".
+    var length: String {
+        let minutes = Int((compactMap(\.duration).reduce(0, +) / 60).rounded(.up))
+        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr \(minutes % 60) min"
+    }
+}

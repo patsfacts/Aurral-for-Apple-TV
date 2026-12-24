@@ -104,6 +104,30 @@ struct PlayerTests {
         try await wait("resumes from the new place") { player.state == .playing && player.position > 30.3 && player.position < 33 }
     }
 
+    @Test(arguments: EngineKind.allCases)
+    func saysWhatIsBeingHeardAndAsksForMore(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        var listening: [String] = [], played: [String] = [], requests = 0
+        player.onListening = { listening.append($0.title) }
+        player.onPlayed = { played.append($0.title) }
+        player.onRunningLow = {
+            requests += 1
+            if requests == 1 { player.append([seamless[1]]) }
+        }
+        player.play([seamless[0]])
+        try await wait("starts") { player.position > 0.3 }
+        #expect(listening == ["A"] && player.queue.items.count == 2)
+        player.pause()
+        try await wait("pauses") { player.state == .paused }
+        player.resume()
+        try await wait("says so again") { listening == ["A", "A"] }
+        player.seek(to: 11)
+        try await wait("plays what was added") { player.current?.title == "B" && listening.last == "B" }
+        // Twelve seconds is too short to count, and neither was heard in full.
+        #expect(played.isEmpty && requests == 2)
+    }
+
     @Test func switchingEnginesKeepsTheMoment() async throws {
         let player = makePlayer(.custom)
         defer { player.stop() }

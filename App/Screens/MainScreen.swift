@@ -6,60 +6,68 @@ import SwiftUI
 /// of Back goes up exactly one level; a full-screen cover closes all at once.
 enum Page: Hashable {
     case album(Album)
+    case artist(Artist)
+    case playlist(Playlist)
     case player
     case lyrics
     case panel(PlayerPanel)
 }
 
 struct MainScreen: View {
-    private enum Section: Hashable { case nowPlaying, albums, settings }
+    private enum Place: Hashable { case search, nowPlaying, library, artists, albums, songs, playlists, favorites, settings }
 
     @Environment(Player.self) private var player
-    @State private var section = Section.albums
-    @State private var path: [Page] = []
+    @State private var place = Place.library
+    @State private var navigator = Navigator()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigator.path) {
             tabs.navigationDestination(for: Page.self) { page in
                 switch page {
-                case .album(let album): AlbumScreen(album: album, showPlayer: showPlayer).playingStatus()
+                case .album(let album): AlbumScreen(album: album).playingStatus()
+                case .artist(let artist): ArtistScreen(artist: artist).playingStatus()
+                case .playlist(let playlist): PlaylistScreen(playlist: playlist).playingStatus()
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
                 }
             }
         }
+        .environment(\.openPage, OpenPage(navigator: navigator))
         .onPlayPauseCommand { player.togglePlayPause() }
     }
 
     private var tabs: some View {
         TabView(selection: selection) {
-            Tab("Now Playing", systemImage: "waveform", value: .nowPlaying) {
-                NothingPlaying()
+            Tab(value: Place.search, role: .search) { NavigationStack { SearchScreen() } }
+            Tab("Now Playing", systemImage: "waveform", value: Place.nowPlaying) { NothingPlaying() }
+            TabSection("Your music") {
+                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen() }
+                Tab("Artists", systemImage: "music.microphone", value: Place.artists) { ArtistsScreen() }
+                Tab("Albums", systemImage: "square.stack", value: Place.albums) { AlbumsScreen() }
+                Tab("Songs", systemImage: "music.note", value: Place.songs) { SongsScreen() }
+                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen() }
+                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen() }
             }
-            Tab("Albums", systemImage: "square.stack", value: .albums) {
-                AlbumsScreen(open: { path.append(.album($0)) })
-            }
-            Tab("Settings", systemImage: "gearshape", value: .settings) {
-                SettingsScreen()
+            // On their own, these would be listed above the section.
+            TabSection {
+                Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen() }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .playingStatus()
     }
 
-    private func showPlayer() { path.append(.player) }
-
     /// Choosing Now Playing opens the player over the current page, so Back
     /// returns to where the listener was.
-    private var selection: Binding<Section> {
+    private var selection: Binding<Place> {
         Binding {
-            section
+            place
         } set: { new in
             if new == .nowPlaying, player.current != nil {
-                showPlayer()
+                navigator.path.append(.player)
             } else {
-                section = new
+                place = new
             }
         }
     }
@@ -78,6 +86,6 @@ private extension View {
 
 private struct NothingPlaying: View {
     var body: some View {
-        ContentUnavailableView("Nothing playing", systemImage: "waveform", description: Text("Play an album and it will show up here."))
+        ContentUnavailableView("Nothing playing", systemImage: "waveform", description: Text("Play something and it will show up here."))
     }
 }

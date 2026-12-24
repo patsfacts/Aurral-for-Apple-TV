@@ -26,7 +26,9 @@ struct NowPlayingScreen: View {
         .defaultFocus($transportIsFocused, true)
         // Fetched ahead, so Lyrics opens at once.
         .task(id: player.current?.mediaKey) {
-            if let item = player.current { _ = try? await model.lyrics(for: item) }
+            guard let item = player.current else { return }
+            await model.favorites.lookUp(model.song(for: item))
+            _ = try? await model.lyrics(for: item)
         }
     }
 
@@ -44,6 +46,7 @@ struct NowPlayingScreen: View {
                 HStack(spacing: 20) {
                     NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble") }
                     NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet") }
+                    if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id) }
                     Spacer()
                     NavigationLink(value: Page.panel(.signalPath)) { Label(player.quality, systemImage: "waveform") }
                 }
@@ -158,9 +161,9 @@ extension View {
     func playerPage() -> some View { modifier(PlayerPage()) }
 }
 
-private struct RoundIcon: View {
+struct RoundIcon: View {
     let symbol: String
-    let isOn: Bool
+    var isOn = false
 
     @Environment(\.isFocused) private var isFocused
 

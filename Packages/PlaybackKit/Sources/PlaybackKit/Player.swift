@@ -24,12 +24,21 @@ public final class Player {
     /// Loads artwork for the system's Now Playing display.
     @ObservationIgnored public var artworkLoader: ((String) async -> CGImage?)?
 
+    /// A song has started, or carried on after a pause.
+    @ObservationIgnored public var onListening: ((PlaybackItem) -> Void)?
+    /// Enough of a song has been heard for it to count as played.
+    @ObservationIgnored public var onPlayed: ((PlaybackItem) -> Void)?
+    /// Fewer than ten songs are left, so a longer list can add more.
+    @ObservationIgnored public var onRunningLow: (() -> Void)?
+
     /// For tests, which shouldn't be heard.
     @ObservationIgnored var isMuted = false
     @ObservationIgnored private let output = AudioOutput()
     @ObservationIgnored private var engine: (any PlaybackEngine)?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var counter = PlayCounter()
+    @ObservationIgnored private var hasAnnounced = false
     @ObservationIgnored private var pausedByInterruption = false
     @ObservationIgnored private var artwork: (path: String, image: MPMediaItemArtwork)?
     @ObservationIgnored private let defaults: UserDefaults
@@ -63,6 +72,14 @@ public final class Player {
         failures = 0
         queue.replace(with: items, startingAt: index, shuffled: shuffled)
         playCurrent()
+    }
+
+    /// Adds to the end, without disturbing what's playing.
+    public func append(_ items: [PlaybackItem]) {
+        guard !items.isEmpty, current != nil else { return }
+        let following = queue.following?.id
+        queue.append(items)
+        if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) }
     }
 
     public func togglePlayPause() { isPlaying ? pause() : resume() }
@@ -151,13 +168,14 @@ public final class Player {
         engine?.stop()
         engine = nil
         output.request(rate: nil)
-        if !wasIdle { playCurrent(at: moment, paused: wasPaused) }
+        if !wasIdle { playCurrent(at: moment, paused: wasPaused, isNew: false) }
     }
 
     // MARK: Engine
 
-    private func playCurrent(at seconds: Double = 0, paused: Bool = false) {
+    private func playCurrent(at seconds: Double = 0, paused: Bool = false, isNew: Bool = true) {
         guard let item = current else { return }
+        if isNew { startedSong() }
         errorMessage = nil
         position = seconds
         source = nil
@@ -190,10 +208,12 @@ public final class Player {
         switch event {
         case .state(let new):
             state = new
+            if new == .paused { hasAnnounced = false }
             if new == .playing { failures = 0 }
         case .advanced:
             guard queue.advance() else { return }
             position = 0
+            startedSong()
             engine?.setNext(queue.following)
         case .finished:
             endReached()
@@ -210,6 +230,21 @@ public final class Player {
         }
         refresh()
         updateNowPlaying()
+    }
+
+    private func startedSong() {
+        counter = PlayCounter()
+        hasAnnounced = false
+        if queue.upNext.count < 10 { onRunningLow?() }
+    }
+
+    private func listen() {
+        guard let item = current else { return }
+        if !hasAnnounced {
+            hasAnnounced = true
+            onListening?(item)
+        }
+        if counter.hear(position: position, duration: duration) { onPlayed?(item) }
     }
 
     private func endReached() {
@@ -233,6 +268,7 @@ public final class Player {
     private func refresh() {
         if let engine, state != .idle {
             position = engine.currentTime
+            if state == .playing { listen() }
             if source != engine.source { source = engine.source }
         }
         if outputRate != output.actualRate { outputRate = output.actualRate }

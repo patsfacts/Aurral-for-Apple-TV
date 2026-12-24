@@ -5,6 +5,9 @@ import SwiftUI
 struct Artwork: View {
     let path: String?
     let size: ImageStore.Size
+    var cornerRadius: CGFloat = 14
+    /// Shown while there's no image. Nil shows nothing at all.
+    var placeholder: String? = "music.note"
     @Environment(ImageStore.self) private var images
     @State private var image: CGImage?
 
@@ -12,16 +15,21 @@ struct Artwork: View {
         ZStack {
             if let image = image ?? path.flatMap({ images.cached($0, size: size) }) {
                 Image(decorative: image, scale: 1).resizable().scaledToFill()
-            } else {
+            } else if let placeholder {
                 Color(white: 0.14)
-                Image(systemName: "music.note").font(.system(size: 60)).foregroundStyle(.white.opacity(0.25))
+                GeometryReader { Image(systemName: placeholder).font(.system(size: $0.size.width * 0.3)).foregroundStyle(.white.opacity(0.25)).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else {
+                Color.clear
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 14))
+        .clipShape(.rect(cornerRadius: cornerRadius))
         .task(id: path) {
             image = nil
-            if let path { image = await images.image(path, size: size) }
+            guard let path else { return }
+            let loaded = await images.image(path, size: size)
+            // A slow cover mustn't replace the one that's wanted now.
+            if !Task.isCancelled { image = loaded }
         }
     }
 }
@@ -29,6 +37,7 @@ struct Artwork: View {
 /// The album's own colours, blurred until no shapes are left.
 struct ArtworkBackdrop: View {
     let path: String?
+    var shade = 0.62
     @Environment(ImageStore.self) private var images
     @State private var image: CGImage?
 
@@ -40,7 +49,7 @@ struct ArtworkBackdrop: View {
                         .resizable()
                         .scaledToFill()
                         .blur(radius: 140, opaque: true)
-                        .overlay(.black.opacity(0.62))
+                        .overlay(.black.opacity(shade))
                         .transition(.opacity)
                 }
             }
@@ -48,7 +57,9 @@ struct ArtworkBackdrop: View {
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.8), value: image)
             .task(id: path) {
-                if let path { image = await images.image(path, size: .tiny) } else { image = nil }
+                var loaded: CGImage?
+                if let path { loaded = await images.image(path, size: .tiny) }
+                if !Task.isCancelled { image = loaded }
             }
     }
 }

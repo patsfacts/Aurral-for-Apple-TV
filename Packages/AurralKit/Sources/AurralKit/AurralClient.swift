@@ -75,11 +75,18 @@ public struct AurralClient: Sendable {
 
     // MARK: Library
 
-    public func albums(sort: AlbumSort, page: Int, pageSize: Int = 60) async throws -> Page<Album> {
-        let wire: LibraryPageWire = try await send("/library", query: [
-            "kind": "albums", "sort": sort.rawValue, "direction": "asc",
-            "availableOnly": "true", "page": String(page), "pageSize": String(pageSize),
-        ])
+    func libraryPage(_ kind: String, sort: LibrarySort, page: Int, pageSize: Int, artistID: String? = nil,
+                     favoritesOnly: Bool = false) async throws -> LibraryPageWire {
+        var query = ["kind": kind, "sort": sort.rawValue, "direction": "asc",
+                     "availableOnly": "true", "page": String(page), "pageSize": String(pageSize)]
+        if let artistID { query["artistId"] = artistID }
+        if favoritesOnly { query["favorite"] = "true" }
+        return try await send("/library", query: query)
+    }
+
+    public func albums(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, artistID: String? = nil,
+                       favoritesOnly: Bool = false) async throws -> Page<Album> {
+        let wire = try await libraryPage("albums", sort: sort, page: page, pageSize: pageSize, artistID: artistID, favoritesOnly: favoritesOnly)
         let albums = (wire.albums ?? []).map(\.album)
         return Page(items: albums, total: wire.total ?? albums.count, hasMore: wire.hasMore ?? false)
     }
@@ -103,21 +110,19 @@ public struct AurralClient: Sendable {
 
     /// Nil when Aurral finds none. It reads the file's own lyrics first, then
     /// asks LRCLIB, so this can take a few seconds.
-    public func lyrics(streamPath: String, title: String, artist: String, album: String, duration: Double?) async throws -> Lyrics? {
-        let query = Self.lyricsQuery(streamPath: streamPath, title: title, artist: artist, album: album, duration: duration)
+    public func lyrics(for song: Song) async throws -> Lyrics? {
+        let query = Self.lyricsQuery(for: song)
         let wire: LyricsWire = try await send("/lyrics", query: query)
         return wire.lyrics.flatMap(Lyrics.init)
     }
 
-    static func lyricsQuery(streamPath: String, title: String, artist: String, album: String, duration: Double?) -> [String: String] {
-        var query = ["title": title, "artist": artist]
-        if !album.isEmpty { query["album"] = album }
-        if let duration { query["durationMs"] = String(Int(duration * 1000)) }
-        // Library files are at /library/stream/{album}/{track}.
-        let parts = streamPath.split(separator: "/")
-        if parts.count == 4, parts[0] == "library", parts[1] == "stream" {
-            query["libraryAlbumId"] = String(parts[2])
-            query["libraryTrackId"] = String(parts[3])
+    static func lyricsQuery(for song: Song) -> [String: String] {
+        var query = ["title": song.title, "artist": song.artist]
+        if !song.album.isEmpty { query["album"] = song.album }
+        if let duration = song.duration { query["durationMs"] = String(Int(duration * 1000)) }
+        if let albumID = song.albumID, let trackID = song.trackID {
+            query["libraryAlbumId"] = albumID
+            query["libraryTrackId"] = trackID
         }
         return query
     }
@@ -182,7 +187,11 @@ public struct AurralClient: Sendable {
         return request
     }
 
-    private func send<Response: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],
+    func post(_ path: String, _ body: some Encodable) async throws {
+        _ = try await data(for: request(path, method: "POST", body: JSONEncoder().encode(body)))
+    }
+
+    func send<Response: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],
                                            body: Data? = nil, timeout: TimeInterval = 30) async throws -> Response {
         let data = try await data(for: request(path, method: method, query: query, body: body, timeout: timeout))
         return try JSONDecoder().decode(Response.self, from: data)

@@ -853,7 +853,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/leaks":
             return self.reply(200, LEAKS)
         if re.fullmatch(r"/playlists/staging-stream/.+", path):
-            return self.file(audio(4, 1, "m4a"), "audio/mp4")
+            return self.file(audio(0, 2, "m4a"), "audio/mp4")
         if path == "/library":
             return self.library(query)
         if path == "/lyrics":

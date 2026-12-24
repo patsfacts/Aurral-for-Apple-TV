@@ -250,6 +250,20 @@ private struct UpNextPanel: View {
                     ForEach(queued) { item in
                         Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
                     }
+                    if model.connect.remote == nil {
+                        TimelineView(.everyMinute) { time in
+                            Button { choosesSleep = true } label: {
+                                HStack {
+                                    Text("Sleep timer").font(.system(size: 29, weight: .semibold))
+                                    Spacer()
+                                    Text(model.sleepTimer.label(at: time.date)).font(.system(size: 29, weight: .medium)).opacity(0.65)
+                                }
+                                .frame(height: 76)
+                            }
+                            .buttonStyle(RowButtonStyle())
+                            .padding(.top, queued.isEmpty ? 0 : 20)
+                        }
+                    }
                     Button { if let remote = model.connect.remote { remote.setAutoplay(!isAutoplayOn) } else { model.isAutoplayOn.toggle() } } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -262,20 +276,6 @@ private struct UpNextPanel: View {
                         .frame(height: 96)
                     }
                     .buttonStyle(RowButtonStyle())
-                    .padding(.top, queued.isEmpty ? 0 : 20)
-                    if model.connect.remote == nil {
-                        TimelineView(.everyMinute) { time in
-                            Button { choosesSleep = true } label: {
-                                HStack {
-                                    Text("Sleep timer").font(.system(size: 29, weight: .semibold))
-                                    Spacer()
-                                    Text(model.sleepTimer.label(at: time.date)).font(.system(size: 29, weight: .medium)).opacity(0.65)
-                                }
-                                .frame(height: 76)
-                            }
-                            .buttonStyle(RowButtonStyle())
-                        }
-                    }
                     ForEach(autoplayed) { item in
                         Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
                     }

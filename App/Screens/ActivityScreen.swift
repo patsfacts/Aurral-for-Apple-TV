@@ -320,6 +320,9 @@ struct ReviewScreen: View {
                 }
                 .disabled(isWorking)
                 .padding(.top, 44)
+                if let error = model.player.errorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 26)).foregroundStyle(.orange).padding(.top, 26)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -338,7 +341,7 @@ struct ReviewScreen: View {
 
     private func listen(to item: ActivityItem) {
         guard let song = item.preview else { return }
-        if model.isCurrent(song) { model.deck.togglePlayPause() } else { model.play([song]) }
+        if model.isCurrent(song) { model.deck.togglePlayPause() } else { model.audition(song) }
     }
 
     private func decide(_ item: ActivityItem, _ action: @escaping (AurralClient, String) async throws -> Void) {
@@ -351,6 +354,9 @@ struct ReviewScreen: View {
                 if let song = item.preview, model.isCurrent(song) { model.player.stop() }
                 items?.removeAll { $0.id == item.id }
                 index = min(index, max(0, (items?.count ?? 1) - 1))
+                // Back to Preview, so pressing twice can't decide about the next one.
+                isWorking = false
+                try? await Task.sleep(for: .milliseconds(50))
                 previewIsFocused = true
                 await model.activity.refresh()
             } catch is CancellationError {

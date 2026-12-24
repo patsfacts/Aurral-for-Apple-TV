@@ -35,6 +35,8 @@ final class AppModel {
     @ObservationIgnored private var source: SongSource?
     /// Keeps going for as long as it's listened to.
     @ObservationIgnored private var station: RadioSeed?
+    /// Just hearing one track, so nothing follows it.
+    @ObservationIgnored private var isAuditioning = false
     @ObservationIgnored private var extending: Task<Void, Never>?
     /// Carries on with similar music when the queue ends.
     var isAutoplayOn = UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true {
@@ -199,6 +201,14 @@ final class AppModel {
         player.play(playable.map { item($0.element, client) }, startingAt: index, shuffled: shuffled)
     }
 
+    /// One track on this Apple TV, to judge it by.
+    func audition(_ song: Song) {
+        playHere([song])
+        isAuditioning = true
+        extending?.cancel()
+        extending = nil
+    }
+
     /// Straight after what's playing, or right away if nothing is.
     func playNext(_ list: [Song]) { add(list, "queue_next", here: playNextHere) }
 
@@ -231,6 +241,7 @@ final class AppModel {
         extending = nil
         source = nil
         station = nil
+        isAuditioning = false
     }
 
     func items(_ list: [Song], isAutoplay: Bool = false, playableOnly: Bool = true) -> [PlaybackItem] {
@@ -297,7 +308,7 @@ final class AppModel {
     /// other players do.
     private func autoplay() {
         let upNext = player.queue.upNext
-        guard isAutoplayOn, extending == nil, player.current != nil, player.queue.repeatMode == .off, upNext.count <= 2, upNext.allSatisfy(\.isAutoplay) else { return }
+        guard isAutoplayOn, !isAuditioning, extending == nil, player.current != nil, player.queue.repeatMode == .off, upNext.count <= 2, upNext.allSatisfy(\.isAutoplay) else { return }
         let queue = player.queue.items.compactMap { song(for: $0) }
         let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
         let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)

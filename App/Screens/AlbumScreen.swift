@@ -8,6 +8,7 @@ struct AlbumScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
     @State private var tracks: [Track]?
+    @State private var credits: AlbumCredits?
     @State private var error: String?
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
@@ -21,6 +22,10 @@ struct AlbumScreen: View {
             .disabled(tracks?.contains(where: \.isPlayable) != true)
             if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
             RadioButton(seed: RadioSeed(album: album.id))
+            if let credits, !credits.isEmpty {
+                Button { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) } label: { RoundIcon(symbol: "person.2") }
+                    .buttonBorderShape(.circle).accessibilityLabel("Credits")
+            }
             if let id = album.artistID {
                 Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
                     .buttonBorderShape(.circle)
@@ -50,6 +55,7 @@ struct AlbumScreen: View {
             }
         }
         .task(id: attempt) { await load() }
+        .task { if credits == nil, let id = album.mbid { credits = try? await model.load { try await $0.credits(albumMBID: id) } } }
     }
 
     private func row(_ track: Track) -> some View {

@@ -10,6 +10,7 @@ struct ArtistScreen: View {
     @State private var topSongs: [Song] = []
     /// From outside the library, so it can take longer.
     @State private var story: CatalogArtistPage?
+    @State private var shows: [Show] = []
     @State private var error: String?
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
@@ -34,6 +35,7 @@ struct ArtistScreen: View {
                             Card($0, showsYear: true)
                         }
                     }
+                    if !shows.isEmpty { ShowList(title: "On tour", shows: shows, artist: artist.name) }
                     if let story {
                         if !story.similar.isEmpty { Shelf(title: "Fans also like", items: story.similar, page: Page.catalogArtist) { Card($0) } }
                         if let bio = story.bio { AboutCard(name: artist.name, bio: bio, imagePath: artist.imagePath) }
@@ -50,6 +52,7 @@ struct ArtistScreen: View {
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($playIsFocused, true)
         .task(id: attempt) { await load() }
+        .task { if shows.isEmpty, let id = artist.mbid { shows = (try? await model.load { try await $0.shows(artistMBID: id) }) ?? [] } }
     }
 
     private var summary: String {

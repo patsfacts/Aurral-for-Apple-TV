@@ -9,6 +9,7 @@ struct CatalogAlbumScreen: View {
     @Environment(\.openPage) private var openPage
     @State private var tracks: [CatalogTrack]?
     @State private var status: AlbumStatus?
+    @State private var credits: AlbumCredits?
     @State private var error: String?
     @State private var failure: String?
     @State private var isAsking = false
@@ -25,6 +26,10 @@ struct CatalogAlbumScreen: View {
             }
             if tracks?.contains(where: \.isOwned) == true {
                 Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }.buttonBorderShape(.circle).accessibilityLabel("Shuffle")
+            }
+            if let credits, !credits.isEmpty {
+                Button { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) } label: { RoundIcon(symbol: "person.2") }
+                    .buttonBorderShape(.circle).accessibilityLabel("Credits")
             }
             if let artist = album.artistMBID {
                 Button { openPage(.catalogArtist(CatalogArtist(id: artist, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
@@ -49,6 +54,7 @@ struct CatalogAlbumScreen: View {
             Text("Tracks that are already here stay in your Library.")
         }
         .task(id: attempt) { await load() }
+        .task { if credits == nil { credits = try? await model.load { try await $0.credits(albumMBID: album.id) } } }
         .task(id: status?.isMoving) {
             while status?.isMoving == true {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -216,6 +222,7 @@ struct CatalogArtistScreen: View {
     @Environment(\.openPage) private var openPage
     @State private var page: CatalogArtistPage?
     @State private var status: ArtistStatus?
+    @State private var shows: [Show] = []
     @State private var error: String?
     @State private var failure: String?
     @State private var isUnfollowing = false
@@ -237,6 +244,7 @@ struct CatalogArtistScreen: View {
                     if !albums.isEmpty { AlbumGrid(title: "Albums", items: albums, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
                     if !short.isEmpty { AlbumGrid(title: "Singles & EPs", items: short, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
                     if !page.similar.isEmpty { Shelf(title: "Fans also like", items: page.similar, page: Page.catalogArtist) { Card($0) } }
+                    if !shows.isEmpty { ShowList(title: "On tour", shows: shows, artist: artist.name) }
                     if let bio = page.bio { AboutCard(name: artist.name, bio: bio, imagePath: artist.imagePath) }
                     if page.topSongs.isEmpty, page.releases.isEmpty {
                         ContentUnavailableView("Nothing listed for this artist", systemImage: "music.microphone").frame(maxWidth: .infinity, minHeight: 400).focusable()
@@ -259,6 +267,7 @@ struct CatalogArtistScreen: View {
             Text("Stop automatic artist downloads. Keep your music.")
         }
         .task(id: attempt) { await load() }
+        .task { if shows.isEmpty { shows = (try? await model.load { try await $0.shows(artistMBID: artist.id) }) ?? [] } }
     }
 
     @ViewBuilder private var followButton: some View {

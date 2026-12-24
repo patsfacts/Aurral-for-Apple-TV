@@ -738,7 +738,14 @@ class Handler(BaseHTTPRequestHandler):
             if match[2]:
                 return 200, [{"id": mbid(artist, title, n), "mbid": mbid(artist, title, n), "title": n, "trackNumber": i + 1, "discNumber": 1, "length": 241000 if match[1] in catalog_albums() else 30000,
                               "credits": [{"name": artist}]} for i, n in enumerate(names)]
-            return 200, release_group(artist, title, kind, date)
+            person = lambda role, name: {"role": role, "artistId": mbid(name), "artistName": name, "attributes": []}
+            return 200, release_group(artist, title, kind, date) | {
+                "recordingCredits": {"a": [person("producer", "Night Ferry"), person("writer", artist), person("mix", "Cold Harbor")], "b": [person("producer", "Night Ferry"), person("co-producer", "Glass Arcade"), person("recording", "Cold Harbor")]},
+                "recordingRelations": {"a": {"samples": [{"recordingId": "s", "title": "Old Harbor Bell", "artistId": None, "artistName": "The Long Field"}], "sampledBy": [], "remixOf": [], "isCover": False}}}
+        if re.fullmatch(r"/artists/[a-f0-9-]{36}/shows|/discover/nearby-shows", path):
+            show = lambda n, date, venue, city, region, miles: {"id": f"show-{n}", "artistNames": ["Paper Lanterns"], "date": date, "dateTime": None, "venueName": venue, "city": city, "region": region, "country": "US",
+                                                                "url": f"https://example.com/tickets/{n}", "distance": miles, "near": n == 0}
+            return 200, {"shows": [show(0, "2027-02-11", "The Lantern Room", "Springfield", "OR", 12), show(1, "2027-02-14", "Orpheum", "Fairview", "WA", 210), show(2, "2027-03-02", None, "Riverton", "ID", None)]}
         if match := re.fullmatch(r"/artists/([a-f0-9-]{36})(/image)?", path):
             name = next((n for n in [*CATALOG, *ARTISTS] if mbid(n) == match[1]), None)
             if name is None: return 404, {"error": "Not found"}

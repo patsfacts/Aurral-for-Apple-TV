@@ -4,6 +4,7 @@ import SwiftUI
 /// Music that isn't in the library yet, and mixes of what is.
 struct DiscoverScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var shows: [Show] = []
     @State private var home: Recommendations?
     @State private var mixes: [BrowsePlaylist] = []
     @State private var discoveries: [BrowsePlaylist] = []
@@ -26,6 +27,7 @@ struct DiscoverScreen: View {
                     shelf("From your Library", mixes, Page.browse) { Card($0) }
                     shelf("Playlists you might like", playlists, Page.browse) { Card($0) }
                     shelf("New releases from your artists", home?.releases ?? [], Page.catalogAlbum) { Card($0, showsRelease: true) }
+                    if !shows.isEmpty { ShowList(title: "Shows near you", shows: shows) }
                     shelf("Genres", explore?.genres ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
                     shelf("Moods & Moments", explore?.moods ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
                     shelf("Trending artists", charts?.artists ?? [], Page.catalogArtist) { Card($0) }
@@ -67,7 +69,8 @@ struct DiscoverScreen: View {
         async let second: Void = loadMixes()
         async let third: Void = loadExplore()
         async let fourth: Void = loadCharts()
-        _ = await (first, second, third, fourth)
+        async let fifth: Void = loadShows()
+        _ = await (first, second, third, fourth, fifth)
         if !Task.isCancelled, home != nil { loadedAt = .now }
     }
 
@@ -86,6 +89,10 @@ struct DiscoverScreen: View {
                 return
             }
         }
+    }
+
+    private func loadShows() async {
+        if let found = try? await model.load({ try await $0.nearbyShows() }), !Task.isCancelled { shows = found }
     }
 
     private func loadMixes() async {

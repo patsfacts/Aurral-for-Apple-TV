@@ -336,6 +336,25 @@ LYRICS = {
 }
 
 
+def wrapped():
+    """A made-up year. Fixed, so pictures of it can be compared."""
+    pick, colors = random.Random(7), ["#E4572E", "#17255A", "#F5E2C8", "#2E6F57", "#D81E5B", "#F3A712", "#5B2A86", "#0B4F6C"]
+    def entry(n, name, artist, album, i, plays, **more):
+        return {"key": f"{name}-{n}", "name": name, "artist": artist, "album": album, "plays": plays, "minutes": plays * 3.8, "firstPlayedAt": 1773000000000 + n * 9e8, "artwork": f"/api/library/albums/{i + 1}/cover",
+                "color": colors[n % len(colors)], "preview": None, "beats": None, "libraryTrackId": None, "libraryAlbumId": None, **more}
+    songs = [entry(n, name, artist, "Seamless", n + 4, 212 - n * 23, libraryTrackId=f"1-{n % 3}", libraryAlbumId=1) for n, (name, artist) in enumerate(
+        [("Harbor Lights", "Low Tide"), ("Paper Moon Over Tulsa", "The Hedgerows"), ("Glass Elevator", "Mira Solène"), ("Slow Dissolve", "Low Tide"), ("Northbound", "Ash & Ember")])]
+    artists = [entry(n, name, name, None, n + 9, 940 - n * 160) for n, name in enumerate(["Low Tide", "The Hedgerows", "Mira Solène", "Ash & Ember", "Quiet Machines"])]
+    albums = [entry(n, name, artist, name, n + 4, 512 - n * 90, songs=11) for n, (name, artist) in enumerate([("Tidal Memory (Deluxe Edition)", "Low Tide"), ("Hedgerow", "The Hedgerows")])]
+    months = [{"month": f"2026-{n + 1:02}", "plays": p, "topArtist": {"name": "Low Tide", "artist": "Low Tide", "plays": 90}} for n, p in enumerate([310, 280, 420, 390, 510, 640, 880, 720, 460, 530, 610, 240])]
+    return {"year": 2026, "preview": False, "building": False, "bannerHidden": False, "error": None, "summary": {
+        "version": 4, "year": 2026, "timeZone": "UTC", "totalPlays": 5990, "minutes": 22762, "uniqueArtists": 214, "uniqueSongs": 1386, "uniqueAlbums": 171, "activeDays": 301,
+        "longestStreak": {"days": 47, "start": "2026-06-14", "end": "2026-07-30"}, "topArtists": artists, "topSongs": songs, "topAlbums": albums,
+        "topGenres": [{"name": n, "plays": p} for n, p in (("indie rock", 1890), ("dream pop", 1100), ("jazz", 720), ("ambient", 540), ("soul", 310))],
+        "busiestDay": {"date": "2026-07-18", "plays": 94, "topSong": {"name": "Harbor Lights", "artist": "Low Tide", "plays": 9}}, "months": months,
+        "hours": [90, 40, 12, 5, 3, 8, 60, 180, 310, 340, 300, 280, 260, 270, 300, 330, 380, 450, 520, 610, 560, 420, 300, 160], "calendar": [pick.randint(0, 1) for _ in range(358)], "sources": []}}
+
+
 class Connect:
     """Passes Aurral Connect's messages along, as the real server does. "Aurral
     on Mac" is always there: a pretend device with a queue that does as it's told."""
@@ -518,6 +537,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(*found)
         if path == "/library/tracks/queue":
             return self.queue(body)
+        if path == "/wrapped/playlist":
+            return self.reply(201, {"id": "wrapped", "trackCount": 5, "missingCount": 0})
         if path == "/play-queue":
             known = {q["streamPath"]: q for q in all_songs()}
             tracks = [known[p] for p in body["streamPaths"] if p in known]
@@ -811,6 +832,8 @@ class Handler(BaseHTTPRequestHandler):
                 for id, client in CONNECT.clients.items():
                     if client["hello"]: CONNECT.tell(id, {"type": "player_command", "requestId": uuid.uuid4().hex, "fromClientId": "ws_mac", "command": json.loads(query["command"])})
             return self.reply(200, {})
+        if path == "/wrapped":
+            return self.reply(200, wrapped())
         if path == "/play-queue":
             return self.reply(200, {"queue": CONNECT.saved})
         if path == "/mock/leaks":

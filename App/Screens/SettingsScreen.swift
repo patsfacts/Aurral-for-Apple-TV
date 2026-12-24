@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
     @State private var confirmsSignOut = false
 
     var body: some View {
@@ -15,6 +16,9 @@ struct SettingsScreen: View {
                     SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
                 }
                 SettingsSection("Audio engine") { AudioControls() }
+                if let recap = model.wrapped {
+                    SettingsSection("Wrapped") { SettingRow(title: "Your \(String(recap.year)) Wrapped", detail: "Your year in music", value: "Watch") { openPage(.wrapped(recap)) } }
+                }
                 if let session = model.session {
                     SettingsSection("Account") {
                         SettingRow(title: session.user.username, detail: session.server.url.absoluteString, value: "Sign out") { confirmsSignOut = true }

@@ -17,6 +17,7 @@ enum Page: Hashable {
     case equalizer
     case downloads(ActivityGroup)
     case devices
+    case wrapped(Wrapped.Recap)
     case player
     case lyrics
     case panel(PlayerPanel)
@@ -46,6 +47,7 @@ struct MainScreen: View {
                 case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingStatus()
                 case .devices: DevicesScreen()
+                case .wrapped(let recap): WrappedScreen(recap: recap)
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
@@ -86,6 +88,8 @@ struct MainScreen: View {
                 if playsHere { await model.connect.playHere(device) } else { model.connect.control(device) }
                 navigator.path = [.player]
             }
+        case .wrapped:
+            if let recap = model.wrapped { navigator.path = [.wrapped(recap)] }
         case .pickUp:
             model.connect.pickUpSaved()
             navigator.path = [.player]

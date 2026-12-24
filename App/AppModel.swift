@@ -13,6 +13,8 @@ final class AppModel {
     let activity = ActivityMonitor()
     /// What this account may add. Nothing, until the server says.
     private(set) var abilities = Abilities()
+    /// Set in December, once Aurral has put it together.
+    private(set) var wrapped: Wrapped.Recap?
     /// Artists added since the app opened, and what that set downloading.
     var followed: [String: DownloadPlan] = [:]
     @ObservationIgnored let plays = PlayReporter()
@@ -86,7 +88,9 @@ final class AppModel {
         plays.use(client, session: session)
         abilities = Abilities()
         followed = [:]
+        wrapped = nil
         refreshAbilities()
+        lookForWrapped()
     }
 
     /// Asked each time the app comes forward, since an admin can change them.
@@ -95,6 +99,19 @@ final class AppModel {
         Task {
             guard let found = try? await load({ try await $0.abilities() }), session == self.session else { return }
             abilities = found
+        }
+    }
+
+    private func lookForWrapped() {
+        guard let session else { return }
+        Task {
+            // Putting it together the first time can take a few minutes.
+            for _ in 0..<40 {
+                guard session == self.session, let found = try? await client?.wrapped() else { return }
+                if let recap = found.summary, recap.totalPlays > 0, session == self.session { wrapped = recap }
+                guard found.building else { return }
+                try? await Task.sleep(for: .seconds(8))
+            }
         }
     }
 

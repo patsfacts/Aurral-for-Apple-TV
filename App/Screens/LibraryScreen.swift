@@ -23,6 +23,7 @@ struct LibraryScreen: View {
                     } else if let hero {
                         banner(hero, isPlayedBefore: home.played.contains(hero))
                     }
+                    if let recap = model.wrapped { WrappedBanner(recap: recap) }
                     shelf("Recently played", home.played.filter { $0.id != hero?.id })
                     shelf("Recently added", home.newest)
                     shelf("Explore", explore)

@@ -14,6 +14,7 @@ enum Page: Hashable {
     case browse(BrowsePlaylist)
     case topic(Topic)
     case review
+    case equalizer
     case downloads(ActivityGroup)
     case player
     case lyrics
@@ -42,6 +43,7 @@ struct MainScreen: View {
                 case .browse(let playlist): BrowsePlaylistScreen(playlist: playlist).playingStatus()
                 case .topic(let topic): TopicScreen(topic: topic).playingStatus()
                 case .review: ReviewScreen()
+                case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingStatus()
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()

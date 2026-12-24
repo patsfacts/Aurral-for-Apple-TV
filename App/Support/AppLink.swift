@@ -21,6 +21,8 @@ enum AppLink {
         case "lyrics": self = .page(.lyrics)
         case "upnext": self = .page(.panel(.upNext))
         case "review": self = .page(.review)
+        case "equalizer": self = .page(.equalizer)
+        case "signalpath": self = .page(.panel(.signalPath))
         case "album" where !id.isEmpty, "play" where !id.isEmpty:
             let album = Album(id: id, title: name, artist: fields["artist"] ?? "", releaseDate: fields["date"], coverPath: fields["cover"] ?? "/api/library/albums/\(id)/cover")
             self = kind == "play" ? .play(album) : .page(.album(album))

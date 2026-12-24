@@ -14,11 +14,18 @@ public enum PlaybackError: Error, LocalizedError, Equatable {
     }
 }
 
+/// A downloaded track.
+struct TrackFile: Sendable {
+    let url: URL
+    /// In LUFS, when the server has measured it.
+    let loudness: Double?
+}
+
 /// Downloads whole tracks to the caches folder and keeps only the ones in use.
 actor TrackFileStore {
     private let folder: URL
     private let session: URLSession
-    private var downloads: [String: Task<URL, Error>] = [:]
+    private var downloads: [String: Task<TrackFile, Error>] = [:]
     private var lastCleanup = 0
 
     /// What the server says it sent beats what was expected.
@@ -40,7 +47,7 @@ actor TrackFileStore {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func file(for item: PlaybackItem) async throws -> URL {
+    func file(for item: PlaybackItem) async throws -> TrackFile {
         let task = downloads[item.mediaKey] ?? Task { [folder, session] in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let temporary: URL, response: URLResponse
@@ -53,13 +60,14 @@ actor TrackFileStore {
             let kind = Self.extensions[response.mimeType?.lowercased() ?? ""] ?? item.fileExtension
             let destination = folder.appending(path: "\(UUID().uuidString).\(kind)")
             try FileManager.default.moveItem(at: temporary, to: destination)
-            return destination
+            let loudness = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Aurral-Loudness").flatMap(Double.init)
+            return TrackFile(url: destination, loudness: loudness)
         }
         downloads[item.mediaKey] = task
         do {
-            let url = try await task.value
+            let file = try await task.value
             // The system can empty caches while we run.
-            if FileManager.default.fileExists(atPath: url.path) { return url }
+            if FileManager.default.fileExists(atPath: file.url.path) { return file }
         } catch {
             if downloads[item.mediaKey] == task { downloads[item.mediaKey] = nil }
             throw error
@@ -86,7 +94,7 @@ actor TrackFileStore {
         for (key, task) in downloads where !keys.contains(key) {
             downloads[key] = nil
             task.cancel()
-            Task { if let url = try? await task.value { try? FileManager.default.removeItem(at: url) } }
+            Task { if let file = try? await task.value { try? FileManager.default.removeItem(at: file.url) } }
         }
     }
 }

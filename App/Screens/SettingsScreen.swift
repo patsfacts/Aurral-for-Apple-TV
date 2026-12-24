@@ -6,23 +6,26 @@ struct SettingsScreen: View {
     @State private var confirmsSignOut = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 40) {
-            Text("Settings").titleStyle(57)
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Audio").font(.system(size: 25, weight: .semibold)).foregroundStyle(.secondary)
-                AudioControls()
-            }
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Server").font(.system(size: 25, weight: .semibold)).foregroundStyle(.secondary)
-                if let session = model.session {
-                    Text("\(session.user.username) at \(session.server.url.absoluteString)")
+        @Bindable var model = model
+        ScrollView {
+            VStack(alignment: .leading, spacing: 50) {
+                Text("Settings").titleStyle(57)
+                SettingsSection("Playback", note: "These change the sound, so they’re off until you turn them on. Signal path shows what’s in use.") { SoundControls() }
+                SettingsSection("Queue") {
+                    SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
                 }
-                Button("Sign out", role: .destructive) { confirmsSignOut = true }
+                SettingsSection("Audio engine") { AudioControls() }
+                if let session = model.session {
+                    SettingsSection("Account") {
+                        SettingRow(title: session.user.username, detail: session.server.url.absoluteString, value: "Sign out") { confirmsSignOut = true }
+                    }
+                }
             }
+            .frame(maxWidth: 1200, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 60)
         }
-        .frame(maxWidth: 1000, maxHeight: .infinity, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 60)
+        .scrollClipDisabled()
         .background { Color.black.ignoresSafeArea() }
         .confirmationDialog("Sign out of this server?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { model.signOut() }
@@ -30,32 +33,94 @@ struct SettingsScreen: View {
     }
 }
 
+struct SettingsSection<Rows: View>: View {
+    let title: String
+    let note: String?
+    let rows: Rows
+
+    init(_ title: String, note: String? = nil, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.note = note
+        self.rows = rows()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.system(size: 27, weight: .semibold)).foregroundStyle(.secondary)
+            VStack(spacing: 12) { rows }
+            if let note { Text(note).font(.system(size: 23)).foregroundStyle(.secondary).padding(.top, 4) }
+        }
+        .focusSection()
+    }
+}
+
+struct SettingRow: View {
+    let title: String
+    var detail: String?
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { SettingLabel(title: title, detail: detail, value: value) }
+            .buttonStyle(RowButtonStyle())
+            .background(.white.opacity(0.08), in: .rect(cornerRadius: 16))
+    }
+}
+
+private struct SettingLabel: View {
+    let title: String
+    let detail: String?
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 30) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).lineLimit(1)
+                if let detail { Text(detail).font(.system(size: 23, weight: .regular)).opacity(0.6).lineLimit(1) }
+            }
+            Spacer()
+            Text(value).opacity(0.6).lineLimit(1)
+        }
+        .font(.system(size: 29, weight: .medium))
+        .frame(height: detail == nil ? 76 : 96)
+    }
+}
+
+/// Volume leveling, crossfade and the equalizer.
+struct SoundControls: View {
+    @Environment(Player.self) private var player
+    @Environment(\.openPage) private var openPage
+    @State private var isChoosingCrossfade = false
+
+    private static let lengths = [0.0, 2, 4, 6, 8, 10, 12]
+
+    var body: some View {
+        let settings = player.settings
+        Group {
+            SettingRow(title: "Volume leveling", detail: "Turns loud tracks down to match the rest", value: settings.levelsVolume ? "On" : "Off") { player.settings.levelsVolume.toggle() }
+            SettingRow(title: "Crossfade", detail: "Albums stay gapless", value: settings.crossfade.crossfadeLabel) { isChoosingCrossfade = true }
+            SettingRow(title: "Equalizer", detail: "Ten bands, with presets", value: settings.isEqualizerOn ? settings.equalizer.presetName ?? "Custom" : "Off") { openPage(.equalizer) }
+        }
+        .disabled(player.engineKind != .custom)
+        .confirmationDialog("Crossfade", isPresented: $isChoosingCrossfade, titleVisibility: .visible) {
+            ForEach(Self.lengths, id: \.self) { length in
+                Button(length.crossfadeLabel + (length == settings.crossfade ? "  ✓" : "")) { player.settings.crossfade = length }
+            }
+        }
+    }
+}
+
+extension Double {
+    var crossfadeLabel: String { self > 0 ? "\(Int(self)) seconds" : "Off" }
+}
+
 /// Switches engine and rate matching mid-song, so the two can be compared.
 struct AudioControls: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        VStack(spacing: 12) {
-            row("Player", player.engineKind.label) { player.use(player.engineKind == .custom ? .system : .custom) }
-            row("Match source sample rate", player.matchesSourceRate ? "On" : "Off") {
-                player.setMatchesSourceRate(!player.matchesSourceRate)
-            }
-        }
-        .focusSection()
-    }
-
-    private func row(_ title: String, _ value: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(value).opacity(0.6)
-            }
-            .font(.system(size: 29, weight: .medium))
-            .frame(height: 76)
-        }
-        .buttonStyle(RowButtonStyle())
-        .background(.white.opacity(0.08), in: .rect(cornerRadius: 16))
+        SettingRow(title: "Player", detail: player.engineKind.detail, value: player.engineKind.label) { player.use(player.engineKind == .custom ? .system : .custom) }
+        SettingRow(title: "Match source sample rate", value: player.matchesSourceRate ? "On" : "Off") { player.setMatchesSourceRate(!player.matchesSourceRate) }
     }
 }
 
@@ -69,8 +134,23 @@ extension EngineKind {
 
     var detail: String {
         switch self {
-        case .custom: "Decoded and joined by this app. No volume or tone changes."
-        case .system: "Streamed and decoded by AVPlayer."
+        case .custom: "Decoded and joined by this app"
+        case .system: "Streamed and decoded by AVPlayer, with no sound settings"
         }
+    }
+}
+
+extension Player {
+    /// What's being done to the samples right now.
+    var processing: (title: String, detail: String) {
+        guard engineKind == .custom, settings.changesSound else { return ("None", "No volume or tone changes.") }
+        var parts: [String] = []
+        if settings.levelsVolume {
+            parts.append(levelingGain.map { $0 < -0.05 ? "leveled by \($0.formatted(.number.precision(.fractionLength(1)))) dB" : "loud enough already, so not leveled" } ?? "no loudness known, so not leveled")
+        }
+        if settings.equalizerIsActive { parts.append("equalizer on \(settings.equalizer.presetName ?? "Custom")") }
+        if settings.crossfade > 0 { parts.append("crossfade of \(Int(settings.crossfade)) seconds between albums") }
+        let detail = parts.joined(separator: ", ")
+        return ("Changed by you", detail.prefix(1).uppercased() + detail.dropFirst() + ".")
     }
 }

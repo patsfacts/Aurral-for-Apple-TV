@@ -15,11 +15,14 @@ final class CustomEngine: PlaybackEngine {
     private let files = TrackFileStore()
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
+    private let equalizer = AVAudioUnitEQ(numberOfBands: Equalizer.frequencies.count)
+    private var settings = AudioSettings()
+    private var isEqualizerConnected = false
     private var pump: RenderPump?
     private var current: PlaybackItem?
-    private var currentFile: URL?
+    private var currentFile: TrackFile?
     private var next: PlaybackItem?
-    private var nextFile: URL?
+    private var nextFile: TrackFile?
     private var loading: Task<Void, Never>?
     private var loadingNext: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
@@ -36,6 +39,13 @@ final class CustomEngine: PlaybackEngine {
         self.output = output
         self.matchesSourceRate = matchesSourceRate
         engine.attach(node)
+        engine.attach(equalizer)
+        for (band, frequency) in zip(equalizer.bands, Equalizer.frequencies) {
+            band.filterType = .parametric
+            band.frequency = Float(frequency)
+            band.bandwidth = 1
+            band.bypass = false
+        }
         configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
@@ -82,9 +92,9 @@ final class CustomEngine: PlaybackEngine {
         pump?.expectMore(true)
         loadingNext = Task { [files] in
             do {
-                let url = try await files.file(for: item)
+                let file = try await files.file(for: item)
                 guard !Task.isCancelled, next?.id == item.id else { return }
-                nextFile = url
+                nextFile = file
                 joinNext()
             } catch {
                 // Playing it will fail again, and report the error then.
@@ -120,7 +130,7 @@ final class CustomEngine: PlaybackEngine {
     }
 
     func seek(to seconds: Double) {
-        guard let currentFile, FileManager.default.fileExists(atPath: currentFile.path) else {
+        guard let currentFile, FileManager.default.fileExists(atPath: currentFile.url.path) else {
             // Still loading, or the system cleared the cache. Start there instead.
             guard let current else { return }
             let following = next
@@ -148,10 +158,10 @@ final class CustomEngine: PlaybackEngine {
         keepFiles()
         loading = Task { [files] in
             do {
-                let url = try await files.file(for: item)
+                let file = try await files.file(for: item)
                 guard !Task.isCancelled, current?.id == item.id else { return }
-                currentFile = url
-                start(url, at: seconds)
+                currentFile = file
+                start(file, at: seconds)
             } catch {
                 guard !Task.isCancelled, current?.id == item.id else { return }
                 onEvent?(.failed(error))
@@ -159,15 +169,15 @@ final class CustomEngine: PlaybackEngine {
         }
     }
 
-    private func start(_ url: URL, at seconds: Double) {
+    private func start(_ track: TrackFile, at seconds: Double) {
         halt()
         heldTime = seconds
         do {
-            let file = try AVAudioFile(forReading: url)
+            let file = try AVAudioFile(forReading: track.url)
             try prepareOutput(for: file.processingFormat.sampleRate)
             source = SourceInfo(file: file)
             markerIndex = 0
-            let pump = RenderPump(node: node, sampleRate: renderRate)
+            let pump = RenderPump(node: node, sampleRate: renderRate, crossfades: settings.crossfade > 0)
             pump.onDrained = { [weak self, weak pump] error in
                 Task { @MainActor in
                     guard let self, let pump, pump === self.pump else { return }
@@ -176,7 +186,7 @@ final class CustomEngine: PlaybackEngine {
             }
             self.pump = pump
             pump.expectMore(next != nil)
-            pump.append(file, at: seconds)
+            pump.append(file, at: seconds, gain: settings.gain(forLoudness: track.loudness))
             joinNext()
             try engine.start()
             if isPaused {
@@ -200,10 +210,19 @@ final class CustomEngine: PlaybackEngine {
         }
         let hardware = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let rate = hardware > 0 ? hardware : output.actualRate
-        guard rate != renderRate else { return }
+        guard rate != renderRate || isEqualizerConnected != settings.equalizerIsActive else { return }
         engine.stop()
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)
-        try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+        // Only in the way when it's in use.
+        isEqualizerConnected = settings.equalizerIsActive
+        engine.disconnectNodeOutput(node)
+        engine.disconnectNodeOutput(equalizer)
+        if isEqualizerConnected {
+            try engine.connectNode(node, to: equalizer, format: format)
+            try engine.connectNode(equalizer, to: engine.mainMixerNode, format: format)
+        } else {
+            try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+        }
         try engine.connectNode(engine.mainMixerNode, to: engine.outputNode, format: nil)
         renderRate = rate
         engine.prepare()
@@ -211,16 +230,40 @@ final class CustomEngine: PlaybackEngine {
 
     /// Hands the next file to the renderer, unless it needs another output rate.
     private func joinNext() {
-        guard let nextFile, let pump, let file = try? AVAudioFile(forReading: nextFile) else {
+        guard let nextFile, let pump, let file = try? AVAudioFile(forReading: nextFile.url) else {
             if nextFile != nil { pump?.expectMore(false) }
             return
         }
-        if matchesSourceRate(), file.processingFormat.sampleRate != output.requestedRate {
+        let overlap = next.map { fades(into: $0) } == true ? settings.crossfade : 0
+        // Tracks that overlap have to share a rate, so the second is converted.
+        if overlap == 0, matchesSourceRate(), file.processingFormat.sampleRate != output.requestedRate {
             pump.expectMore(false)
         } else {
-            pump.append(file, at: 0)
+            pump.append(file, at: 0, gain: settings.gain(forLoudness: nextFile.loudness), overlap: overlap)
             pump.expectMore(false)
         }
+    }
+
+    /// Tracks in album order were made to run together.
+    private func fades(into next: PlaybackItem) -> Bool {
+        guard settings.crossfade > 0, let current, !current.isPreview, !next.isPreview else { return false }
+        return next.albumID.isEmpty || next.albumID != current.albumID
+    }
+
+    func apply(_ new: AudioSettings) {
+        let old = settings
+        settings = new
+        equalizer.globalGain = Float(new.equalizer.headroom)
+        for (band, gain) in zip(equalizer.bands, new.equalizer.gains) { band.gain = Float(gain) }
+        // The bands move while it plays. Anything else means rendering again.
+        guard pump != nil, old.levelsVolume != new.levelsVolume || old.crossfade != new.crossfade || old.equalizerIsActive != new.equalizerIsActive else { return }
+        seek(to: currentTime)
+    }
+
+    /// What volume leveling does to the current track, in dB.
+    var levelingGain: Double? {
+        guard settings.levelsVolume, let loudness = currentFile?.loudness else { return nil }
+        return 20 * log10(Double(settings.gain(forLoudness: loudness)))
     }
 
     // MARK: Running
@@ -340,7 +383,7 @@ private final class RenderPump: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "PlaybackKit.render", qos: .userInitiated)
     private let node: AVAudioPlayerNode
-    private let renderer: GaplessRenderer
+    private let renderer: any Renderer
     private let sampleRate: Double
     private var scheduled = 0
     private var isStopped = false
@@ -353,18 +396,18 @@ private final class RenderPump: @unchecked Sendable {
     private var markers: [GaplessRenderer.Marker] = []
     private var promisedMore = false
 
-    init(node: AVAudioPlayerNode, sampleRate: Double) {
+    init(node: AVAudioPlayerNode, sampleRate: Double, crossfades: Bool) {
         self.node = node
         self.sampleRate = sampleRate
-        renderer = GaplessRenderer(sampleRate: sampleRate)
+        renderer = crossfades ? CrossfadeRenderer(sampleRate: sampleRate) : GaplessRenderer(sampleRate: sampleRate)
     }
 
     var markerCount: Int { lock.withLock { markers.count } }
     var expectsMore: Bool { lock.withLock { promisedMore } }
 
-    func append(_ file: AVAudioFile, at seconds: Double) {
+    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double = 0) {
         queue.async { [self] in
-            renderer.append(file, at: seconds)
+            renderer.append(file, at: seconds, gain: gain, overlap: overlap)
             hasInput = true
             fill()
         }

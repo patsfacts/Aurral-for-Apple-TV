@@ -20,7 +20,7 @@ private func tone(_ rate: Double, frames: Int, offset: Int = 0, channels: AVAudi
     return try AVAudioFile(forReading: url)
 }
 
-private func drain(_ renderer: GaplessRenderer, frames: AVAudioFrameCount = 4096) throws -> [[Float]] {
+private func drain(_ renderer: any Renderer, frames: AVAudioFrameCount = 4096) throws -> [[Float]] {
     var output: [[Float]] = [[], []]
     while case .audio(let buffer) = try renderer.render(frames: frames) {
         for channel in 0..<2 {
@@ -115,5 +115,83 @@ private func difference(_ a: [Float], _ b: [Float]) -> Float {
         renderer.append(try tone(48000, frames: 100))
         #expect(renderer.removePending())
         #expect(renderer.markers.count == 1)
+    }
+}
+
+/// A steady level, so a fade is easy to read.
+private func level(_ value: Float, frames: Int, rate: Double = 48000) throws -> AVAudioFile {
+    let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).caf")
+    let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+    buffer.frameLength = AVAudioFrameCount(frames)
+    for channel in 0..<2 { for frame in 0..<frames { buffer.floatChannelData![channel][frame] = value } }
+    do { try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer) }
+    return try AVAudioFile(forReading: url)
+}
+
+@Suite struct CrossfadeRendererTests {
+    @Test func overlapsWithEqualPower() throws {
+        let renderer = CrossfadeRenderer(sampleRate: 48000)
+        renderer.append(try level(0.5, frames: 96_000), at: 0, gain: 1, overlap: 0)
+        renderer.append(try level(0.25, frames: 96_000), at: 0, gain: 1, overlap: 0.5)
+        let output = try drain(renderer)[0]
+        #expect(output.count == 96_000 * 2 - 24_000)
+        #expect(output[..<72_000].allSatisfy { $0 == 0.5 })
+        let middle = output[72_000 + 12_000], half = Float(0.5).squareRoot()
+        #expect(abs(middle - (0.5 + 0.25) * half) < 1e-3)
+        #expect(output[96_000...].allSatisfy { $0 == 0.25 })
+        #expect(renderer.markers.map(\.outputFrame) == [0, 72_000])
+    }
+
+    /// Tracks of one album keep their exact joins, even with crossfade on.
+    @Test func leavesAlbumsGapless() throws {
+        let plain = GaplessRenderer(sampleRate: 48000), fading = CrossfadeRenderer(sampleRate: 48000)
+        for renderer in [plain, fading] as [any Renderer] {
+            renderer.append(try tone(44100, frames: 25_123), at: 0, gain: 1, overlap: 0)
+            renderer.append(try tone(44100, frames: 34_877, offset: 25_123), at: 0, gain: 1, overlap: 0)
+        }
+        #expect(try drain(plain) == drain(fading))
+    }
+
+    @Test func shortensTheFadeWhenTheNextTrackIsLateOrShort() throws {
+        let renderer = CrossfadeRenderer(sampleRate: 48000)
+        renderer.append(try level(0.5, frames: 48_000), at: 0, gain: 1, overlap: 0)
+        renderer.expectsMore = true
+        var played = 0
+        while played < 40_960, case .audio(let buffer) = try renderer.render(frames: 4096) { played += Int(buffer.frameLength) }
+        // 0.3 s would have started at 33,600, which has gone by.
+        renderer.append(try level(0.5, frames: 48_000), at: 0, gain: 1, overlap: 0.3)
+        renderer.expectsMore = false
+        #expect(renderer.markers.count >= 1)
+        let rest = try drain(renderer)[0]
+        #expect(rest.count == 48_000 && renderer.markers[1].outputFrame == 40_960)
+        #expect(rest.allSatisfy { $0 >= 0.49 && $0 < 0.72 })
+    }
+
+    @Test func forgetsATrackThatHasNotStarted() throws {
+        let renderer = CrossfadeRenderer(sampleRate: 48000)
+        renderer.append(try level(0.5, frames: 48_000), at: 0, gain: 1, overlap: 0)
+        renderer.append(try level(0.1, frames: 48_000), at: 0, gain: 1, overlap: 0.2)
+        #expect(renderer.removePending())
+        #expect(try drain(renderer)[0] == Array(repeating: 0.5, count: 48_000))
+    }
+
+    @Test func levelsDownButNeverUp() throws {
+        var settings = AudioSettings()
+        #expect(settings.gain(forLoudness: -8) == 1)
+        settings.levelsVolume = true
+        #expect(settings.gain(forLoudness: -20) == 1 && settings.gain(forLoudness: nil) == 1)
+        let gain = settings.gain(forLoudness: -8)
+        #expect(abs(gain - 0.501) < 0.001)
+        let renderer = GaplessRenderer(sampleRate: 48000)
+        renderer.append(try level(0.5, frames: 1000), gain: gain)
+        renderer.append(try level(0.5, frames: 1000), gain: 1)
+        let output = try drain(renderer)[0]
+        #expect(abs(output[500] - 0.5 * gain) < 1e-6 && output[1500] == 0.5)
+    }
+
+    @Test func boostingLeavesRoom() {
+        #expect(Equalizer([6, 20, -30]).gains.prefix(3) == [6, 12, -12] && Equalizer([6]).headroom == -6 && Equalizer.flat.headroom == 0)
+        #expect(Equalizer.presets[1].equalizer.presetName == "Bass boost" && Equalizer([1]).presetName == nil)
     }
 }

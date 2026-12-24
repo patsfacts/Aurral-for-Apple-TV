@@ -711,6 +711,7 @@ class Handler(BaseHTTPRequestHandler):
         if span:
             self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("X-Aurral-Loudness", "-10.0")
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(last - first + 1))
         self.end_headers()

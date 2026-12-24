@@ -33,4 +33,10 @@ protocol PlaybackEngine: AnyObject {
     func resume()
     func seek(to seconds: Double)
     func stop()
+    /// Takes effect straight away. Engines that can't do these ignore them.
+    func apply(_ settings: AudioSettings)
+}
+
+extension PlaybackEngine {
+    func apply(_ settings: AudioSettings) {}
 }

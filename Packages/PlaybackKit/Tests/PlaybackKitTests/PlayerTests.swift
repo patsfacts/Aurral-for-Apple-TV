@@ -56,6 +56,25 @@ struct PlayerTests {
         #expect(abs(player.position - before - elapsed) < 0.4)
     }
 
+    @Test func crossfadesAndLevelsAndEqualizes() async throws {
+        let player = makePlayer(.custom)
+        defer { player.stop() }
+        player.settings.crossfade = 3
+        player.settings.levelsVolume = true
+        player.play(seamless)
+        try await wait("starts") { player.position > 0.3 && player.levelingGain != nil }
+        #expect(abs((player.levelingGain ?? 0) + 4) < 0.01)
+        player.settings.isEqualizerOn = true
+        player.settings.equalizer = Equalizer.presets[1].equalizer
+        try await wait("carries on with the equalizer") { player.state == .playing && player.position > 0.5 && player.position < 4 }
+        player.seek(to: 7.5)
+        try await wait("the next one comes in early") { player.current?.title == "B" }
+        #expect(player.position < 1 && player.state == .playing)
+        player.settings = AudioSettings()
+        try await wait("carries on untouched") { player.current?.title == "B" && player.state == .playing && player.position > 1 }
+        #expect(player.levelingGain == nil && player.errorMessage == nil)
+    }
+
     /// First and following songs both turn to their clip, and one with neither is skipped.
     @Test(arguments: EngineKind.allCases)
     func playsAClipWhenTheSongCannotBeFound(kind: EngineKind) async throws {

@@ -249,13 +249,14 @@ private struct SignalPathPanel: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 24) {
             Text("Signal path").titleStyle(46)
             step("Source", source, player.isClip ? "A 30-second preview, not the whole track." : player.current?.isPreview == true ? "A preview, found online by Aurral." : "Original file from your server.")
-            step("Player", player.engineKind.label, player.engineKind.detail)
+            step("Player", player.engineKind.label, player.engineKind.detail + ".")
+            step("Processing", player.processing.title, player.processing.detail)
             step("Output", player.outputRate > 0 ? player.outputRate.kilohertz : "–", output.text, isWarning: output.isWarning)
             Spacer(minLength: 0)
-            AudioControls()
+            NavigationLink(value: Page.equalizer) { Label("Equalizer", systemImage: "slider.vertical.3") }
             Text("This is what the app sends and what Apple TV reports. It can’t see what your TV, receiver or DAC does next.")
                 .font(.system(size: 22)).foregroundStyle(.secondary)
         }

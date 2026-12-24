@@ -5,7 +5,7 @@ import AVFAudio
 /// Consecutive files in the same format share one converter, so no samples are
 /// lost or added where they join, even when resampling. Not thread safe: use it
 /// from one queue.
-final class GaplessRenderer {
+final class GaplessRenderer: Renderer {
     enum Output {
         case audio(AVAudioPCMBuffer)
         /// Out of audio for now. More was promised with `expectsMore`.
@@ -29,9 +29,12 @@ final class GaplessRenderer {
     private struct Input {
         let file: AVAudioFile
         let startFrame: AVAudioFramePosition
+        /// 1 leaves the samples alone.
+        let gain: Float
     }
     private var pending: [Input] = []
     private var current: AVAudioFile?
+    private var gain: Float = 1
     private var converter: AVAudioConverter?
     private var converterStart: AVAudioFramePosition = 0
     private var framesFed: AVAudioFramePosition = 0
@@ -42,9 +45,11 @@ final class GaplessRenderer {
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
     }
 
-    func append(_ file: AVAudioFile, at seconds: Double = 0) {
+    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double) { append(file, at: seconds, gain: gain) }
+
+    func append(_ file: AVAudioFile, at seconds: Double = 0, gain: Float = 1) {
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
-        pending.append(Input(file: file, startFrame: min(max(0, frame), file.length)))
+        pending.append(Input(file: file, startFrame: min(max(0, frame), file.length), gain: gain))
     }
 
     /// Drops files that haven't started. Returns false if there were none, which
@@ -98,6 +103,7 @@ final class GaplessRenderer {
         let rate = input.file.processingFormat.sampleRate
         input.file.framePosition = input.startFrame
         current = input.file
+        gain = input.gain
         markers.append(Marker(
             outputFrame: converterStart + AVAudioFramePosition((Double(framesFed) * format.sampleRate / rate).rounded()),
             trackTime: Double(input.startFrame) / rate,
@@ -117,6 +123,7 @@ final class GaplessRenderer {
                     return nil
                 }
                 if buffer.frameLength > 0 {
+                    if gain != 1 { buffer.multiply(by: gain) }
                     framesFed += AVAudioFramePosition(buffer.frameLength)
                     status.pointee = .haveData
                     return buffer
@@ -132,6 +139,15 @@ final class GaplessRenderer {
         // The next file needs its own converter, so let this one finish.
         status.pointee = .endOfStream
         return nil
+    }
+}
+
+private extension AVAudioPCMBuffer {
+    func multiply(by gain: Float) {
+        guard let channels = floatChannelData else { return }
+        for channel in 0..<Int(format.channelCount) {
+            for frame in 0..<Int(frameLength) { channels[channel][frame] *= gain }
+        }
     }
 }
 

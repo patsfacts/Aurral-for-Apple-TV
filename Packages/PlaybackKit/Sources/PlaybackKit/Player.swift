@@ -20,6 +20,16 @@ public final class Player {
 
     public private(set) var engineKind: EngineKind
     public private(set) var matchesSourceRate: Bool
+    /// Only heard with the custom engine.
+    public var settings: AudioSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            defaults.set(try? JSONEncoder().encode(settings), forKey: "audioSettings")
+            engine?.apply(settings)
+        }
+    }
+    /// What volume leveling does to this track, in dB.
+    public private(set) var levelingGain: Double?
 
     /// Loads artwork for the system's Now Playing display.
     @ObservationIgnored public var artworkLoader: ((String) async -> CGImage?)?
@@ -47,6 +57,7 @@ public final class Player {
         self.defaults = defaults
         engineKind = defaults.string(forKey: "engine").flatMap(EngineKind.init) ?? .custom
         matchesSourceRate = defaults.object(forKey: "matchesSourceRate") as? Bool ?? true
+        settings = defaults.data(forKey: "audioSettings").flatMap { try? JSONDecoder().decode(AudioSettings.self, from: $0) } ?? AudioSettings()
         output.onInterrupted = { [weak self] in
             guard let self, isPlaying else { return }
             engine?.pause()
@@ -213,6 +224,7 @@ public final class Player {
         case .custom: CustomEngine(output: output, matchesSourceRate: matches)
         }
         if isMuted { engine.isMuted = true }
+        engine.apply(settings)
         engine.onEvent = { [weak self] in self?.handle($0) }
         return engine
     }
@@ -286,6 +298,8 @@ public final class Player {
             position = engine.currentTime
             if state == .playing { listen() }
             if source != engine.source { source = engine.source }
+            let gain = (engine as? CustomEngine)?.levelingGain
+            if gain != levelingGain { levelingGain = gain }
         }
         if outputRate != output.actualRate { outputRate = output.actualRate }
         if requestedRate != output.requestedRate { requestedRate = output.requestedRate }

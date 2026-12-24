@@ -164,3 +164,99 @@ struct PlaylistScreen: View {
         }
     }
 }
+
+/// Chooses where a track from the library goes.
+struct AddToPlaylistScreen: View {
+    let songs: [Song]
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var playlists: [Playlist]?
+    @State private var error: String?
+    @State private var failure: String?
+    @State private var attempt = 0
+    /// The one it went into, shown for a moment before going back.
+    @State private var chosen: String?
+    @State private var isNaming = false
+    @State private var name = ""
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 110) {
+            VStack(alignment: .leading, spacing: 6) {
+                Artwork(path: songs.first?.artworkPath, size: .large).frame(width: 540).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
+                Text("Add to playlist").titleStyle(54).padding(.top, 34)
+                Text(songs.count == 1 ? songs[0].title : songs.count.tracks).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(width: 540, alignment: .leading)
+            Group {
+                if let playlists {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            row("New playlist", detail: nil, id: "new") { isNaming = true }
+                            ForEach(playlists) { playlist in
+                                row(playlist.name, detail: playlist.songCount.tracks, id: playlist.id) { save(to: playlist.id) { try await $0.add(songs, to: playlist) } }
+                            }
+                        }
+                        .padding(.vertical, 20).padding(.horizontal, 30)
+                    }
+                    .scrollClipDisabled()
+                } else if let error {
+                    LoadFailure(title: "Couldn’t load your playlists", message: error) { attempt += 1 }
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.top, 90)
+        .background { ArtworkBackdrop(path: songs.first?.artworkPath) }
+        .failureAlert("Couldn’t add that", $failure)
+        .alert("New playlist", isPresented: $isNaming) {
+            TextField("Name", text: $name)
+            Button("Create") {
+                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { save(to: "new") { try await $0.createPlaylist(named: name, with: songs) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .task(id: attempt) { await load() }
+    }
+
+    private func row(_ title: String, detail: String?, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 20) {
+                if id == "new" { Image(systemName: "plus") }
+                Text(title).lineLimit(1)
+                Spacer()
+                if chosen == id { Label("Added", systemImage: "checkmark") } else if let detail { Text(detail).font(.system(size: 25)).opacity(0.6) }
+            }
+            .font(.system(size: 31, weight: .medium)).frame(height: 88)
+        }
+        .buttonStyle(RowButtonStyle())
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            playlists = try await model.load { try await $0.playlists() }.filter { !$0.isFlow && !$0.isSynced }
+        } catch is CancellationError {
+        } catch {
+            self.error = error.explanation
+        }
+    }
+
+    private func save(to id: String, _ action: @escaping (AurralClient) async throws -> Void) {
+        guard chosen == nil else { return }
+        chosen = id
+        Task {
+            do {
+                try await model.load(action)
+                try? await Task.sleep(for: .seconds(1))
+                dismiss()
+            } catch {
+                chosen = nil
+                failure = error.explanation
+            }
+        }
+    }
+}

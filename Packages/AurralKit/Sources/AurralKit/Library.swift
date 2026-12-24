@@ -113,8 +113,11 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let artworkPath: String
     public let updated: Date?
     public let recordsHistory: Bool
+    /// Kept the same as a playlist elsewhere, so tracks can't be added by hand.
+    public let isSynced: Bool
 
-    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true) {
+    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true, isSynced: Bool = false) {
+        self.isSynced = isSynced
         self.id = id
         self.name = name
         self.isFlow = isFlow
@@ -244,6 +247,17 @@ extension AurralClient {
         return wire.staticPlaylists.map(\.playlist) + wire.flows.map { $0.playlist(songs: wire.flowStats?[$0.id]?.done) }
     }
 
+    /// Library songs only. Aurral downloads anything else a playlist holds.
+    public func add(_ songs: [Song], to playlist: Playlist) async throws {
+        struct Body: Encodable { let tracks: [PlaylistTrackBody] }
+        try await post("/playlists/static-playlists/\(playlist.id)/tracks", Body(tracks: songs.compactMap(PlaylistTrackBody.init)))
+    }
+
+    public func createPlaylist(named name: String, with songs: [Song]) async throws {
+        struct Body: Encodable { let name: String; let tracks: [PlaylistTrackBody]; let downloadMissing = false }
+        try await post("/playlists/static-playlists", Body(name: name, tracks: songs.compactMap(PlaylistTrackBody.init)))
+    }
+
     /// Every song in order, including ones that aren't downloaded yet.
     public func songs(in playlist: Playlist) async throws -> [Song] {
         let jobs: [PlaylistJobWire] = try await send("/playlists/jobs/\(playlist.id)")
@@ -324,6 +338,25 @@ struct QueueTrackWire: Decodable {
     }
 }
 
+private struct PlaylistTrackBody: Encodable {
+    let artistName: String, trackName: String, albumName: String?, artistMbid: String?, albumMbid: String?, trackMbid: String?
+    let durationMs: Int?
+    let libraryTrackId: String, libraryAlbumId: String
+
+    init?(_ song: Song) {
+        guard let track = song.trackID, let album = song.albumID else { return nil }
+        artistName = song.artist
+        trackName = song.title
+        albumName = song.album.isEmpty ? nil : song.album
+        artistMbid = song.artistMBID
+        albumMbid = song.albumMBID
+        trackMbid = song.trackMBID
+        durationMs = song.duration.map { Int($0 * 1000) }
+        libraryTrackId = track
+        libraryAlbumId = album
+    }
+}
+
 struct PlaylistStatusWire: Decodable {
     struct Stats: Decodable { let done: Int? }
     struct Item: Decodable {
@@ -334,13 +367,15 @@ struct PlaylistStatusWire: Decodable {
         let lastRunAt: Double?
         let artworkRevision: Int?
         let recordHistory: Bool?
+        struct Source: Decodable { let syncEnabled: Bool? }
+        let importSource: Source?
 
         var playlist: Playlist { make(isFlow: false, songs: trackCount ?? 0, date: updatedAt) }
         func playlist(songs: Int?) -> Playlist { make(isFlow: true, songs: songs ?? 0, date: lastRunAt) }
 
         private func make(isFlow: Bool, songs: Int, date: Double?) -> Playlist {
             Playlist(id: id, name: name, isFlow: isFlow, songCount: songs, artworkRevision: artworkRevision,
-                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true)
+                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true, isSynced: importSource?.syncEnabled == true)
         }
     }
     let staticPlaylists: [Item]

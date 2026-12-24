@@ -68,6 +68,20 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(saved.song?.streamPath == songs[1].streamPath && saved.position == 7.5 && saved.deviceName == "Test" && saved.songs.count == 3)
     }
 
+    @Test func addsToPlaylists() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        let song = try #require(try await client.songs(SongQuery(sort: .name), limit: 1).songs.first)
+        let playlist = try #require(try await client.playlists().first { !$0.isFlow })
+        let before = try await client.songs(in: playlist).count
+        try await client.add([song], to: playlist)
+        let after = try await client.songs(in: playlist)
+        #expect(after.count == before + 1 && after.last?.title == song.title)
+        try await client.createPlaylist(named: "From the couch", with: [song])
+        #expect(try await client.playlists().contains { $0.name == "From the couch" && $0.songCount == 1 })
+        try await client.reset()
+    }
+
     @Test func readsWrapped() async throws {
         let recap = try #require(try await signedIn().wrapped()?.summary)
         #expect(recap.topSongs.count == 5 && recap.covers(4).count == 4 && recap.soundtrack(for: "song") == recap.topSongs.first)

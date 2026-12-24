@@ -35,13 +35,14 @@ private struct Surprises: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("surprises") private var isOn = true
+    @State private var isClear = !Weather.shared.isBusy
 
     func body(content: Content) -> some View {
         let item = model.deck.current, kind = isOn && !reducesMotion ? model.surprise : nil
         func layer(_ ledges: [Ledge], falling: Bool, settled: Bool) -> some View {
             GeometryReader { area in
                 // Stays while anything is left to melt.
-                if kind != nil || Weather.shared.isBusy {
+                if kind != nil || !isClear {
                     WeatherLayer(kind: kind, isPlaying: model.deck.isPlaying, song: item?.mediaKey, ledges: ledges.map { ($0.id, $0.isShaken ? 0 : $0.depth, area[$0.bounds]) },
                                  falling: falling, settled: settled)
                 }
@@ -54,6 +55,11 @@ private struct Surprises: ViewModifier {
             .overlayPreferenceValue(LedgeKey.self) { layer($0, falling: isAllInFront, settled: true) }
             .backgroundPreferenceValue(LedgeKey.self) { if !isAllInFront { layer($0, falling: true, settled: false) } }
             .task(id: item?.mediaKey) { await model.lookForSurprise(in: item) }
+            .task(id: kind) {
+                isClear = false
+                while kind == nil, Weather.shared.isBusy { do { try await Task.sleep(for: .seconds(1)) } catch { return } }
+                isClear = kind == nil
+            }
     }
 }
 

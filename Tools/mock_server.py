@@ -37,6 +37,9 @@ PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-
 FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"])]
 
 
+FIRST_PLAYLISTS = [(i, n, u, list(t)) for i, n, u, t in PLAYLISTS]
+
+
 # Music outside the library. Name, genre, and releases as title, kind, date.
 CATALOG = {
     "Paper Lanterns": ("Dream pop", [("Slow Weather", "Album", "2019-03-08"), ("Hollow Moon", "Album", "2022-10-14"), ("Lamplight", "EP", "2016-05-20"),
@@ -547,6 +550,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(*found)
         if path == "/library/tracks/queue":
             return self.queue(body)
+        if match := re.fullmatch(r"/playlists/static-playlists(?:/([\w-]+)/tracks)?", path):
+            tracks = [t["libraryTrackId"] for t in body["tracks"]]
+            if not match[1]: PLAYLISTS.append((f"made-{len(PLAYLISTS)}", body["name"], int(time.time() * 1000), tracks))
+            elif found := next((p for p in PLAYLISTS if p[0] == match[1]), None): found[3].extend(tracks)
+            else: return self.reply(404, {"error": "Playlist not found"})
+            return self.reply(200, {"success": True})
         if path == "/wrapped/playlist":
             return self.reply(201, {"id": "wrapped", "trackCount": 5, "missingCount": 0})
         if path == "/play-queue":
@@ -574,7 +583,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/reset":
             del ALBUMS[OWNED:]
             ARTISTS[:] = sorted({a[1] for a in ALBUMS})
-            PLAYLISTS[:] = [p for p in PLAYLISTS if p[0] not in SAVED.values()]
+            PLAYLISTS[:] = [(i, n, u, list(t)) for i, n, u, t in FIRST_PLAYLISTS]
             ADDED.clear(), FOLLOWED.clear(), SAVED.clear(), REVIEWED.clear()
             PAUSED["since"] = None
             CONNECT.reset()

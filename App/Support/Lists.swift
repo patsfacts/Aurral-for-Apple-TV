@@ -249,6 +249,9 @@ struct QueueMenu: View {
     var body: some View {
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { add { model.playNext($0) } }
         Button("Add to queue", systemImage: "text.append") { add { model.addToQueue($0) } }
+        if let first, first.trackID != nil, first.albumID != nil {
+            Button("Add to playlist", systemImage: "music.note.list") { openPage(.addToPlaylist([first])) }
+        }
         if let radio {
             Button("Start radio", systemImage: "dot.radiowaves.left.and.right") {
                 Task { if (try? await model.startRadio(radio, first: first)) != nil { openPage(.player) } }

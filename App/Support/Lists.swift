@@ -259,7 +259,7 @@ struct QueueMenu: View {
             Button("Add to playlist", systemImage: "music.note.list") { openPage(.addToPlaylist([first])) }
         }
         if let radio {
-            Button("Start radio", systemImage: "dot.radiowaves.left.and.right") {
+            Button("Start radio", image: .radio) {
                 Task { if (try? await model.startRadio(radio, first: first)) != nil { openPage(.player) } }
             }
         }
@@ -273,14 +273,19 @@ struct QueueMenu: View {
 struct FavoriteButton: View {
     let id: String
     var isListed = false
+    /// Among the player's controls, which are all plain circles.
+    var isRound = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let isOn = model.favorites.isOn(id, otherwise: isListed)
-        Button { model.favorites.toggle(id, listed: isListed) } label: {
-            RoundIcon(symbol: isOn ? "heart.fill" : "heart")
+        let isOn = model.favorites.isOn(id, otherwise: isListed), symbol = isOn ? "heart.fill" : "heart"
+        Group {
+            if isRound {
+                Button { model.favorites.toggle(id, listed: isListed) } label: { RoundIcon(symbol: symbol) }.buttonBorderShape(.circle)
+            } else {
+                PillButton("Favorite", systemImage: symbol) { model.favorites.toggle(id, listed: isListed) }
+            }
         }
-        .buttonBorderShape(.circle)
         .accessibilityLabel("Favorite")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -299,7 +304,7 @@ struct PlayButtons: View {
         Group {
             let play = Button("Play", systemImage: "play.fill") { start(shuffled: false) }
             if let focus { play.focused(focus) } else { play }
-            Button("Shuffle", systemImage: "shuffle") { start(shuffled: true) }
+            PillButton("Shuffle", systemImage: "shuffle") { start(shuffled: true) }
         }
         .alert("Couldn’t play that", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
             Button("OK") {}
@@ -324,7 +329,7 @@ struct PlayButtons: View {
     }
 }
 
-/// "Start radio" as an icon, beside Play and Shuffle.
+/// Similar music, starting from an album or artist.
 struct RadioButton: View {
     let seed: RadioSeed
     @Environment(AppModel.self) private var model
@@ -333,7 +338,7 @@ struct RadioButton: View {
     @State private var isStarting = false
 
     var body: some View {
-        Button {
+        PillButton("Radio", icon: Image(.radio)) {
             guard !isStarting else { return }
             isStarting = true
             Task {
@@ -344,10 +349,9 @@ struct RadioButton: View {
                 } catch is CancellationError {
                 } catch { failure = error.explanation }
             }
-        } label: { RoundIcon(symbol: "dot.radiowaves.left.and.right") }
-            .buttonBorderShape(.circle)
-            .accessibilityLabel("Start radio")
-            .failureAlert("Couldn’t start radio", $failure)
+        }
+        .accessibilityLabel("Start radio")
+        .failureAlert("Couldn’t start radio", $failure)
     }
 }
 

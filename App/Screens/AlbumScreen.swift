@@ -17,18 +17,16 @@ struct AlbumScreen: View {
         CollectionPage(title: album.title, summary: summary, artworkPath: album.coverPath) {
             Group {
                 Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
-                Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+                PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
             }
             .disabled(tracks?.contains(where: \.isPlayable) != true)
             if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
             RadioButton(seed: RadioSeed(album: album.id))
             if let credits, !credits.isEmpty {
-                Button { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) } label: { RoundIcon(symbol: "person.2") }
-                    .buttonBorderShape(.circle).accessibilityLabel("Credits")
+                PillButton("Credits", systemImage: "person.2") { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) }
             }
             if let id = album.artistID {
-                Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
-                    .buttonBorderShape(.circle)
+                PillButton("Artist", systemImage: "music.microphone") { openPage(.artist(Artist(id: id, name: album.artist))) }
                     .accessibilityLabel("Go to \(album.artist)")
             }
         } list: {

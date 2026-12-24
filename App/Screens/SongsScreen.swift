@@ -20,7 +20,7 @@ struct SongsScreen: View {
 
     var body: some View {
         PageFrame(title: "Tracks") {
-            Button("Shuffle", systemImage: "shuffle") {
+            PillButton("Shuffle", systemImage: "shuffle") {
                 Task {
                     try? await model.play(query, shuffled: true)
                     openPage(.player)

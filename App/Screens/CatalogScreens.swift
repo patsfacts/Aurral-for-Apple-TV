@@ -22,18 +22,17 @@ struct CatalogAlbumScreen: View {
         CollectionPage(title: album.title, summary: summary, note: note, artworkPath: album.coverPath) {
             PlayOrPreview(songs: tracks?.map(\.song), focus: $playIsFocused) { play(shuffled: $0) }
             if let status, status.state == .complete || status.isMoving || model.abilities.addsAlbums {
-                Button { act(on: status) } label: { label(for: status) }
+                addButton(status)
             }
             if tracks?.contains(where: \.isOwned) == true {
-                Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }.buttonBorderShape(.circle).accessibilityLabel("Shuffle")
+                PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
             }
             if let credits, !credits.isEmpty {
-                Button { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) } label: { RoundIcon(symbol: "person.2") }
-                    .buttonBorderShape(.circle).accessibilityLabel("Credits")
+                PillButton("Credits", systemImage: "person.2") { openPage(.credits(title: album.title, artworkPath: album.coverPath, credits)) }
             }
             if let artist = album.artistMBID {
-                Button { openPage(.catalogArtist(CatalogArtist(id: artist, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
-                    .buttonBorderShape(.circle).accessibilityLabel("Go to \(album.artist)")
+                PillButton("Artist", systemImage: "music.microphone") { openPage(.catalogArtist(CatalogArtist(id: artist, name: album.artist))) }
+                    .accessibilityLabel("Go to \(album.artist)")
             }
         } list: {
             if let tracks, !tracks.isEmpty {
@@ -105,7 +104,7 @@ struct CatalogAlbumScreen: View {
         let left = status.total - status.available
         switch status.state {
         case .complete: return hasJustArrived ? "Added just now" : " "
-        case .queued: return " "
+        case .queued: return "Queued"
         case .downloading: return "\(left.tracks) left"
         case .partial: return "Partially available"
         case .missing: return "Missing"
@@ -117,20 +116,25 @@ struct CatalogAlbumScreen: View {
         }
     }
 
-    @ViewBuilder private func label(for status: AlbumStatus) -> some View {
-        if isAsking {
-            Label("Requesting…", systemImage: "clock")
-        } else {
-            switch status.state {
-            case .absent: Label(album.isUpcoming() ? "Download when it’s out" : "Add to Library", systemImage: "arrow.down.circle")
-            case .missing, .partial: Label("Download missing tracks", systemImage: "arrow.down.circle")
-            case .failed, .cancelled: Label("Retry", systemImage: "arrow.counterclockwise")
-            case .queued: Label("Queued", systemImage: "clock")
-            case .downloading: Label("Downloading \(status.available) of \(status.total)", systemImage: "arrow.down.circle")
-            case .complete: Label("In Library", systemImage: "checkmark")
-            case .blocked: Label("Review in Activity", systemImage: "exclamationmark.circle")
-            case .unreleased: Label(album.release.map { "Downloads \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Downloads when it’s out", systemImage: "calendar")
-            }
+    /// Its label is short, since it's in the row with everything else.
+    private func addButton(_ status: AlbumStatus) -> some View {
+        let (title, symbol, spoken) = words(for: status)
+        return PillButton(title, systemImage: symbol) { act(on: status) }.accessibilityLabel(spoken ?? title)
+    }
+
+    private func words(for status: AlbumStatus) -> (title: String, symbol: String, spoken: String?) {
+        if isAsking { return ("Requesting…", "clock", nil) }
+        switch status.state {
+        case .absent: return album.isUpcoming() ? ("Download", "arrow.down.circle", "Download when it’s out") : ("Add", "arrow.down.circle", "Add to Library")
+        case .missing, .partial: return ("Download", "arrow.down.circle", "Download missing tracks")
+        case .failed, .cancelled: return ("Retry", "arrow.counterclockwise", nil)
+        case .queued: return ("Queued", "clock", nil)
+        case .downloading: return ("\(status.available) of \(status.total)", "arrow.down.circle", "Downloading \(status.available) of \(status.total)")
+        case .complete: return ("Library", "checkmark", "In Library")
+        case .blocked: return ("Review", "exclamationmark.circle", "Review in Activity")
+        case .unreleased:
+            let day = album.release?.formatted(.dateTime.month(.abbreviated).day())
+            return (day ?? "Later", "calendar", day.map { "Downloads \($0)" } ?? "Downloads when it’s out")
         }
     }
 
@@ -237,7 +241,7 @@ struct CatalogArtistScreen: View {
                 ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
                     if page?.topSongs.isEmpty == false { PlayOrPreview(songs: page?.topSongs, focus: $playIsFocused) { _ in play() } }
                     followButton
-                    if status?.isInLibrary == true { Button("In Library", systemImage: "books.vertical") { openLibrary() } }
+                    if status?.isInLibrary == true { PillButton("Library", systemImage: "books.vertical") { openLibrary() }.accessibilityLabel("In Library") }
                 }
                 if let page {
                     if !page.topSongs.isEmpty { TopSongs(songs: Array(page.topSongs.prefix(6))) }
@@ -274,9 +278,9 @@ struct CatalogArtistScreen: View {
     @ViewBuilder private var followButton: some View {
         if let status, model.abilities.followsArtists {
             if status.isFollowed {
-                Button(isChanging ? "Unfollowing…" : "Following", systemImage: "person.fill.checkmark") { isUnfollowing = !isChanging }
+                PillButton(isChanging ? "Unfollowing…" : "Following", systemImage: "person.fill.checkmark") { isUnfollowing = !isChanging }
             } else {
-                Button("Follow artist", systemImage: "person.badge.plus") { openPage(.follow(artist)) }
+                PillButton("Follow", systemImage: "person.badge.plus") { openPage(.follow(artist)) }.accessibilityLabel("Follow artist")
             }
         }
     }

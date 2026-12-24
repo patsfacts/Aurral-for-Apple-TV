@@ -322,14 +322,15 @@ struct BrowsePlaylistScreen: View {
         CollectionPage(title: playlist.name, summary: songs?.summary ?? playlist.songCount.tracks, note: playlist.detail ?? " ", artworkPath: playlist.artworkPath ?? songs?.first?.artworkPath) {
             PlayOrPreview(songs: songs, focus: $playIsFocused) { play(shuffled: $0) }
             if let libraryID {
-                Button("Open playlist", systemImage: "music.note.list") {
+                PillButton("Open", systemImage: "music.note.list") {
                     openPage(.playlist(Playlist(id: libraryID, name: playlist.name, isFlow: false, songCount: songs?.count ?? playlist.songCount)))
                 }
+                .accessibilityLabel("Open playlist")
             } else if model.abilities.addsPlaylists, songs != nil {
-                Button(isSyncing ? "Syncing…" : "Sync", systemImage: "arrow.triangle.2.circlepath") { isAsking = !isSyncing }
+                PillButton(isSyncing ? "Syncing…" : "Sync", systemImage: "arrow.triangle.2.circlepath") { isAsking = !isSyncing }
             }
-            Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }
-                .buttonBorderShape(.circle).accessibilityLabel("Shuffle").disabled(songs?.isEmpty != false)
+            PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+                .disabled(songs?.isEmpty != false)
         } list: {
             if let songs, songs.isEmpty {
                 ContentUnavailableView("This playlist has no tracks.", systemImage: "music.note.list")

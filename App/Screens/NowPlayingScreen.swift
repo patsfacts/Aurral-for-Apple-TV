@@ -62,7 +62,7 @@ struct NowPlayingScreen: View {
                 HStack(spacing: 12) {
                     NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }.focused($ledge, equals: "lyrics").ledge("lyrics", depth: 13, radius: .infinity, isShaken: ledge == "lyrics")
                     NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }.focused($ledge, equals: "upnext").ledge("upnext", depth: 13, radius: .infinity, isShaken: ledge == "upnext")
-                    if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id) }
+                    if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id, isRound: true) }
                     if !model.connect.others.isEmpty {
                         NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone") }
                             .buttonBorderShape(.circle).accessibilityLabel("Devices")

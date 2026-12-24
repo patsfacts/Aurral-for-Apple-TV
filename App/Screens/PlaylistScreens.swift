@@ -108,10 +108,9 @@ struct PlaylistScreen: View {
     var body: some View {
         CollectionPage(title: playlist.name, summary: summary, artworkPath: playlist.artworkPath) {
             Group {
-                Button("Play", systemImage: "play.fill") { play() }
-                Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+                Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+                PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
             }
-            .focused($playIsFocused)
             .disabled(songs?.contains(where: \.isPlayable) != true)
         } list: {
             if let songs, !songs.isEmpty {

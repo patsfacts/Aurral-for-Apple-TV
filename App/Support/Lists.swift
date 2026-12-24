@@ -201,7 +201,7 @@ struct SongRow: View {
                 Text(song.album).font(.system(size: 25)).opacity(0.65).lineLimit(1).frame(width: 480, alignment: .leading)
             }
             HStack(spacing: 20) {
-                if model.isCurrent(song) { PlayingBars(isPlaying: model.player.isPlaying).font(.system(size: 26)) }
+                if model.isCurrent(song) { PlayingBars(isPlaying: model.deck.isPlaying).font(.system(size: 26)) }
                 Text(song.isPlayable ? song.duration?.clock ?? "" : "Not downloaded").font(.system(size: 25)).monospacedDigit().opacity(0.65)
             }
             .fixedSize()
@@ -231,6 +231,22 @@ struct SongButton: View {
         }
         .buttonStyle(RowButtonStyle())
         .disabled(!song.isPlayable)
+        .contextMenu { if song.isPlayable { QueueMenu { [song] } } }
+    }
+}
+
+/// For the menu a long press opens.
+struct QueueMenu: View {
+    let songs: () async throws -> [Song]
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { add { model.playNext($0) } }
+        Button("Add to queue", systemImage: "text.append") { add { model.addToQueue($0) } }
+    }
+
+    private func add(_ put: @escaping ([Song]) -> Void) {
+        Task { if let songs = try? await songs() { put(songs) } }
     }
 }
 

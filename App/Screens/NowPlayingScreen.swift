@@ -4,8 +4,8 @@ import SwiftUI
 enum PlayerPanel: Hashable { case upNext, signalPath }
 
 struct NowPlayingScreen: View {
-    @Environment(Player.self) private var player
     @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
     @State private var isScrubbing = false
     @FocusState private var transportIsFocused: Bool
 
@@ -35,6 +35,9 @@ struct NowPlayingScreen: View {
     private func controls(_ item: PlaybackItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.title).titleStyle(57).lineLimit(2)
+            if let remote = model.connect.remote {
+                Label("Playing on \(remote.device.shortName)", systemImage: remote.device.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(Color.brand).lineLimit(1).padding(.top, 14)
+            }
             Text((item.isPreview ? "Preview · " : "") + item.artist).font(.system(size: 38)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 14)
             Text(item.album).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
             Scrubber(isScrubbing: $isScrubbing).padding(.top, 60)
@@ -43,12 +46,16 @@ struct NowPlayingScreen: View {
                     .focused($transportIsFocused)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 34)
-                HStack(spacing: 20) {
-                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble") }
-                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet") }
+                HStack(spacing: 16) {
+                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }
+                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }
                     if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id) }
+                    if !model.connect.others.isEmpty {
+                        NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone", isOn: model.connect.remote != nil) }
+                            .buttonBorderShape(.circle).accessibilityLabel("Devices")
+                    }
                     Spacer()
-                    NavigationLink(value: Page.panel(.signalPath)) { Label(player.quality, systemImage: "waveform") }
+                    QualityOrVolume()
                 }
                 .font(.system(size: 28, weight: .medium))
                 .padding(.top, 50)
@@ -64,12 +71,13 @@ struct NowPlayingScreen: View {
 
 /// Shuffle, Previous, Play, Next and Repeat. Focus starts on Play.
 struct TransportControls: View {
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
     @FocusState private var playIsFocused: Bool
 
     var body: some View {
         HStack(spacing: 32) {
-            round("Shuffle", "shuffle", isOn: player.queue.isShuffled) { player.toggleShuffle() }
+            round("Shuffle", "shuffle", isOn: player.isShuffled) { player.toggleShuffle() }
             round("Previous", "backward.fill") { player.previous() }
             Button { player.togglePlayPause() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -80,7 +88,7 @@ struct TransportControls: View {
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
             .focused($playIsFocused)
             round("Next", "forward.fill") { player.next() }
-            round("Repeat", player.queue.repeatMode == .one ? "repeat.1" : "repeat", isOn: player.queue.repeatMode != .off) { player.cycleRepeat() }
+            round("Repeat", player.repeatMode == .one ? "repeat.1" : "repeat", isOn: player.repeatMode != .off) { player.cycleRepeat() }
         }
         .focusSection()
         .defaultFocus($playIsFocused, true)
@@ -93,6 +101,26 @@ struct TransportControls: View {
         .buttonBorderShape(.circle)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The way to Signal path. For another device, its volume if it has one.
+struct QualityOrVolume: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        if let remote = model.connect.remote {
+            if remote.canSetVolume {
+                HStack(spacing: 12) {
+                    Button { remote.changeVolume(by: -0.05) } label: { RoundIcon(symbol: "speaker.minus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Quieter")
+                    Text(remote.volume.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(width: 90)
+                    Button { remote.changeVolume(by: 0.05) } label: { RoundIcon(symbol: "speaker.plus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Louder")
+                }
+            }
+        } else {
+            NavigationLink(value: Page.panel(.signalPath)) { Label(player.quality, systemImage: "waveform").fixedSize() }
+        }
     }
 }
 
@@ -109,7 +137,8 @@ extension Player {
 struct PlayerPanelScreen: View {
     let panel: PlayerPanel
 
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
 
     var body: some View {
         Group {
@@ -145,13 +174,15 @@ struct PlayerPanelScreen: View {
 }
 
 private struct PlayerPage: ViewModifier {
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
 
     func body(content: Content) -> some View {
         // A stack, so the page stays one view while what's in it changes.
         // Otherwise the backdrop fades in from black each time.
         ZStack { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .connectNotices()
             .background { ArtworkBackdrop(path: player.current?.artworkPath) }
     }
 }
@@ -186,34 +217,34 @@ private struct ProgressBar: View {
 }
 
 private struct UpNextPanel: View {
-    @Environment(Player.self) private var player
     @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
 
     var body: some View {
-        let queued = player.queue.upNext.filter { !$0.isAutoplay }, autoplayed = player.queue.upNext.filter(\.isAutoplay)
+        let queued = player.upNext.filter { !$0.isAutoplay }, autoplayed = player.upNext.filter(\.isAutoplay)
         VStack(alignment: .leading, spacing: 24) {
             Text("Up next").titleStyle(46)
             ScrollView {
                 LazyVStack(spacing: 4) {
                     if queued.isEmpty { Text(nothingNext).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.bottom, 20) }
                     ForEach(queued) { item in
-                        Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle())
+                        Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
                     }
-                    Button { model.isAutoplayOn.toggle() } label: {
+                    Button { if let remote = model.connect.remote { remote.setAutoplay(!isAutoplayOn) } else { model.isAutoplayOn.toggle() } } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Autoplay").font(.system(size: 29, weight: .semibold))
                                 Text("Similar music when the queue ends").font(.system(size: 24)).opacity(0.65)
                             }
                             Spacer()
-                            Text(model.isAutoplayOn ? "On" : "Off").font(.system(size: 29, weight: .medium)).opacity(0.65)
+                            Text(isAutoplayOn ? "On" : "Off").font(.system(size: 29, weight: .medium)).opacity(0.65)
                         }
                         .frame(height: 96)
                     }
                     .buttonStyle(RowButtonStyle())
                     .padding(.top, queued.isEmpty ? 0 : 20)
                     ForEach(autoplayed) { item in
-                        Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle())
+                        Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
                     }
                 }
                 .padding(.vertical, 12)
@@ -223,12 +254,18 @@ private struct UpNextPanel: View {
         }
     }
 
+    private var isAutoplayOn: Bool { model.connect.remote?.isAutoplayOn ?? model.isAutoplayOn }
+
     private var nothingNext: String {
-        switch player.queue.repeatMode {
+        switch player.repeatMode {
         case .off: "Nothing else in the queue."
         case .one: "This track is repeating."
         case .all: "The queue starts again after this track."
         }
+    }
+
+    private func removal(_ item: PlaybackItem) -> some View {
+        Button("Remove from queue", systemImage: "minus.circle", role: .destructive) { player.remove(item.id) }
     }
 
     private func row(_ item: PlaybackItem) -> some View {

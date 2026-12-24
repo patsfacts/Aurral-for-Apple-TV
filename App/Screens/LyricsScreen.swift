@@ -9,7 +9,7 @@ struct LyricsScreen: View {
     private struct Request: Equatable { let song: String?; let attempt: Int }
 
     @Environment(AppModel.self) private var model
-    @Environment(Player.self) private var player
+    private var player: any Deck { model.deck }
     @State private var phase = Phase.loading
     @State private var attempt = 0
 
@@ -66,7 +66,7 @@ struct LyricsScreen: View {
             // The song may have changed while waiting.
             try Task.checkCancellation()
             phase = found.map(Phase.found) ?? .none
-            if let next = player.queue.following { _ = try? await model.lyrics(for: next) }
+            if let next = player.upNext.first { _ = try? await model.lyrics(for: next) }
         } catch is CancellationError {
         } catch {
             if !Task.isCancelled { phase = .failed }
@@ -132,7 +132,8 @@ private struct TimedLyrics: View {
     let lyrics: Lyrics
     let item: PlaybackItem
 
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
     @State private var mode = Mode.following
     @State private var active: Int?
     @State private var isScrubbing = false
@@ -236,7 +237,7 @@ private struct TimedLyrics: View {
                 HStack {
                     NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet") }
                     Spacer()
-                    NavigationLink(value: Page.panel(.signalPath)) { Label(player.quality, systemImage: "waveform") }
+                    QualityOrVolume()
                 }
                 .font(.system(size: 28, weight: .medium))
                 TransportControls().focused($focus, equals: .controls)
@@ -323,7 +324,8 @@ private struct LineButtonStyle: ButtonStyle {
 private struct BreakDots: View {
     let line: Lyrics.Line
     let isActive: Bool
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
 
     var body: some View {
         HStack(spacing: 26) {

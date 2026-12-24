@@ -7,6 +7,8 @@ enum AppLink {
     case place(MainScreen.Place)
     case page(Page)
     case play(Album)
+    case control(play: Bool)
+    case pickUp, moveThere
 
     init?(_ url: URL) {
         guard url.scheme == "aurral-tv", let kind = url.host() else { return nil }
@@ -21,6 +23,13 @@ enum AppLink {
         case "lyrics": self = .page(.lyrics)
         case "upnext": self = .page(.panel(.upNext))
         case "review": self = .page(.review)
+        case "devices": self = .page(.devices)
+        #if DEBUG
+        case "pickup": self = .pickUp
+        case "movethere": self = .moveThere
+        case "control": self = .control(play: false)
+        case "playhere": self = .control(play: true)
+        #endif
         case "equalizer": self = .page(.equalizer)
         case "signalpath": self = .page(.panel(.signalPath))
         case "album" where !id.isEmpty, "play" where !id.isEmpty:

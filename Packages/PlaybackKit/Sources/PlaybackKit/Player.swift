@@ -8,7 +8,11 @@ import UIKit
 /// The app's player: a queue on top of whichever engine is chosen.
 @MainActor @Observable
 public final class Player {
-    public private(set) var queue = PlayQueue()
+    public private(set) var queue = PlayQueue() {
+        didSet { if queue.items != oldValue.items { revision += 1 } }
+    }
+    /// Changes when the songs in the queue, or their order, do.
+    public private(set) var revision = 0
     public private(set) var state = EngineState.idle
     public private(set) var position = 0.0
     public private(set) var source: SourceInfo?
@@ -100,10 +104,31 @@ public final class Player {
     }
 
     /// Forgets songs that were added to keep the music going.
-    public func removeAutoplay() {
+    public func removeAutoplay() { edit { $0.removeUpcoming(where: \.isAutoplay) } }
+
+    /// After the current song, ahead of the rest.
+    public func playNext(_ items: [PlaybackItem]) { edit { $0.insertNext(items) } }
+
+    /// Songs still to come only.
+    public func remove(_ id: PlaybackItem.ID) { edit { $0.removeUpcoming { $0.id == id } } }
+
+    public func clearUpcoming() { edit { $0.removeUpcoming { _ in true } } }
+
+    public func reorderUpcoming(_ ids: [PlaybackItem.ID]) -> Bool { edit { $0.reorderUpcoming(ids) } }
+
+    /// Changes the queue, and tells the engine only if that affects what's next.
+    @discardableResult private func edit<Result>(_ change: (inout PlayQueue) -> Result) -> Result {
         let following = queue.following?.id
-        queue.removeUpcoming(where: \.isAutoplay)
-        if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) }
+        defer { if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) } }
+        return change(&queue)
+    }
+
+    /// Picks up a whole queue at a moment in one of its songs.
+    public func restore(_ queue: PlayQueue, at seconds: Double, paused: Bool = false) {
+        guard queue.current != nil else { return }
+        failures = 0
+        self.queue = queue
+        playCurrent(at: seconds, paused: paused)
     }
 
     public func togglePlayPause() { isPlaying ? pause() : resume() }
@@ -147,10 +172,9 @@ public final class Player {
         updateNowPlaying()
     }
 
-    public func toggleShuffle() {
-        queue.setShuffled(!queue.isShuffled)
-        if state != .idle { engine?.setNext(queue.following) }
-    }
+    public func toggleShuffle() { setShuffled(!queue.isShuffled) }
+
+    public func setShuffled(_ on: Bool) { edit { $0.setShuffled(on) } }
 
     public func cycleRepeat() {
         queue.repeatMode = switch queue.repeatMode {

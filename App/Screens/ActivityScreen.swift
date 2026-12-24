@@ -312,7 +312,7 @@ struct ReviewScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 34)
                 HStack(spacing: 20) {
-                    let isPlaying = item.preview.map { model.isCurrent($0) && model.player.isPlaying } == true
+                    let isPlaying = item.preview.map { model.isCurrent($0) && model.deck.isPlaying } == true
                     Button(isPlaying ? "Pause" : "Preview", systemImage: isPlaying ? "pause.fill" : "waveform") { listen(to: item) }.focused($previewIsFocused)
                     Button("Keep", systemImage: "checkmark") { decide(item) { try await $0.keep($1) } }
                     Button("Find another", systemImage: "magnifyingglass") { decide(item) { try await $0.findAnother($1) } }
@@ -338,7 +338,7 @@ struct ReviewScreen: View {
 
     private func listen(to item: ActivityItem) {
         guard let song = item.preview else { return }
-        if model.isCurrent(song) { model.player.togglePlayPause() } else { model.play([song]) }
+        if model.isCurrent(song) { model.deck.togglePlayPause() } else { model.play([song]) }
     }
 
     private func decide(_ item: ActivityItem, _ action: @escaping (AurralClient, String) async throws -> Void) {

@@ -62,7 +62,7 @@ struct CatalogAlbumScreen: View {
             HStack(spacing: 30) {
                 Group {
                     if model.isCurrent(track.song) {
-                        PlayingBars(isPlaying: model.player.isPlaying)
+                        PlayingBars(isPlaying: model.deck.isPlaying)
                     } else {
                         Text(track.number > 0 ? "\(track.number)" : "–").opacity(0.6).monospacedDigit()
                     }

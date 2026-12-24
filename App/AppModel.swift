@@ -16,6 +16,9 @@ final class AppModel {
     /// Artists added since the app opened, and what that set downloading.
     var followed: [String: DownloadPlan] = [:]
     @ObservationIgnored let plays = PlayReporter()
+    @ObservationIgnored private(set) lazy var connect = Connect(model: self)
+    /// What the player's screens show: this Apple TV, or the device it controls.
+    var deck: any Deck { connect.remote ?? player }
 
     /// What's queued, by where it streams from. The player only knows how to
     /// play a song, not what Aurral calls it.
@@ -78,6 +81,7 @@ final class AppModel {
         images.client = client
         favorites.reset(client)
         activity.use(client)
+        connect.use(client)
         plays.use(client, session: session)
         abilities = Abilities()
         followed = [:]
@@ -109,7 +113,7 @@ final class AppModel {
     func song(for item: PlaybackItem?) -> Song? { item.flatMap { songs[$0.mediaKey] } }
 
     func isCurrent(_ song: Song) -> Bool {
-        player.state != .idle && song.streamPath != nil && player.current?.mediaKey == song.streamPath
+        !deck.isIdle && song.streamPath != nil && deck.current?.mediaKey == song.streamPath
     }
 
     func hasLyrics(for item: PlaybackItem) -> Bool { lyrics[item.mediaKey] != nil }
@@ -134,7 +138,19 @@ final class AppModel {
     }
 
     /// Plays what's playable, starting with `start` or the first song after it.
+    /// On whichever device is being controlled.
     func play(_ list: [Song], from start: Int = 0, shuffled: Bool = false, then source: SongSource? = nil) {
+        guard let remote = connect.remote else { return playHere(list, from: start, shuffled: shuffled, then: source) }
+        // As many as fit in one message.
+        let first = max(0, min(start, list.count - 150))
+        let tracks = list.dropFirst(first).prefix(150).compactMap { ConnectTrack($0, entryID: UUID().uuidString) }
+        let chosen = list.indices.contains(start) ? list[start].trackID ?? list[start].id : nil
+        var command = ConnectCommand("play_queue").with(\.tracks, tracks).with(\.shuffle, shuffled)
+        if !shuffled, let chosen { command.startTrackId = ConnectID(chosen) }
+        remote.send(command)
+    }
+
+    func playHere(_ list: [Song], from start: Int = 0, shuffled: Bool = false, then source: SongSource? = nil) {
         guard let client else { return }
         let playable = list.enumerated().filter { $0.element.isPlayable }
         guard !playable.isEmpty else { return }
@@ -143,6 +159,44 @@ final class AppModel {
         self.source = source
         let index = playable.firstIndex { $0.offset >= start } ?? 0
         player.play(playable.map { item($0.element, client) }, startingAt: index, shuffled: shuffled)
+    }
+
+    /// Straight after what's playing, or right away if nothing is.
+    func playNext(_ list: [Song]) { add(list, "queue_next", here: playNextHere) }
+
+    func addToQueue(_ list: [Song]) { add(list, "add_to_queue", here: addToQueueHere) }
+
+    private func add(_ list: [Song], _ command: String, here: ([Song]) -> Void) {
+        guard let remote = connect.remote else { return here(list) }
+        remote.send(ConnectCommand(command).with(\.tracks, list.prefix(150).compactMap { ConnectTrack($0, entryID: UUID().uuidString) }))
+    }
+
+    func playNextHere(_ list: [Song]) {
+        if player.current == nil { playHere(list) } else { player.playNext(items(list)) }
+    }
+
+    /// Ahead of anything Autoplay added, which is only there to follow on.
+    func addToQueueHere(_ list: [Song]) {
+        guard player.current != nil else { return playHere(list) }
+        player.removeAutoplay()
+        player.append(items(list))
+    }
+
+    func clearQueue() {
+        forgetSource()
+        player.stop()
+    }
+
+    /// Something else decides what's in the queue now.
+    func forgetSource() {
+        extending?.cancel()
+        extending = nil
+        source = nil
+    }
+
+    func items(_ list: [Song], isAutoplay: Bool = false, playableOnly: Bool = true) -> [PlaybackItem] {
+        guard let client else { return [] }
+        return list.filter { $0.isPlayable || !playableOnly }.map { item($0, client, isAutoplay: isAutoplay) }
     }
 
     func play(_ album: Album, shuffled: Bool = false) async throws {

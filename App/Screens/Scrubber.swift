@@ -8,7 +8,8 @@ struct Scrubber: View {
     /// True while a new place is being chosen, so the page can dim the rest.
     @Binding var isScrubbing: Bool
 
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    private var player: any Deck { model.deck }
     @State private var target: Double?
     @State private var isFocused = false
     @State private var jump: Task<Void, Never>?
@@ -91,7 +92,7 @@ struct Scrubber: View {
     }
 
     private func move(by seconds: Double) {
-        guard player.duration > 0, player.state != .idle else { return }
+        guard player.duration > 0, !player.isIdle else { return }
         target = min(max(0, (target ?? player.position) + seconds), player.duration)
     }
 

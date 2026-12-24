@@ -4,7 +4,7 @@
 Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo.
 Serves made-up albums of quiet test tones. Needs macOS's afconvert.
 """
-import json, math, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
+import base64, hashlib, json, math, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -336,6 +336,158 @@ LYRICS = {
 }
 
 
+class Connect:
+    """Passes Aurral Connect's messages along, as the real server does. "Aurral
+    on Mac" is always there: a pretend device with a queue that does as it's told."""
+
+    def __init__(self):
+        self.lock, self.clients, self.log, self.saved = threading.RLock(), {}, [], None
+        self.reset()
+
+    def reset(self):
+        self.mac = {"hello": {"writerId": "Aurral on Mac 0a1b2c3d", "name": "Aurral on Mac", "kind": "desktop", "canSetVolume": True, "outputLabel": "Studio Display"},
+                    "queue": [self.track(q, f"mac-{n}") for n, q in enumerate(all_songs()[:12])], "index": 2, "at": time.time(),
+                    "position": 0, "playing": True, "volume": 0.6, "revision": 1, "shuffle": False, "repeat": "off", "autoplay": True}
+        self.saved = None
+
+    @staticmethod
+    def track(q, entry):
+        return {"entryId": entry, "id": q["id"], "title": q["title"], "artist": q["artist"], "album": q["album"], "src": "/api" + q["streamPath"],
+                "artwork": q["artworkUrl"], "artworkSource": "album", "streamFormat": q["streamFormat"], "durationMs": q["durationMs"], "recordHistory": True,
+                "libraryTrackId": q["libraryTrackId"], "libraryAlbumId": q["libraryAlbumId"], "libraryArtistId": q["libraryArtistId"]}
+
+    def position(self):
+        m = self.mac
+        return m["position"] + (time.time() - m["at"] if m["playing"] else 0)
+
+    def move(self, index=None, position=0, playing=None):
+        m = self.mac
+        m["position"], m["at"] = position, time.time()
+        if index is not None: m["index"] = max(0, min(index, len(m["queue"]) - 1))
+        if playing is not None: m["playing"] = playing
+
+    def state(self):
+        m = self.mac
+        now = m["queue"][m["index"]] if m["queue"] else None
+        return {"revision": m["revision"], "queueIncluded": True, "windowStart": 0, "queue": m["queue"], "playbackOrder": list(range(len(m["queue"]))),
+                "currentIndex": m["index"] if now else -1, "currentTrack": now, "source": None, "isPlaying": m["playing"], "isStarting": False, "isLoading": False,
+                "position": self.position(), "duration": (now["durationMs"] or 0) / 1000 if now else 0, "volume": m["volume"], "muted": False, "canSetVolume": True,
+                "isShuffleEnabled": m["shuffle"], "repeatMode": m["repeat"], "autoplayEnabled": m["autoplay"], "outputLabel": "Studio Display", "playbackError": None,
+                "updatedAt": int(time.time() * 1000)}
+
+    def roster(self):
+        def row(id, hello, state):
+            now = state and state.get("currentTrack")
+            return {"clientId": id, **{k: hello[k] for k in ("writerId", "name", "kind", "canSetVolume")}, "outputLabel": (state or hello)["outputLabel"],
+                    "hasQueue": bool(now), "isPlaying": bool(state and state["isPlaying"]), "trackTitle": now and now["title"], "trackArtist": now and now["artist"]}
+        rows = [row("ws_mac", self.mac["hello"], self.state())] + [row(i, c["hello"], c["state"]) for i, c in self.clients.items() if c["hello"]]
+        for id in self.clients:
+            self.tell(id, {"type": "player_roster", "selfClientId": id, "devices": rows})
+
+    def tell(self, id, message, channel="player-connect"):
+        if client := self.clients.get(id):
+            client["send"](json.dumps({"channel": channel, "timestamp": int(time.time() * 1000), **message}))
+
+    def changed(self):
+        for id, client in self.clients.items():
+            if client["attached"] == "ws_mac": self.tell(id, {"type": "player_state", "fromClientId": "ws_mac", "state": self.state()})
+        self.roster()
+
+    def receive(self, id, message):
+        with self.lock:
+            me, kind = self.clients[id], message["type"]
+            self.log.append(message)
+            if kind == "player_hello":
+                me["hello"] = message
+                self.roster()
+            elif kind == "player_state":
+                old, me["state"] = me["state"], message["state"]
+                if not me["state"]["queueIncluded"] and old: me["state"] = {**old, **me["state"]}
+                self.roster()
+            elif kind == "player_attach":
+                me["attached"] = message["targetClientId"]
+                if me["attached"] == "ws_mac": self.tell(id, {"type": "player_state", "fromClientId": "ws_mac", "state": self.state()})
+            elif kind == "player_command":
+                outcome = self.mac_does(message["command"]) if message["targetClientId"] == "ws_mac" else {"ok": False, "error": "Target device is offline"}
+                self.tell(id, {"type": "player_command_result", "requestId": message["requestId"], "fromClientId": "ws_mac", **outcome})
+                self.changed()
+
+    def mac_does(self, c):
+        m, kind = self.mac, c["type"]
+        print("mac:", kind, flush=True)
+        if kind in ("toggle_play_pause", "play", "pause"):
+            self.move(position=self.position(), playing={"play": True, "pause": False}.get(kind, not m["playing"]))
+        elif kind == "next": self.move(m["index"] + 1)
+        elif kind == "previous": self.move(m["index"] - (self.position() < 3))
+        elif kind == "seek": self.move(position=c["position"])
+        elif kind == "set_volume": m["volume"] = c["volume"]
+        elif kind == "set_autoplay": m["autoplay"] = c["enabled"]
+        elif kind == "toggle_shuffle": m["shuffle"] = not m["shuffle"]
+        elif kind == "toggle_repeat": m["repeat"] = {"off": "all", "all": "one", "one": "off"}[m["repeat"]]
+        elif kind == "skip_to": self.move(c["playbackIndex"], playing=True)
+        elif kind == "remove_entry":
+            m["queue"] = [t for t in m["queue"] if t["entryId"] != c["entryId"]]
+            m["revision"] += 1
+        elif kind in ("queue_next", "add_to_queue"):
+            at = m["index"] + 1 if kind == "queue_next" else len(m["queue"])
+            m["queue"][at:at] = c["tracks"]
+            m["revision"] += 1
+        elif kind == "play_queue":
+            m["queue"], m["revision"] = c["tracks"], m["revision"] + 1
+            self.move(next((n for n, t in enumerate(c["tracks"]) if str(t["id"]) == str(c.get("startTrackId"))), 0), playing=True)
+        elif kind == "transfer_in":
+            shot = c["snapshot"]
+            m["queue"], m["revision"] = [shot["queue"][i] for i in shot["playbackOrder"]], m["revision"] + 1
+            self.move(shot["currentIndex"], shot["position"], shot["autoplay"])
+        elif kind == "export_snapshot":
+            state = self.state()
+            self.move(position=state["position"], playing=False)
+            return {"ok": True, "snapshot": {k: state[k] for k in ("queue", "playbackOrder", "currentIndex", "position", "isShuffleEnabled", "repeatMode", "source")} | {"autoplay": state["isPlaying"]}}
+        else: return {"ok": False, "error": f"The pretend Mac can't {kind}"}
+        return {"ok": True}
+
+    def serve(self, handler):
+        key = handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        handler.send_response(101)
+        for name, value in ("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()):
+            handler.send_header(name, value)
+        handler.end_headers()
+        handler.close_connection, id, writing = True, f"ws_{uuid.uuid4().hex[:8]}", threading.Lock()
+
+        def send(data, code=1):
+            data = data.encode() if isinstance(data, str) else data
+            size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data)) if len(data) < 65536 else b"\x7f" + struct.pack(">Q", len(data))
+            try:
+                with writing: handler.connection.sendall(bytes([0x80 | code]) + size + data)
+            except OSError: pass
+
+        with self.lock: self.clients[id] = {"send": send, "hello": None, "state": None, "attached": None}
+        send(json.dumps({"type": "connected", "clientId": id, "subscriptions": ["status"], "version": "mock"}))
+        message = b""
+        try:
+            while True:
+                first, second = handler.rfile.read(2)
+                size = second & 127
+                if size == 126: size = struct.unpack(">H", handler.rfile.read(2))[0]
+                elif size == 127: size = struct.unpack(">Q", handler.rfile.read(8))[0]
+                mask, data = handler.rfile.read(4), handler.rfile.read(size)
+                data = (int.from_bytes(data, "big") ^ int.from_bytes((mask * (size // 4 + 1))[:size], "big")).to_bytes(size, "big") if size else b""
+                if first & 15 == 8: break
+                if first & 15 == 9: send(data, 10)
+                if first & 15 > 2: continue
+                message += data
+                if first & 128:
+                    parsed, message = json.loads(message), b""
+                    if parsed["type"].startswith("player_"): self.receive(id, parsed)
+        except (ValueError, OSError, struct.error): pass
+        with self.lock:
+            del self.clients[id]
+            self.roster()
+
+
+CONNECT = Connect()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -366,6 +518,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(*found)
         if path == "/library/tracks/queue":
             return self.queue(body)
+        if path == "/play-queue":
+            known = {q["streamPath"]: q for q in all_songs()}
+            tracks = [known[p] for p in body["streamPaths"] if p in known]
+            now = body["streamPaths"][body["current"]]
+            CONNECT.saved = {"changed": int(time.time() * 1000), "changedBy": body["device"], "tracks": tracks, "currentIndex": next((n for n, t in enumerate(tracks) if t["streamPath"] == now), 0), "positionMs": body["positionMs"]}
+            return self.reply(200, {"changed": CONNECT.saved["changed"]})
         if path == "/library/favorites":
             (STARRED.update if body["starred"] else STARRED.difference_update)(body["ids"])
             return self.reply(200, {"changedIds": body["ids"]})
@@ -388,6 +546,7 @@ class Handler(BaseHTTPRequestHandler):
             PLAYLISTS[:] = [p for p in PLAYLISTS if p[0] not in SAVED.values()]
             ADDED.clear(), FOLLOWED.clear(), SAVED.clear(), REVIEWED.clear()
             PAUSED["since"] = None
+            CONNECT.reset()
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -428,8 +587,8 @@ class Handler(BaseHTTPRequestHandler):
                     if mbid(name, t) not in ADDED: start_download(mbid(name, t))
             return 200, plan
         if path == "/library/radio":
-            picks = [q for q in all_songs() if q["id"] not in body["exclude"] and q["id"] not in body["trackIds"]]
-            print("radio like", len(body["trackIds"]), "tracks and", len(body["artists"]), "artists", flush=True)
+            picks = [q for q in all_songs() if q["id"] not in body.get("exclude", []) and q["id"] not in body.get("trackIds", [])]
+            print("radio like", len(body.get("trackIds", [])), "tracks and", len(body.get("artists", [])), "artists", flush=True)
             return 200, {"tracks": random.sample(picks, min(8, len(picks)))}
         if path == "/playlists/worker/settings":
             if body["paused"] and not PAUSED["since"]:
@@ -620,6 +779,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path.removeprefix("/api")
+        if path == "/ws" and query.get("token") == TOKEN:
+            return CONNECT.serve(self)
         if path == "/elsewhere/clip.m4a":
             if self.headers.get("Authorization") or "token" in query:
                 LEAKS.append(path)
@@ -642,6 +803,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", f"http://127.0.0.1:{PORT}/elsewhere/clip.m4a")
             self.send_header("Content-Length", "0")
             return self.end_headers()
+        if path == "/mock/connect":
+            return self.reply(200, CONNECT.log)
+        # Tells the first real player to do something, as another device would.
+        if path == "/mock/tell":
+            with CONNECT.lock:
+                for id, client in CONNECT.clients.items():
+                    if client["hello"]: CONNECT.tell(id, {"type": "player_command", "requestId": uuid.uuid4().hex, "fromClientId": "ws_mac", "command": json.loads(query["command"])})
+            return self.reply(200, {})
+        if path == "/play-queue":
+            return self.reply(200, {"queue": CONNECT.saved})
         if path == "/mock/leaks":
             return self.reply(200, LEAKS)
         if re.fullmatch(r"/playlists/staging-stream/.+", path):

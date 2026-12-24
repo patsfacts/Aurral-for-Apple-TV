@@ -14,6 +14,16 @@ public struct PlayQueue: Equatable, Sendable {
 
     public init() {}
 
+    /// A queue from somewhere else, picked up where it was. `original` is the
+    /// order to return to when shuffle is turned off.
+    public init(_ items: [PlaybackItem], original: [PlaybackItem]? = nil, index: Int, isShuffled: Bool = false, repeatMode: RepeatMode = .off) {
+        self.items = items
+        self.index = items.indices.contains(index) ? index : 0
+        self.isShuffled = isShuffled
+        self.repeatMode = repeatMode
+        originalOrder = original ?? items
+    }
+
     public var current: PlaybackItem? { items.indices.contains(index) ? items[index] : nil }
     public var upNext: ArraySlice<PlaybackItem> { items.dropFirst(index + 1) }
 
@@ -40,6 +50,24 @@ public struct PlayQueue: Equatable, Sendable {
     public mutating func append(_ newItems: [PlaybackItem]) {
         items += newItems
         originalOrder += newItems
+    }
+
+    /// Straight after the current song.
+    public mutating func insertNext(_ newItems: [PlaybackItem]) {
+        guard let current else { return }
+        items.insert(contentsOf: newItems, at: index + 1)
+        originalOrder.insert(contentsOf: newItems, at: (originalOrder.firstIndex { $0.id == current.id } ?? index) + 1)
+    }
+
+    /// Everything still to come, in a new order. Nothing happens if the lists
+    /// don't hold the same songs.
+    public mutating func reorderUpcoming(_ ids: [PlaybackItem.ID]) -> Bool {
+        let known = Dictionary(uniqueKeysWithValues: upNext.map { ($0.id, $0) })
+        let ordered = ids.compactMap { known[$0] }
+        guard Set(ids).count == known.count, ordered.count == known.count else { return false }
+        items.replaceSubrange((index + 1)..., with: ordered)
+        if !isShuffled { originalOrder = items }
+        return true
     }
 
     /// Drops songs that haven't been reached yet.

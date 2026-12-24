@@ -16,6 +16,7 @@ enum Page: Hashable {
     case review
     case equalizer
     case downloads(ActivityGroup)
+    case devices
     case player
     case lyrics
     case panel(PlayerPanel)
@@ -24,7 +25,6 @@ enum Page: Hashable {
 struct MainScreen: View {
     enum Place: String, Hashable { case search, nowPlaying, library, artists, albums, songs = "tracks", playlists, favorites, discover, activity, settings }
 
-    @Environment(Player.self) private var player
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var place = Place.library
@@ -45,6 +45,7 @@ struct MainScreen: View {
                 case .review: ReviewScreen()
                 case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingStatus()
+                case .devices: DevicesScreen()
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
@@ -62,7 +63,7 @@ struct MainScreen: View {
             }
         }
         #endif
-        .onPlayPauseCommand { player.togglePlayPause() }
+        .onPlayPauseCommand { model.deck.togglePlayPause() }
         .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
         .task(id: phase == .active) { if phase == .active { await model.activity.watch() } }
     }
@@ -79,6 +80,18 @@ struct MainScreen: View {
                 guard (try? await model.play(album)) != nil else { return }
                 navigator.path = [.album(album), .player]
             }
+        case .control(let playsHere):
+            guard let device = model.connect.others.first(where: \.hasQueue) else { return }
+            Task {
+                if playsHere { await model.connect.playHere(device) } else { model.connect.control(device) }
+                navigator.path = [.player]
+            }
+        case .pickUp:
+            model.connect.pickUpSaved()
+            navigator.path = [.player]
+        case .moveThere:
+            guard let device = model.connect.others.first else { return }
+            Task { await model.connect.move(to: device) }
         case nil: break
         }
     }
@@ -112,7 +125,7 @@ struct MainScreen: View {
         Binding {
             place
         } set: { new in
-            if new == .nowPlaying, player.current != nil {
+            if new == .nowPlaying, model.deck.current != nil {
                 navigator.path.append(.player)
             } else {
                 place = new
@@ -133,7 +146,13 @@ private extension View {
 }
 
 private struct NothingPlaying: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        ContentUnavailableView("Nothing playing", systemImage: "waveform", description: Text("Play something and it will show up here."))
+        if model.connect.others.isEmpty && model.connect.saved == nil {
+            ContentUnavailableView("Nothing playing", systemImage: "waveform", description: Text("Play something and it will show up here."))
+        } else {
+            DevicesScreen()
+        }
     }
 }

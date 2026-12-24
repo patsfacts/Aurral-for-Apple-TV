@@ -27,7 +27,7 @@ public struct AurralClient: Sendable {
 
     public let server: ServerAddress
     public let token: String?
-    private let urlSession: URLSession
+    let urlSession: URLSession
 
     public init(server: ServerAddress, token: String? = nil, urlSession: URLSession = .shared) {
         self.server = server

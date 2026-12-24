@@ -78,13 +78,15 @@ struct PlayingBars: View {
 /// What's playing, always top right. Never takes focus: Now Playing in the
 /// sidebar is the way in.
 struct PlayingStatus: View {
-    @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let item = player.current, player.state != .idle {
+        let player = model.deck
+        if let item = player.current, !player.isIdle {
             HStack(spacing: 16) {
                 Artwork(path: item.artworkPath, size: .grid).frame(width: 42).clipShape(.circle)
                 Text(item.title).font(.system(size: 25, weight: .semibold)).lineLimit(1).frame(maxWidth: 380, alignment: .leading).fixedSize()
+                if model.connect.remote != nil { Image(systemName: "appletvremote.gen4").font(.system(size: 22)).foregroundStyle(Color.brand) }
                 PlayingBars(isPlaying: player.isPlaying).font(.system(size: 24))
             }
             .padding(.leading, 8)

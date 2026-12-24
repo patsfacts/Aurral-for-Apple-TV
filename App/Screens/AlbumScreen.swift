@@ -6,7 +6,6 @@ struct AlbumScreen: View {
     let album: Album
 
     @Environment(AppModel.self) private var model
-    @Environment(Player.self) private var player
     @Environment(\.openPage) private var openPage
     @State private var tracks: [Track]?
     @State private var error: String?
@@ -52,7 +51,7 @@ struct AlbumScreen: View {
         HStack(spacing: 30) {
             Group {
                 if isCurrent(track) {
-                    PlayingBars(isPlaying: player.isPlaying)
+                    PlayingBars(isPlaying: model.deck.isPlaying)
                 } else {
                     Text(track.number > 0 ? "\(track.number)" : "–").opacity(0.6).monospacedDigit()
                 }
@@ -80,7 +79,7 @@ struct AlbumScreen: View {
     }
 
     private func isCurrent(_ track: Track) -> Bool {
-        player.state != .idle && track.streamPath != nil && player.current?.mediaKey == track.streamPath
+        !model.deck.isIdle && track.streamPath != nil && model.deck.current?.mediaKey == track.streamPath
     }
 
     private var summary: String {

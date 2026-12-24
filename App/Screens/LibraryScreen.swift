@@ -18,7 +18,11 @@ struct LibraryScreen: View {
         ScrollView {
             if let home {
                 VStack(alignment: .leading, spacing: 60) {
-                    if let hero { banner(hero, isPlayedBefore: home.played.contains(hero)) }
+                    if let offer = model.connect.offer {
+                        OfferBanner(offer: offer, focus: $heroIsFocused)
+                    } else if let hero {
+                        banner(hero, isPlayedBefore: home.played.contains(hero))
+                    }
                     shelf("Recently played", home.played.filter { $0.id != hero?.id })
                     shelf("Recently added", home.newest)
                     shelf("Explore", explore)
@@ -59,15 +63,7 @@ struct LibraryScreen: View {
                 .padding(.top, 28)
             }
         }
-        .padding(.top, 26)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusSection()
-        .background(alignment: .top) {
-            ArtworkBackdrop(path: album.coverPath, shade: 0.35)
-                .frame(width: 1920, height: 560)
-                .mask { LinearGradient(stops: [.init(color: .black, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-                .offset(y: -120)
-        }
+        .heroBackdrop(album.coverPath)
     }
 
     @ViewBuilder private func shelf(_ title: String, _ albums: [Album]) -> some View {
@@ -91,6 +87,83 @@ struct LibraryScreen: View {
         } catch is CancellationError {
         } catch {
             if home == nil { self.error = error.explanation }
+        }
+    }
+}
+
+private extension View {
+    func heroBackdrop(_ path: String?) -> some View {
+        padding(.top, 26)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
+            .background(alignment: .top) {
+                ArtworkBackdrop(path: path, shade: 0.35)
+                    .frame(width: 1920, height: 560)
+                    .mask { LinearGradient(stops: [.init(color: .black, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .offset(y: -120)
+            }
+    }
+}
+
+/// What's playing on another device, or was left there, ready to carry on here.
+private struct OfferBanner: View {
+    let offer: Connect.Offer
+    var focus: FocusState<Bool>.Binding
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 50) {
+            Artwork(path: artworkPath, size: .grid).frame(width: 280).shadow(color: .black.opacity(0.4), radius: 30, y: 16)
+            VStack(alignment: .leading, spacing: 0) {
+                switch offer {
+                case .live(let remote):
+                    HStack(spacing: 14) {
+                        Image(systemName: remote.device.symbol)
+                        Text(remote.isPlaying ? "Playing on \(remote.device.shortName)" : "Paused on \(remote.device.shortName)")
+                        PlayingBars(isPlaying: remote.isPlaying)
+                    }
+                    .font(.system(size: 25, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    details(title: remote.current?.title ?? "", artist: remote.current?.artist ?? "", place: "\(remote.position.clock) of \(remote.duration.clock)")
+                    HStack(spacing: 20) {
+                        Button("Play here", systemImage: "play.fill") {
+                            Task { if await model.connect.playHere(remote.device) { openPage(.player) } }
+                        }
+                        .focused(focus)
+                        Button("Control", systemImage: "appletvremote.gen4") {
+                            model.connect.control(remote.device)
+                            openPage(.player)
+                        }
+                    }
+                    .padding(.top, 28)
+                case .saved(let saved):
+                    Text(model.connect.savedTitle).font(.system(size: 25, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    details(title: saved.song?.title ?? "", artist: saved.song?.artist ?? "", place: "\(saved.position.clock), \(saved.changed.formatted(.relative(presentation: .named)))")
+                    HStack(spacing: 20) {
+                        Button("Pick up", systemImage: "play.fill") {
+                            model.connect.pickUpSaved()
+                            openPage(.player)
+                        }
+                        .focused(focus)
+                        Button("Dismiss") { model.connect.dismissSaved() }
+                    }
+                    .padding(.top, 28)
+                }
+            }
+        }
+        .heroBackdrop(artworkPath)
+        .connectNotices()
+    }
+
+    @ViewBuilder private func details(title: String, artist: String, place: String) -> some View {
+        Text(title).titleStyle(76).lineLimit(1).minimumScaleFactor(0.6)
+        Text("\(artist) · \(place)").font(.system(size: 30, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+    }
+
+    private var artworkPath: String? {
+        switch offer {
+        case .live(let remote): remote.current?.artworkPath
+        case .saved(let saved): saved.song?.artworkPath
         }
     }
 }

@@ -99,4 +99,27 @@ struct AutoplayTests {
         queue.setShuffled(false)
         #expect(queue.items.map(\.title) == ["A", "B", "D"])
     }
+
+    @Test func playsNextAndReorders() {
+        let all = items(6)
+        var queue = PlayQueue()
+        queue.replace(with: Array(all[0..<4]), startingAt: 1)
+        queue.insertNext(Array(all[4...]))
+        #expect(queue.items.map(\.title) == ["0", "1", "4", "5", "2", "3"])
+        let moved = queue.reorderUpcoming([all[3], all[2], all[5], all[4]].map(\.id))
+        #expect(moved && queue.items.map(\.title) == ["0", "1", "3", "2", "5", "4"])
+        let refused = queue.reorderUpcoming([all[3].id])
+        #expect(!refused && queue.items.count == 6)
+        queue.setShuffled(true)
+        queue.setShuffled(false)
+        #expect(queue.items.map(\.title) == ["0", "1", "3", "2", "5", "4"])
+    }
+
+    @Test func picksUpAShuffledQueue() {
+        let all = items(3)
+        var queue = PlayQueue([all[2], all[0], all[1]], original: all, index: 1, isShuffled: true, repeatMode: .all)
+        #expect(queue.current?.title == "0" && queue.following?.title == "1")
+        queue.setShuffled(false)
+        #expect(queue.items.map(\.title) == ["0", "1", "2"] && queue.current?.title == "0")
+    }
 }

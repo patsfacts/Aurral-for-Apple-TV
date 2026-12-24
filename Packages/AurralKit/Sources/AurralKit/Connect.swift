@@ -102,7 +102,8 @@ public struct ConnectTrack: Codable, Hashable, Sendable {
     public var title: String
     public var artist: String
     public var album: String
-    /// From the server's root, without a session: `/api/library/stream/…`.
+    /// Without a session. From Aurral's own apps it's `/library/stream/…`, and
+    /// `/api/library/stream/…` means the same.
     public var src: String
     @Nullable public var artwork: String?
     public var streamFormat: String?
@@ -148,15 +149,18 @@ public struct ConnectTrack: Codable, Hashable, Sendable {
         parts?.queryItems?.removeAll { $0.name == "token" }
         if parts?.queryItems?.isEmpty == true { parts?.queryItems = nil }
         let duration = durationMs.map { $0 / 1000 }
-        var path = parts?.string.flatMap { $0.hasPrefix("/api/") ? String($0.dropFirst(4)) : nil }
+        var path = parts?.string.flatMap { $0.hasPrefix("/") && !$0.hasPrefix("//") ? Self.withoutAPI($0) : nil }
         // Clips from elsewhere are looked up again, as our own previews are.
         if path == nil || path?.hasPrefix("/deezer/preview") == true {
             path = AurralClient.previewPath(title: title, artist: artist, album: album, mbid: trackMbid, duration: duration)
         }
         return Song(id: entryId, title: title, artist: artist, album: album, duration: duration, format: streamFormat?.lowercased(),
-                    streamPath: path, artworkPath: artwork, trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
+                    streamPath: path, artworkPath: artwork.map { $0.hasPrefix("/") && !$0.hasPrefix("//") ? "/api" + Self.withoutAPI($0) : $0 },
+                    trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
                     artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordHistory ?? false)
     }
+
+    private static func withoutAPI(_ path: String) -> String { path.hasPrefix("/api/") ? String(path.dropFirst(4)) : path }
 }
 
 /// A queue on its way from one device to another.

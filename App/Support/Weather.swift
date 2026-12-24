@@ -12,7 +12,43 @@ struct Ledge {
     let depth: CGFloat
     /// Has focus, which knocks the snow off and keeps it off.
     let isShaken: Bool
+    /// Of its corners. Half the height or more makes a capsule or a circle.
+    let radius: CGFloat
     let bounds: Anchor<CGRect>
+}
+
+/// A ledge, once its place on the screen is known.
+struct Landing {
+    let id: String
+    let depth: CGFloat
+    let frame: CGRect
+    var radius: CGFloat = 0
+
+    init(id: String, depth: CGFloat, frame: CGRect, radius: CGFloat = 0) {
+        self.id = id
+        self.depth = depth
+        self.frame = frame
+        self.radius = min(radius, frame.width / 2, frame.height / 2)
+    }
+
+    /// How far into a rounded corner this is: 0 on the flat, 1 at the very edge.
+    private func turn(at x: CGFloat) -> CGFloat {
+        radius > 0 ? min(1, max(0, radius - min(x, frame.width - x)) / radius) : 0
+    }
+
+    /// Where the surface is, with `x` counted from the left end.
+    func surface(at x: CGFloat) -> CGFloat {
+        let turn = turn(at: x)
+        return frame.minY + radius * (1 - sqrt(1 - turn * turn))
+    }
+
+    /// The most snow that stays put here: less towards the ends, and none where
+    /// a corner gets too steep.
+    func hold(at x: CGFloat) -> CGFloat {
+        let steepest = 0.8, start = radius * (1 - steepest), edge = min(x, frame.width - x) - max(start, 2)
+        let lean = turn(at: x) / steepest
+        return edge > 0 ? min(depth, sqrt(edge) * 6.5) * sqrt(max(0, 1 - lean * lean)) : 0
+    }
 }
 
 private struct LedgeKey: PreferenceKey {
@@ -21,8 +57,8 @@ private struct LedgeKey: PreferenceKey {
 }
 
 extension View {
-    func ledge(_ id: String, depth: CGFloat, isShaken: Bool = false) -> some View {
-        anchorPreference(key: LedgeKey.self, value: .bounds) { [Ledge(id: id, depth: depth, isShaken: isShaken, bounds: $0)] }
+    func ledge(_ id: String, depth: CGFloat, radius: CGFloat, isShaken: Bool = false) -> some View {
+        anchorPreference(key: LedgeKey.self, value: .bounds) { [Ledge(id: id, depth: depth, isShaken: isShaken, radius: radius, bounds: $0)] }
     }
 
     /// Things fall behind the words and settle in front. Where there's no gap
@@ -43,7 +79,7 @@ private struct Surprises: ViewModifier {
             GeometryReader { area in
                 // Stays while anything is left to melt.
                 if kind != nil || !isClear {
-                    WeatherLayer(kind: kind, isPlaying: model.deck.isPlaying, song: item?.mediaKey, ledges: ledges.map { ($0.id, $0.isShaken ? 0 : $0.depth, area[$0.bounds]) },
+                    WeatherLayer(kind: kind, isPlaying: model.deck.isPlaying, song: item?.mediaKey, ledges: ledges.map { Landing(id: $0.id, depth: $0.isShaken ? 0 : $0.depth, frame: area[$0.bounds], radius: $0.radius) },
                                  falling: falling, settled: settled)
                 }
             }
@@ -67,7 +103,7 @@ private struct WeatherLayer: View {
     let kind: Surprise?
     let isPlaying: Bool
     let song: String?
-    let ledges: [(id: String, depth: CGFloat, frame: CGRect)]
+    let ledges: [Landing]
     let falling: Bool
     let settled: Bool
 
@@ -142,7 +178,7 @@ final class Weather {
 
     var isBusy: Bool { strength > 0.02 || !flakes.isEmpty || !slides.isEmpty || drifts.values.contains { $0.contains { $0 > 0.5 } } }
 
-    func advance(to now: Date, size: CGSize, kind new: Surprise?, isPlaying: Bool, song newSong: String?, ledges: [(id: String, depth: CGFloat, frame: CGRect)]) {
+    func advance(to now: Date, size: CGSize, kind new: Surprise?, isPlaying: Bool, song newSong: String?, ledges: [Landing]) {
         let step = CGFloat(min(0.05, max(0, now.timeIntervalSince(last))))
         last = now
         guard step > 0 else { return }
@@ -185,7 +221,7 @@ final class Weather {
                      speed: isNear ? .random(in: 85...165) : .random(in: 40...75), phase: .random(in: 0...(.pi * 2)), isNear: isNear)
     }
 
-    private func snow(_ real: CGFloat, _ step: CGFloat, _ size: CGSize, _ ledges: [(id: String, depth: CGFloat, frame: CGRect)], isFalling: Bool) {
+    private func snow(_ real: CGFloat, _ step: CGFloat, _ size: CGSize, _ ledges: [Landing], isFalling: Bool) {
         guard isFalling || !flakes.isEmpty || !drifts.isEmpty else { return }
         if isFalling, flakes.count < 260 { flakes += (0..<min(6, 260 - flakes.count)).map { _ in flake(in: size, anywhere: flakes.count < 200) } }
         let wind = sin(clock * 0.13) * 26
@@ -211,7 +247,8 @@ final class Weather {
             if flake.isNear, isFalling {
                 for shelf in shelves where shelf.depth > 0 && flake.x >= shelf.frame.minX && flake.x <= shelf.frame.maxX {
                     let place = min(Int((flake.x - shelf.frame.minX) / Self.column), drifts[shelf.id]!.count - 1)
-                    let top = shelf.frame.minY - drifts[shelf.id]![place]
+                    let x = flake.x - shelf.frame.minX
+                    let top = shelf.surface(at: x) - min(drifts[shelf.id]![place], shelf.hold(at: x))
                     if flake.y >= top, flake.y - flake.speed * step <= top + 10 {
                         settle(on: shelf.id, at: place, area: flake.radius * flake.radius * 4.5, depth: shelf.depth)
                         return self.flake(in: size, anywhere: false)
@@ -225,8 +262,8 @@ final class Weather {
         if !isFalling { drifts = drifts.filter { $0.value.contains { $0 > 0.2 } } }
     }
 
-    private func shelves(_ ledges: [(id: String, depth: CGFloat, frame: CGRect)], _ size: CGSize) -> [(id: String, depth: CGFloat, frame: CGRect)] {
-        ledges + [("ground", 96, CGRect(x: 0, y: size.height, width: size.width, height: 1))]
+    private func shelves(_ ledges: [Landing], _ size: CGSize) -> [Landing] {
+        ledges + [Landing(id: "ground", depth: 96, frame: CGRect(x: 0, y: size.height, width: size.width, height: 1))]
     }
 
     private func settle(on id: String, at place: Int, area: CGFloat, depth: CGFloat) {
@@ -252,12 +289,12 @@ final class Weather {
     }
 
     /// Changing the song knocks most of the snow off the cover.
-    private func shake(_ id: String, leaving share: CGFloat, _ ledges: [(id: String, depth: CGFloat, frame: CGRect)]) {
+    private func shake(_ id: String, leaving share: CGFloat, _ ledges: [Landing]) {
         guard let ledge = ledges.first(where: { $0.id == id }), let drift = drifts[id], (drift.max() ?? 0) > 2 else { return }
         for place in drift.indices where drift[place] > 1 {
             let x = ledge.frame.minX + CGFloat(place) * Self.column
             slides += (0..<2).map { _ in
-                Flake(x: x + .random(in: -8...8), y: ledge.frame.minY + .random(in: 4...16), radius: .random(in: 2...5), speed: .random(in: 220...420), phase: .random(in: 0...6), isNear: false)
+                Flake(x: x + .random(in: -8...8), y: ledge.surface(at: CGFloat(place) * Self.column) + .random(in: 4...16), radius: .random(in: 2...5), speed: .random(in: 220...420), phase: .random(in: 0...6), isNear: false)
             }
         }
         drifts[id] = drift.map { $0 * share }
@@ -265,7 +302,7 @@ final class Weather {
 
     // MARK: Rain
 
-    private func rain(_ step: CGFloat, _ size: CGSize, _ ledges: [(id: String, depth: CGFloat, frame: CGRect)], isFalling: Bool) {
+    private func rain(_ step: CGFloat, _ size: CGSize, _ ledges: [Landing], isFalling: Bool) {
         while isFalling, drops.count < 230 { drops.append(Drop(x: .random(in: 0...size.width + 200), y: .random(in: -size.height...0), speed: .random(in: 1000...1500), length: .random(in: 26...54))) }
         let shelves = shelves(ledges, size)
         drops = drops.compactMap { drop in
@@ -273,8 +310,8 @@ final class Weather {
             let before = drop.y
             drop.y += drop.speed * step
             drop.x -= drop.speed * step * 0.12
-            if let shelf = shelves.first(where: { drop.x >= $0.frame.minX && drop.x <= $0.frame.maxX && before <= $0.frame.minY && drop.y >= $0.frame.minY }) {
-                splashes.append(Splash(x: drop.x, y: shelf.frame.minY - 1, age: 0))
+            if let shelf = shelves.first(where: { drop.x >= $0.frame.minX && drop.x <= $0.frame.maxX && before <= $0.surface(at: drop.x - $0.frame.minX) && drop.y >= $0.surface(at: drop.x - $0.frame.minX) }) {
+                splashes.append(Splash(x: drop.x, y: shelf.surface(at: drop.x - shelf.frame.minX) - 1, age: 0))
                 return isFalling ? Drop(x: .random(in: 0...size.width + 200), y: -60, speed: drop.speed, length: drop.length) : nil
             }
             return drop
@@ -370,8 +407,8 @@ final class Weather {
 
     // MARK: Drawing
 
-    func drawSettled(in context: GraphicsContext, size: CGSize, ledges: [(id: String, depth: CGFloat, frame: CGRect)]) {
-        for shelf in shelves(ledges, size) { if let drift = drifts[shelf.id] { heap(drift, on: shelf.frame, in: context) } }
+    func drawSettled(in context: GraphicsContext, size: CGSize, ledges: [Landing]) {
+        for shelf in shelves(ledges, size) { if let drift = drifts[shelf.id] { heap(drift, on: shelf, in: context) } }
         var sliding = Path()
         for flake in slides { sliding.addEllipse(in: CGRect(x: flake.x - flake.radius, y: flake.y - flake.radius, width: flake.radius * 2, height: flake.radius * 2)) }
         context.fill(sliding, with: .color(.white.opacity(0.9)))
@@ -498,23 +535,27 @@ final class Weather {
         }
     }
 
-    private func heap(_ drift: [CGFloat], on frame: CGRect, in context: GraphicsContext) {
-        guard (drift.max() ?? 0) > 0.6 else { return }
-        let isGround = frame.minX <= 0
-        // Rounded off towards the ends, as it would be.
-        let points = drift.indices.map { place -> CGPoint in
-            let x = min(CGFloat(place) * Self.column, frame.width), edge = min(x, frame.width - x)
-            let height = isGround ? drift[place] : min(drift[place], sqrt(max(0, edge - 5)) * 6.5)
-            return CGPoint(x: frame.minX + x, y: frame.minY - height)
+    private func heap(_ drift: [CGFloat], on ledge: Landing, in context: GraphicsContext) {
+        guard let deepest = drift.max(), deepest > 0.6 else { return }
+        let frame = ledge.frame, isGround = frame.minX <= 0
+        // Every column along the flat, and closer together around the corners.
+        let corner = stride(from: 0, to: ledge.radius, by: 2).map(\.self)
+        let flat = drift.indices.map { CGFloat($0) * Self.column }.filter { $0 >= ledge.radius && $0 <= frame.width - ledge.radius }
+        let places = corner + flat + corner.reversed().map { frame.width - $0 }
+        func depth(_ x: CGFloat) -> CGFloat {
+            let place = x / Self.column, low = min(Int(place), drift.count - 1), high = min(low + 1, drift.count - 1)
+            return drift[low] + (drift[high] - drift[low]) * (place - CGFloat(low))
         }
+        let surface = places.map { CGPoint(x: frame.minX + $0, y: ledge.surface(at: $0) + 1) }
+        let points = places.map { CGPoint(x: frame.minX + $0, y: ledge.surface(at: $0) + 1 - (isGround ? depth($0) : min(depth($0), ledge.hold(at: $0)))) }
+        guard let first = points.first, let last = points.last else { return }
         var path = Path()
-        path.move(to: CGPoint(x: points[0].x, y: frame.minY + 1))
-        path.addLine(to: points[0])
+        path.move(to: surface[0])
+        path.addLine(to: first)
         for (one, two) in zip(points, points.dropFirst()) { path.addQuadCurve(to: CGPoint(x: (one.x + two.x) / 2, y: (one.y + two.y) / 2), control: one) }
-        path.addLine(to: points.last!)
-        path.addLine(to: CGPoint(x: points.last!.x, y: frame.minY + 1))
+        path.addLine(to: last)
+        for point in surface.reversed() { path.addLine(to: point) }
         path.closeSubpath()
-        let deepest = drift.max() ?? 1
         context.fill(path, with: .linearGradient(Gradient(colors: [.white, Color(red: 0.8, green: 0.88, blue: 0.97)]), startPoint: CGPoint(x: 0, y: frame.minY - deepest), endPoint: CGPoint(x: 0, y: frame.minY + 1)))
     }
 

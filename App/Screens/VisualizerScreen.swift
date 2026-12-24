@@ -192,8 +192,8 @@ struct OpensVisualizer: ViewModifier {
         content
             .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in touched += 1 }
             .task(id: signsOfLife) {
-                // Snow piling up is worth staying for.
-                guard isOn, !isScrubbing, model.deck.isPlaying, model.surprise == nil else { return }
+                // Snow and the like carry on over the visualizer.
+                guard isOn, !isScrubbing, model.deck.isPlaying else { return }
                 try? await Task.sleep(for: .seconds(30))
                 if !Task.isCancelled { openPage(.visualizer) }
             }
@@ -202,6 +202,6 @@ struct OpensVisualizer: ViewModifier {
     /// Presses don't always move the focus, but they change one of these.
     private var signsOfLife: [AnyHashable] {
         let deck = model.deck
-        return [touched, isOn, isScrubbing, deck.isPlaying, deck.isShuffled, deck.repeatMode, deck.current?.id, model.surprise]
+        return [touched, isOn, isScrubbing, deck.isPlaying, deck.isShuffled, deck.repeatMode, deck.current?.id]
     }
 }

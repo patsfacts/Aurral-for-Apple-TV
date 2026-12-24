@@ -43,6 +43,20 @@ private func json(_ value: some Encodable) throws -> [String: Any] {
         }
     }
 
+    /// The desktop and phone apps leave "/api" off, for sounds and covers alike.
+    @Test func readsAddressesAsAurralsOwnAppsSendThem() throws {
+        var track = try #require(ConnectTrack(song(5), entryID: "e"))
+        for prefix in ["", "/api"] {
+            track.src = prefix + "/library/stream/9/5?format=flac"
+            track.artwork = prefix + "/library/albums/9/cover?v=1"
+            #expect(track.song.streamPath == "/library/stream/9/5?format=flac" && !track.song.isPreview)
+            #expect(track.song.artworkPath == "/api/library/albums/9/cover?v=1")
+        }
+        track.src = "/deezer/preview?artist=A&track=T"
+        track.artwork = "https://cdn.example.com/cover.jpg"
+        #expect(track.song.isPreview && track.song.artworkPath == "https://cdn.example.com/cover.jpg")
+    }
+
     @Test func longQueuesAreSentAroundTheCurrentSong() throws {
         let tracks = (0..<900).compactMap { ConnectTrack(song($0), entryID: "\($0)") }
         let snapshot = ConnectSnapshot(queue: tracks, currentIndex: 500, position: 3, isShuffled: false, repeatMode: "off", isPlaying: true)

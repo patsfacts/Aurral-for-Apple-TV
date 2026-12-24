@@ -407,8 +407,8 @@ class Connect:
 
     @staticmethod
     def track(q, entry):
-        return {"entryId": entry, "id": q["id"], "title": q["title"], "artist": q["artist"], "album": q["album"], "src": "/api" + q["streamPath"],
-                "artwork": q["artworkUrl"], "artworkSource": "album", "streamFormat": q["streamFormat"], "durationMs": q["durationMs"], "recordHistory": True,
+        return {"entryId": entry, "id": q["id"], "title": q["title"], "artist": q["artist"], "album": q["album"], "src": q["streamPath"],
+                "artwork": q["artworkUrl"] and q["artworkUrl"].removeprefix("/api"), "artworkSource": "album", "streamFormat": q["streamFormat"], "durationMs": q["durationMs"], "recordHistory": True,
                 "libraryTrackId": q["libraryTrackId"], "libraryAlbumId": q["libraryAlbumId"], "libraryArtistId": q["libraryArtistId"]}
 
     def position(self):

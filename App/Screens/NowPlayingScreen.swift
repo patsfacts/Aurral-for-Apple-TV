@@ -21,7 +21,7 @@ struct NowPlayingScreen: View {
                         .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.92)), removal: .opacity.combined(with: .scale(scale: 1.06))))
                         .frame(width: 720)
                         .animation(.smooth(duration: 0.55), value: item.artworkPath)
-                        .ledge("artwork", depth: 54)
+                        .ledge("artwork", depth: 54, radius: 14)
                         .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
                     controls(item)
                 }
@@ -60,8 +60,8 @@ struct NowPlayingScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 34)
                 HStack(spacing: 12) {
-                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }.focused($ledge, equals: "lyrics").ledge("lyrics", depth: 13, isShaken: ledge == "lyrics")
-                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }.focused($ledge, equals: "upnext").ledge("upnext", depth: 13, isShaken: ledge == "upnext")
+                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }.focused($ledge, equals: "lyrics").ledge("lyrics", depth: 13, radius: .infinity, isShaken: ledge == "lyrics")
+                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }.focused($ledge, equals: "upnext").ledge("upnext", depth: 13, radius: .infinity, isShaken: ledge == "upnext")
                     if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id) }
                     if !model.connect.others.isEmpty {
                         NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone") }
@@ -72,7 +72,7 @@ struct NowPlayingScreen: View {
                     if model.connect.remote?.canSetVolume != true {
                         Button { openPage(.visualizer) } label: { RoundIcon(symbol: "sparkles.tv") }.buttonBorderShape(.circle).accessibilityLabel("Visualizer")
                     }
-                    QualityOrVolume().focused($ledge, equals: "quality").ledge("quality", depth: 13, isShaken: ledge == "quality")
+                    QualityOrVolume()
                 }
                 .font(.system(size: 28, weight: .medium))
                 .padding(.top, 50)
@@ -125,22 +125,26 @@ struct TransportControls: View {
 struct QualityOrVolume: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @FocusState private var ledge: String?
 
     var body: some View {
         if let remote = model.connect.remote {
             if remote.canSetVolume {
                 HStack(spacing: 12) {
                     Button { remote.changeVolume(by: -0.05) } label: { RoundIcon(symbol: "speaker.minus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Quieter")
+                        .focused($ledge, equals: "quieter").ledge("quieter", depth: 13, radius: .infinity, isShaken: ledge == "quieter")
                     VStack(spacing: 0) {
                         Text(remote.volume.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
                         Text("\(remote.device.shortName) volume").font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(width: 130)
                     Button { remote.changeVolume(by: 0.05) } label: { RoundIcon(symbol: "speaker.plus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Louder")
+                        .focused($ledge, equals: "louder").ledge("louder", depth: 13, radius: .infinity, isShaken: ledge == "louder")
                 }
             }
         } else {
             NavigationLink(value: Page.panel(.signalPath)) { Text(player.quality).fixedSize().accessibilityLabel("Signal path, \(player.quality)") }
+                .focused($ledge, equals: "quality").ledge("quality", depth: 13, radius: .infinity, isShaken: ledge == "quality")
         }
     }
 }
@@ -184,7 +188,7 @@ struct PlayerPanelScreen: View {
 
     private func compact(_ item: PlaybackItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Artwork(path: item.artworkPath, size: .large).ledge("artwork", depth: 54).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
+            Artwork(path: item.artworkPath, size: .large).ledge("artwork", depth: 54, radius: 14).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
             Text(item.title).titleStyle(46).lineLimit(1).padding(.top, 36)
             Text(item.artist).font(.system(size: 29)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 4)
             ProgressBar(fraction: fraction).padding(.top, 36)

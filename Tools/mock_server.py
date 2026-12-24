@@ -745,7 +745,7 @@ class Handler(BaseHTTPRequestHandler):
             if match[2]: return 200, cover(name), "image/png"
             releases = CATALOG.get(name, ("", []))[1]
             top = [(t, s) for t, _, _ in releases for s in SONGS[:3]][:5]
-            return 200, {"id": match[1], "name": name, "images": [], "topTracks": [
+            return 200, {"id": match[1], "name": name, "images": [], "bio": f"{name} is a made-up band for testing. " + "They formed in a spare room, <b>argued about tempo</b> &amp; released more than anyone asked for.\n" * 9 + "<a href=\"https://example.com\">Read more on Last.fm</a>. User-contributed text.", "topTracks": [
                 {"id": mbid(name, t, s), "title": s, "duration_ms": 241000, "album": t, "albumMbid": mbid(name, t), "trackMbid": mbid(name, t, s),
                  "artworkUrl": f"/api/artists/release-group/{mbid(name, t)}/cover/image", "preview_url": None} for t, s in top],
                 "similar": [{"id": mbid(n), "name": n, "image": None, "match": 80} for n in CATALOG if n != name][:4],

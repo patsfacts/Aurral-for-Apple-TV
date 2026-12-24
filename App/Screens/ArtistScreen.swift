@@ -8,6 +8,8 @@ struct ArtistScreen: View {
     @Environment(\.openPage) private var openPage
     @State private var albums: [Album]?
     @State private var topSongs: [Song] = []
+    /// From outside the library, so it can take longer.
+    @State private var story: CatalogArtistPage?
     @State private var error: String?
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
@@ -31,6 +33,10 @@ struct ArtistScreen: View {
                         AlbumGrid(title: "In Library", items: albums, page: Page.album, showAll: artist.mbid.map { .catalogArtist(CatalogArtist(id: $0, name: artist.name, imagePath: artist.imagePath)) }) {
                             Card($0, showsYear: true)
                         }
+                    }
+                    if let story {
+                        if !story.similar.isEmpty { Shelf(title: "Fans also like", items: story.similar, page: Page.catalogArtist) { Card($0) } }
+                        if let bio = story.bio { AboutCard(name: artist.name, bio: bio, imagePath: artist.imagePath) }
                     }
                 } else if let error {
                     LoadFailure(title: "Couldn’t load this artist", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 400)
@@ -58,6 +64,7 @@ struct ArtistScreen: View {
             let found = try await model.load { try await $0.albums(sort: .released, pageSize: 100, artistID: artist.id).items }
             topSongs = (try? await top) ?? []
             albums = found
+            if let id = artist.mbid { story = try? await model.load { try await $0.page(for: CatalogArtist(id: id, name: artist.name)) } }
         } catch is CancellationError {
         } catch {
             self.error = error.explanation

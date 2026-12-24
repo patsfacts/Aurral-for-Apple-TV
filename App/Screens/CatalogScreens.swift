@@ -237,6 +237,7 @@ struct CatalogArtistScreen: View {
                     if !albums.isEmpty { AlbumGrid(title: "Albums", items: albums, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
                     if !short.isEmpty { AlbumGrid(title: "Singles & EPs", items: short, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
                     if !page.similar.isEmpty { Shelf(title: "Fans also like", items: page.similar, page: Page.catalogArtist) { Card($0) } }
+                    if let bio = page.bio { AboutCard(name: artist.name, bio: bio, imagePath: artist.imagePath) }
                     if page.topSongs.isEmpty, page.releases.isEmpty {
                         ContentUnavailableView("Nothing listed for this artist", systemImage: "music.microphone").frame(maxWidth: .infinity, minHeight: 400).focusable()
                     }

@@ -110,6 +110,7 @@ public struct CatalogArtistPage: Sendable {
     public let topSongs: [Song]
     public let releases: [CatalogAlbum]
     public let similar: [CatalogArtist]
+    public let bio: String?
 }
 
 public struct CatalogTrack: Identifiable, Hashable, Sendable {
@@ -239,7 +240,7 @@ extension AurralClient {
         let releases = wire.releaseGroups.compactMap { $0.album(by: artist) }.unique
         return CatalogArtistPage(topSongs: wire.topTracks.enumerated().map { $1.song(at: $0, artist: artist) },
                                  releases: releases.sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") },
-                                 similar: wire.similar.compactMap(\.artist).unique)
+                                 similar: wire.similar.compactMap(\.artist).unique, bio: wire.bio?.withoutMarkup)
     }
 
     /// The album's songs. Ones already in the library play from there.
@@ -392,6 +393,17 @@ extension AurralClient {
         let body = Body(trackIds: seed.trackIDs, albumIds: seed.albumIDs, artists: seed.artists.map { Artist(mbid: $0.mbid, name: $0.name) }, exclude: excluding.suffix(500))
         let response: Response = try await send("/library/radio", method: "POST", body: JSONEncoder().encode(body), timeout: 60)
         return response.tracks.map(\.song)
+    }
+}
+
+extension String {
+    /// Biographies come with links and other markup, and a line about where
+    /// they're from.
+    var withoutMarkup: String? {
+        var text = replacing(#/(?i)<br\s*\/?>|<\/p>/#, with: "\n").replacing(#/(?i)<a [^>]*>\s*read more[^<]*<\/a>.*/#.dotMatchesNewlines(), with: "").replacing(#/<[^>]+>/#, with: "")
+        for (code, character) in [("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")] { text = text.replacingOccurrences(of: code, with: character) }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.count < 40 ? nil : text
     }
 }
 
@@ -599,8 +611,9 @@ struct CatalogArtistWire: Decodable {
     let topTracks: [TopTrack]
     let similar: [ArtistCardWire]
     let releaseGroups: [ReleaseGroupWire]
+    let bio: String?
 
-    enum CodingKeys: String, CodingKey { case topTracks, similar, releaseGroups = "release-groups" }
+    enum CodingKeys: String, CodingKey { case topTracks, similar, bio, releaseGroups = "release-groups" }
 }
 
 struct ReleaseTrackWire: Decodable {

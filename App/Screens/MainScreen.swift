@@ -17,6 +17,7 @@ enum Page: Hashable {
     case equalizer
     case downloads(ActivityGroup)
     case devices
+    case about(name: String, bio: String, imagePath: String?)
     case wrapped(Wrapped.Recap)
     case player
     case visualizer
@@ -48,6 +49,7 @@ struct MainScreen: View {
                 case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingStatus()
                 case .devices: DevicesScreen()
+                case .about(let name, let bio, let imagePath): AboutScreen(name: name, bio: bio, imagePath: imagePath)
                 case .wrapped(let recap): WrappedScreen(recap: recap)
                 case .player: NowPlayingScreen()
                 case .visualizer: VisualizerScreen()

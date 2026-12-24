@@ -51,7 +51,7 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(try await client.albums(sort: .released, artistID: artist.id).items.map(\.title) == ["Seamless", "High Resolution"])
         let everything = try await client.songs(SongQuery(sort: .name))
         #expect(everything.songs.count == 100 && everything.hasMore)
-        #expect(everything.songs.first?.title == "Amber Song 101")
+        #expect(everything.songs.prefix(2).map(\.title) == ["99 Luftballons", "Amber Song 101"])
         let rest = try await client.songs(SongQuery(sort: .name), offset: 100)
         #expect(Set((everything.songs + rest.songs).map(\.id)).count == 158 && !rest.hasMore)
         let shuffled = try await client.songs(SongQuery(sort: .name), shuffled: true, excluding: everything.songs.compactMap(\.trackID))
@@ -59,10 +59,25 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(try await client.songs(SongQuery(sort: .name, isReversed: true), limit: 1).songs.first?.title.hasPrefix("Zephyr") == true)
     }
 
+    @Test func savesAndOffersTheQueue() async throws {
+        let client = try await signedIn()
+        let songs = try await client.tracks(albumID: "1").map { $0.song(on: Album(id: "1", title: "Seamless", artist: "A", releaseDate: nil, coverPath: nil)) }
+        let preview = Song(id: "p", title: "P", artist: "A", album: "", duration: nil, format: nil, streamPath: "/previews?trackName=P", artworkPath: nil)
+        try await client.save(queue: [preview] + songs, index: 2, position: 7.5, writerID: "Test 0a1b2c3d")
+        let saved = try #require(try await client.savedQueue())
+        #expect(saved.song?.streamPath == songs[1].streamPath && saved.position == 7.5 && saved.deviceName == "Test" && saved.songs.count == 3)
+    }
+
+    @Test func readsWrapped() async throws {
+        let recap = try #require(try await signedIn().wrapped()?.summary)
+        #expect(recap.topSongs.count == 5 && recap.covers(4).count == 4 && recap.soundtrack(for: "song") == recap.topSongs.first)
+        #expect(recap.songs.first?.streamPath == "/library/stream/1/1-0")
+    }
+
     @Test func findsWhereALetterStarts() async throws {
         let client = try await signedIn()
         let songs = try await client.songs(SongQuery(sort: .name)).songs
-        #expect(try await client.firstSong(from: "A") == 0)
+        #expect(try await client.firstSong(from: "A") == 1)
         #expect(try await client.firstSong(from: "H") == songs.firstIndex { $0.title.hasPrefix("H") })
     }
 

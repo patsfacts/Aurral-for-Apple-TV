@@ -185,7 +185,9 @@ final class Weather {
         }
         flakes = flakes.compactMap { flake in
             var flake = flake
-            flake.y += flake.speed * step
+            // Once the song is over, what's left clears quickly.
+            if !isFalling, flake.y < 0 { return nil }
+            flake.y += flake.speed * step * (isFalling ? 1 : 2.6)
             flake.x += (wind + sin(flake.phase + clock * 1.3) * 22) * step
             if flake.isNear, isFalling {
                 for shelf in shelves where shelf.depth > 0 && flake.x >= shelf.frame.minX && flake.x <= shelf.frame.maxX {

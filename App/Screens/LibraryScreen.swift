@@ -30,6 +30,7 @@ struct LibraryScreen: View {
                     if home.genres.count > 1 {
                         Shelf(title: "Genres", items: Array(home.genres.prefix(20)), page: Page.genre, isTiled: true) { GenreTile(genre: $0) }
                     }
+                    if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
                     shelf("Most played", home.mostPlayed)
                     shelf("Recently released", home.released)
                 }

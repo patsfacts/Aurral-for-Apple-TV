@@ -82,6 +82,25 @@ private struct WeatherLayer: View {
     }
 }
 
+/// For winning something.
+struct Fireworks: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var sky = Weather()
+
+    var body: some View {
+        if !reducesMotion {
+            TimelineView(.animation) { time in
+                Canvas { context, size in
+                    sky.advance(to: time.date, size: size, kind: .fireworks, isPlaying: true, song: nil, ledges: [])
+                    sky.drawFalling(in: context, size: size)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// One sky for every screen, so the snow is still there when Lyrics opens.
 final class Weather {
     static let shared = Weather()

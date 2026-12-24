@@ -22,6 +22,7 @@ enum Page: Hashable {
     case credits(title: String, artworkPath: String?, AlbumCredits)
     case about(name: String, bio: String, imagePath: String?)
     case wrapped(Wrapped.Recap)
+    case guess
     case player
     case visualizer
     case lyrics
@@ -57,6 +58,7 @@ struct MainScreen: View {
                 case .credits(let title, let path, let credits): CreditsScreen(title: title, artworkPath: path, credits: credits).playingStatus()
                 case .about(let name, let bio, let imagePath): AboutScreen(name: name, bio: bio, imagePath: imagePath)
                 case .wrapped(let recap): WrappedScreen(recap: recap)
+                case .guess: GuessScreen()
                 case .player: NowPlayingScreen()
                 case .visualizer: VisualizerScreen()
                 case .lyrics: LyricsScreen()

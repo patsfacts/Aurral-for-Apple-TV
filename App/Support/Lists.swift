@@ -159,6 +159,8 @@ struct Shelf<Item: Identifiable, Label: View>: View {
     let title: String
     let items: [Item]
     let page: (Item) -> Page
+    /// For cards with a background of their own.
+    var isTiled = false
     @ViewBuilder let card: (Item) -> Label
     @Environment(\.openPage) private var openPage
 
@@ -168,7 +170,8 @@ struct Shelf<Item: Identifiable, Label: View>: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(items) { item in
-                        Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
+                        let button = Button { openPage(page(item)) } label: { card(item) }
+                        if isTiled { button.buttonStyle(.card) } else { button.buttonStyle(.borderless) }
                     }
                 }
             }

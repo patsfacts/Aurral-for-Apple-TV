@@ -234,6 +234,7 @@ struct BrowsePlaylistScreen: View {
             defer { isSyncing = false }
             do {
                 libraryID = try await model.load { try await $0.add(playlist) }.libraryID
+                Task { await model.activity.refresh() }
             } catch is CancellationError {
             } catch {
                 failure = error.explanation

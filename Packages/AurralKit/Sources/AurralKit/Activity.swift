@@ -94,6 +94,12 @@ public struct ActivityCounts: Equatable, Sendable {
 }
 
 extension AurralClient {
+    /// Just what's on its way.
+    public func downloads() async throws -> [ActivityGroup] {
+        let page: ActivityPageWire<ActivityGroupWire> = try await send("/requests/groups")
+        return page.items.map(\.group).unique
+    }
+
     public func activity() async throws -> Activity {
         async let groups: ActivityPageWire<ActivityGroupWire> = send("/requests/groups")
         async let review: ActivityPageWire<ActivityItemWire> = send("/requests/items", query: ["view": "review"])

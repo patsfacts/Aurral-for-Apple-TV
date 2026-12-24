@@ -76,17 +76,18 @@ public struct AurralClient: Sendable {
     // MARK: Library
 
     func libraryPage(_ kind: String, sort: LibrarySort, page: Int, pageSize: Int, artistID: String? = nil,
-                     favoritesOnly: Bool = false) async throws -> LibraryPageWire {
+                     genre: String? = nil, favoritesOnly: Bool = false) async throws -> LibraryPageWire {
         var query = ["kind": kind, "sort": sort.rawValue, "direction": "asc",
                      "availableOnly": "true", "page": String(page), "pageSize": String(pageSize)]
         if let artistID { query["artistId"] = artistID }
+        if let genre { query["genre"] = genre }
         if favoritesOnly { query["favorite"] = "true" }
         return try await send("/library", query: query)
     }
 
     public func albums(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, artistID: String? = nil,
-                       favoritesOnly: Bool = false) async throws -> Page<Album> {
-        let wire = try await libraryPage("albums", sort: sort, page: page, pageSize: pageSize, artistID: artistID, favoritesOnly: favoritesOnly)
+                       genre: String? = nil, favoritesOnly: Bool = false) async throws -> Page<Album> {
+        let wire = try await libraryPage("albums", sort: sort, page: page, pageSize: pageSize, artistID: artistID, genre: genre, favoritesOnly: favoritesOnly)
         let albums = (wire.albums ?? []).map(\.album)
         return Page(items: albums, total: wire.total ?? albums.count, hasMore: wire.hasMore ?? false)
     }

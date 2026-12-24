@@ -75,9 +75,11 @@ public struct SongQuery: Hashable, Sendable {
     public var sort: LibrarySort
     public var isReversed: Bool
     public var artistID: String?
+    public var genre: String?
     public var favoritesOnly: Bool
 
-    public init(sort: LibrarySort, isReversed: Bool = false, artistID: String? = nil, favoritesOnly: Bool = false) {
+    public init(sort: LibrarySort, isReversed: Bool = false, artistID: String? = nil, genre: String? = nil, favoritesOnly: Bool = false) {
+        self.genre = genre
         self.sort = sort
         self.isReversed = isReversed
         self.artistID = artistID
@@ -92,6 +94,14 @@ public struct LibraryHome: Sendable {
     public let random: [Album]
     public let mostPlayed: [Album]
     public let released: [Album]
+    public let genres: [LibraryGenre]
+}
+
+public struct LibraryGenre: Identifiable, Hashable, Sendable, Decodable {
+    public let name: String
+    public let albums: Int
+    public let tracks: Int
+    public var id: String { name }
 }
 
 /// A playlist, or a Flow: a playlist Aurral refreshes by itself.
@@ -180,7 +190,8 @@ extension AurralClient {
         let albums = Dictionary(wire.albums.map { ($0.id.value, $0.album) }) { first, _ in first }
         func rail(_ ids: [FlexibleID]?) -> [Album] { (ids ?? []).compactMap { albums[$0.value] } }
         return LibraryHome(played: rail(wire.rails.played), newest: rail(wire.rails.newest), random: rail(wire.rails.random),
-                           mostPlayed: rail(wire.rails.plays), released: rail(wire.rails.released))
+                           mostPlayed: rail(wire.rails.plays), released: rail(wire.rails.released),
+                           genres: (wire.genres ?? []).filter { $0.tracks > 0 && !$0.name.isEmpty }.sorted { ($1.tracks, $0.name) < ($0.tracks, $1.name) })
     }
 
     public func artists(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, favoritesOnly: Bool = false) async throws -> Page<Artist> {
@@ -193,12 +204,12 @@ extension AurralClient {
     public func songs(_ query: SongQuery, offset: Int = 0, limit: Int = 100, shuffled: Bool = false,
                       excluding: [String] = []) async throws -> (songs: [Song], hasMore: Bool) {
         struct Body: Encodable {
-            let sort: String?, direction: String?, artistId: String?, favorite: Bool?
+            let sort: String?, direction: String?, artistId: String?, genre: String?, favorite: Bool?
             let shuffle: Bool, offset: Int?, limit: Int, exclude: [String]?
         }
         struct Response: Decodable { let tracks: [QueueTrackWire]; let hasMore: Bool? }
         let body = Body(sort: shuffled ? nil : query.sort.rawValue, direction: shuffled ? nil : query.isReversed ? "desc" : "asc",
-                        artistId: query.artistID, favorite: query.favoritesOnly ? true : nil,
+                        artistId: query.artistID, genre: query.genre, favorite: query.favoritesOnly ? true : nil,
                         shuffle: shuffled, offset: shuffled ? nil : offset, limit: limit, exclude: excluding.isEmpty ? nil : excluding)
         let response: Response = try await send("/library/tracks/queue", method: "POST", body: JSONEncoder().encode(body))
         return (response.tracks.map(\.song), response.hasMore ?? false)
@@ -265,6 +276,7 @@ extension AurralClient {
 // MARK: - Wire format
 
 struct HomeWire: Decodable {
+    let genres: [LibraryGenre]?
     struct Rails: Decodable {
         let plays: [FlexibleID]?, random: [FlexibleID]?, newest: [FlexibleID]?, played: [FlexibleID]?, released: [FlexibleID]?
     }

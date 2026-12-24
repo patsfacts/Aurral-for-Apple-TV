@@ -11,7 +11,7 @@ struct LibraryScreen: View {
     @State private var hero: Album?
     @State private var error: String?
     @State private var attempt = 0
-    @State private var loadedAt: (date: Date, plays: Int)?
+    @State private var loadedAt: (date: Date, plays: Int, arrivals: Int)?
     @FocusState private var heroIsFocused: Bool
 
     var body: some View {
@@ -27,6 +27,9 @@ struct LibraryScreen: View {
                     shelf("Recently played", home.played.filter { $0.id != hero?.id })
                     shelf("Recently added", home.newest)
                     shelf("Explore", explore)
+                    if home.genres.count > 1 {
+                        Shelf(title: "Genres", items: Array(home.genres.prefix(20)), page: Page.genre, isTiled: true) { GenreTile(genre: $0) }
+                    }
                     shelf("Most played", home.mostPlayed)
                     shelf("Recently released", home.released)
                 }
@@ -45,7 +48,7 @@ struct LibraryScreen: View {
         .scrollClipDisabled()
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($heroIsFocused, true)
-        .task(id: attempt) { await load() }
+        .task(id: [attempt, model.activity.arrivals]) { await load() }
     }
 
     private func banner(_ album: Album, isPlayedBefore: Bool) -> some View {
@@ -75,16 +78,16 @@ struct LibraryScreen: View {
 
     private func load() async {
         // Runs each time this page comes back, but only plays change it quickly.
-        if let loadedAt, loadedAt.plays == model.plays.sent, loadedAt.date.timeIntervalSinceNow > -600 { return }
+        if let loadedAt, loadedAt.plays == model.plays.sent, loadedAt.arrivals == model.activity.arrivals, loadedAt.date.timeIntervalSinceNow > -600 { return }
         error = nil
         do {
-            let plays = model.plays.sent
+            let plays = model.plays.sent, arrivals = model.activity.arrivals
             let new = try await model.load { try await $0.home() }
             if explore.isEmpty { explore = new.random }
             let playing = model.player.current?.albumID
             hero = new.played.first { $0.id != playing } ?? hero ?? new.newest.first
             home = new
-            loadedAt = (.now, plays)
+            loadedAt = (.now, plays, arrivals)
         } catch is CancellationError {
         } catch {
             if home == nil { self.error = error.explanation }

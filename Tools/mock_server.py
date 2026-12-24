@@ -514,6 +514,9 @@ class Connect:
 CONNECT = Connect()
 
 
+GENRES = [("indie rock", 41), ("dream pop", 28), ("jazz", 19), ("ambient", 14), ("soul", 9), ("singer-songwriter", 6)]
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -782,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
         rails = {"played": played, "plays": plays, "newest": rail("newest"), "random": rail("random"),
                  "released": [r["id"] for r in sorted(rows, key=lambda r: r["releaseDate"], reverse=True)[:20]]}
         used = {i for ids in rails.values() for i in ids}
-        self.reply(200, {"rails": rails, "artists": [], "albums": [r for r in rows if r["id"] in used], "genres": [], "total": len(rows)})
+        self.reply(200, {"rails": rails, "artists": [], "albums": [r for r in rows if r["id"] in used], "genres": [{"name": g, "artists": 9, "albums": n, "tracks": n * 10} for g, n in GENRES], "total": len(rows)})
 
     def playlist_jobs(self, tracks):
         jobs = []
@@ -896,6 +899,8 @@ class Handler(BaseHTTPRequestHandler):
             rows = album_rows()
             if artist := query.get("artistId"):
                 rows = [r for r in rows if str(r["artistId"]) == artist]
+            if genre := query.get("genre"):
+                rows = rows[:dict(GENRES).get(genre, 0)]
             rows = ordered(rows, *order, lambda r: r["title"], lambda r: r["albumArtist"], album_plays)
         elif kind == "artists":
             rows = ordered([artist_row(i) for i in range(len(ARTISTS))], *order, lambda r: r["name"], lambda r: r["name"], lambda r: (0, 0))

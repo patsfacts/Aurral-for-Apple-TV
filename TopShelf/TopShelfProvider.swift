@@ -1,5 +1,5 @@
 import AurralKit
-@preconcurrency import TVServices
+import TVServices
 
 /// The rows above the Home Screen while Aurral is in the top row of apps.
 final class TopShelfProvider: TVTopShelfContentProvider {

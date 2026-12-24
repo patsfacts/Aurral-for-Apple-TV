@@ -293,6 +293,7 @@ private struct WrappedPage: View {
                     }
                 }
                 .padding(.trailing, 90)
+                .padding(.bottom, 36)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Your year in music").titleStyle(52)
                     Text(name).font(.system(size: 31, weight: .semibold)).opacity(field.quiet)

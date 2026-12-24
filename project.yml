@@ -52,6 +52,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_IDENTIFIER).TopShelf
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        # TVServices hasn't been updated for Swift 6's checks.
+        SWIFT_VERSION: 5.0
         # In the tvOS 27.3 simulator, Xcode's usual entry point for these does nothing.
         "OTHER_LDFLAGS[sdk=appletvsimulator*]": $(inherited) -e _NSExtensionMain
     dependencies:

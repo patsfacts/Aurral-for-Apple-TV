@@ -17,6 +17,7 @@ enum Page: Hashable {
     case equalizer
     case downloads(ActivityGroup)
     case devices
+    case genre(LibraryGenre)
     case credits(title: String, artworkPath: String?, AlbumCredits)
     case about(name: String, bio: String, imagePath: String?)
     case wrapped(Wrapped.Recap)
@@ -50,6 +51,7 @@ struct MainScreen: View {
                 case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingStatus()
                 case .devices: DevicesScreen()
+                case .genre(let genre): GenreScreen(genre: genre).playingStatus()
                 case .credits(let title, let path, let credits): CreditsScreen(title: title, artworkPath: path, credits: credits).playingStatus()
                 case .about(let name, let bio, let imagePath): AboutScreen(name: name, bio: bio, imagePath: imagePath)
                 case .wrapped(let recap): WrappedScreen(recap: recap)
@@ -71,6 +73,7 @@ struct MainScreen: View {
             }
         }
         #endif
+        .overlay(alignment: .top) { ArrivalNote() }
         .onPlayPauseCommand { model.deck.togglePlayPause() }
         .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
         .task(id: phase == .active) { if phase == .active { await model.activity.watch() } }

@@ -11,7 +11,7 @@ struct AlbumsScreen: View {
             return (result.items, result.hasMore)
         } card: {
             Card($0, width: 260)
-        }
+        } buttons: {}
     }
 }
 
@@ -25,12 +25,55 @@ struct ArtistsScreen: View {
             return (result.items, result.hasMore)
         } card: {
             Card($0, width: 260)
+        } buttons: {}
+    }
+}
+
+/// The library's albums in one genre.
+struct GenreScreen: View {
+    let genre: LibraryGenre
+    @Environment(AppModel.self) private var model
+    @AppStorage("genreSort") private var sort = LibrarySort.played
+
+    var body: some View {
+        LibraryGrid(title: genre.name.sentenceCased, symbol: "guitars", sort: $sort, sorts: LibrarySort.allCases, page: Page.album) { sort, page in
+            let result = try await model.load { try await $0.albums(sort: sort, page: page, genre: genre.name) }
+            return (result.items, result.hasMore)
+        } card: {
+            Card($0, width: 260)
+        } buttons: {
+            PlayButtons { try await model.play(SongQuery(sort: .artist, genre: genre.name), shuffled: $0) }
+        }
+        .background { Color.black.ignoresSafeArea() }
+    }
+}
+
+/// A genre in its own color, which is always the same one.
+struct GenreTile: View {
+    let genre: LibraryGenre
+
+    var body: some View {
+        let hue = Double(genre.name.unicodeScalars.reduce(5) { ($0 * 31 + Int($1.value)) % 997 }) / 997
+        VStack(alignment: .leading, spacing: 4) {
+            Spacer(minLength: 0)
+            Text(genre.name.sentenceCased).titleStyle(40).lineLimit(2).minimumScaleFactor(0.7)
+            Text(genre.albums.albums).font(.system(size: 24, weight: .medium)).opacity(0.8)
+        }
+        .foregroundStyle(.white)
+        .padding(28)
+        .frame(width: 400, height: 220, alignment: .leading)
+        .background {
+            LinearGradient(colors: [Color(hue: hue, saturation: 0.68, brightness: 0.58), Color(hue: (hue + 0.09).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 }
 
+extension String {
+    var sentenceCased: String { prefix(1).uppercased() + dropFirst() }
+}
+
 /// Six cards across, sorted, and as long as the library is.
-private struct LibraryGrid<Item: Identifiable & Sendable, Label: View>: View where Item.ID: Sendable {
+private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: View>: View where Item.ID: Sendable {
     let title: String
     let symbol: String
     @Binding var sort: LibrarySort
@@ -38,6 +81,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View>: View whe
     let page: (Item) -> Page
     let fetch: (LibrarySort, Int) async throws -> (items: [Item], hasMore: Bool)
     @ViewBuilder let card: (Item) -> Label
+    @ViewBuilder var buttons: Buttons
 
     @Environment(\.openPage) private var openPage
     @State private var list = PagedList<Item>()
@@ -52,6 +96,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View>: View whe
             HStack {
                 Text(title).titleStyle(57)
                 Spacer()
+                buttons
                 SortMenu(sort: $sort, sorts: sorts)
             }
             .padding(.top, 60)

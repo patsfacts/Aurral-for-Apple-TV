@@ -157,6 +157,7 @@ struct CatalogAlbumScreen: View {
             defer { isAsking = false }
             do {
                 try await model.load { try await $0.request(album) }
+                Task { await model.activity.refresh() }
                 await refresh()
             } catch is CancellationError {
             } catch {

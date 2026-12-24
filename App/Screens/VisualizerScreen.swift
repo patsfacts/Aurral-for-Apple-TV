@@ -21,8 +21,11 @@ struct VisualizerScreen: View {
     var body: some View {
         ZStack {
             Color.black
-            VisualizerView(scene: scene, colors: colors, center: center, isPlaying: deck.isPlaying, isCalm: reducesMotion || dimsFlashes) { [model] in
-                model.connect.remote == nil ? model.player.levels : nil
+            let levels = { [model] in model.connect.remote == nil ? model.player.levels : nil }
+            if scene == .wall {
+                CoverWall(playing: deck.current?.artworkPath, isPlaying: deck.isPlaying, isCalm: reducesMotion || dimsFlashes, levels: levels).transition(.opacity)
+            } else {
+                VisualizerView(scene: scene, colors: colors, center: center, isPlaying: deck.isPlaying, isCalm: reducesMotion || dimsFlashes, levels: levels).transition(.opacity)
             }
             if let item = deck.current { words(item).animation(.easeInOut(duration: 0.8), value: item.id) }
             Button { dismiss() } label: { Color.clear.contentShape(.rect) }
@@ -79,6 +82,10 @@ struct VisualizerScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(80).offset(offset)
+        case .wall:
+            title(item, size: 60).frame(maxWidth: 1100, maxHeight: .infinity, alignment: .bottomLeading)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(80).offset(offset)
+                .background { LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom) }
         case .words:
             SungLine(item: item).offset(offset)
             HStack(spacing: 28) {

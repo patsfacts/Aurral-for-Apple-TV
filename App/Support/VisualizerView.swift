@@ -4,7 +4,7 @@ import SwiftUI
 /// Draws the moving picture behind the visualizer, on the graphics chip. The
 /// shader is compiled when it's first shown, so building needs no extra tools.
 struct VisualizerView: UIViewRepresentable {
-    enum Scene: Int, CaseIterable { case halo, aurora, skyline, words }
+    enum Scene: Int, CaseIterable { case halo, aurora, skyline, words, wall }
 
     let scene: Scene
     let colors: [SIMD3<Float>]

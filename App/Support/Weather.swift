@@ -63,11 +63,12 @@ extension View {
 
     /// Things fall behind the words and settle in front. Where there's no gap
     /// behind the content, everything goes in front.
-    func surprises(inFront: Bool = false) -> some View { modifier(Surprises(isAllInFront: inFront)) }
+    func surprises(inFront: Bool = false, isHidden: Bool = false) -> some View { modifier(Surprises(isAllInFront: inFront, isHidden: isHidden)) }
 }
 
 private struct Surprises: ViewModifier {
     let isAllInFront: Bool
+    let isHidden: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage("surprises") private var isOn = true
@@ -78,7 +79,7 @@ private struct Surprises: ViewModifier {
         func layer(_ ledges: [Ledge], falling: Bool, settled: Bool) -> some View {
             GeometryReader { area in
                 // Stays while anything is left to melt.
-                if kind != nil || !isClear {
+                if !isHidden, kind != nil || !isClear {
                     WeatherLayer(kind: kind, isPlaying: model.deck.isPlaying, song: item?.mediaKey, ledges: ledges.map { Landing(id: $0.id, depth: $0.isShaken ? 0 : $0.depth, frame: area[$0.bounds], radius: $0.radius) },
                                  falling: falling, settled: settled)
                 }

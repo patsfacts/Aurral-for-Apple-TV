@@ -24,6 +24,8 @@ struct VisualizerScreen: View {
             let levels = { [model] in model.connect.remote == nil ? model.player.levels : nil }
             if scene == .wall {
                 CoverWall(playing: deck.current?.artworkPath, isPlaying: deck.isPlaying, isCalm: reducesMotion || dimsFlashes, levels: levels).transition(.opacity)
+            } else if scene == .drift {
+                DriftingSong(item: deck.current).transition(.opacity)
             } else {
                 VisualizerView(scene: scene, colors: colors, center: center, isPlaying: deck.isPlaying, isCalm: reducesMotion || dimsFlashes, levels: levels).transition(.opacity)
             }
@@ -37,11 +39,12 @@ struct VisualizerScreen: View {
                     default: dismiss()
                     }
                 }
-                .accessibilityLabel("Visualizer. Left and right change the picture.")
+                .accessibilityLabel((deck.current.map { "\($0.title), \($0.artist). " } ?? "") + "Visualizer. Left and right change the picture.")
         }
         .frame(width: 1920, height: 1080)
         .ignoresSafeArea()
-        .surprises(inFront: true)
+        // One of them is for keeping calm.
+        .surprises(inFront: true, isHidden: scene == .drift)
         .task(id: deck.current?.artworkPath) {
             guard let path = deck.current?.artworkPath else { return }
             let image = await images.image(path, size: .tiny)
@@ -94,6 +97,7 @@ struct VisualizerScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .padding(80).offset(offset)
+        case .drift: EmptyView()
         }
     }
 

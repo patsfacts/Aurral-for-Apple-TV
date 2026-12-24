@@ -1,8 +1,10 @@
 import AurralKit
 import SwiftUI
 
-/// Your playlists, then Flows below them.
+/// Your playlists, or your Flows.
 struct PlaylistsScreen: View {
+    var showsFlows = false
+
     private enum Sort: String, CaseIterable, Identifiable {
         case edited = "Last edited", name = "Name"
         var id: Self { self }
@@ -17,14 +19,16 @@ struct PlaylistsScreen: View {
     @State private var opened: Playlist.ID?
     @FocusState private var focused: Playlist.ID?
 
-    private var own: [Playlist] { sorted(playlists?.filter { !$0.isFlow }) }
-    private var flows: [Playlist] { sorted(playlists?.filter(\.isFlow)) }
+    private var shown: [Playlist] { sorted(playlists?.filter { $0.isFlow == showsFlows }) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 60) {
                 HStack {
-                    Text("Playlists").titleStyle(57)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(showsFlows ? "Flows" : "Playlists").titleStyle(57)
+                        if showsFlows { Text("Playlists that refresh by themselves").font(.system(size: 25)).foregroundStyle(.secondary) }
+                    }
                     Spacer()
                     Menu("Sort: \(sort.rawValue)", systemImage: "chevron.down") {
                         Picker("Sort", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
@@ -32,22 +36,14 @@ struct PlaylistsScreen: View {
                 }
                 .padding(.bottom, -6)
                 .focusSection()
-                if let playlists {
-                    if playlists.isEmpty {
-                        ContentUnavailableView("No playlists yet", systemImage: "music.note.list", description: Text("Make one in Aurral on your phone or computer, and it will show up here."))
+                if playlists != nil {
+                    if shown.isEmpty {
+                        ContentUnavailableView(showsFlows ? "No Flows yet" : "No playlists yet", systemImage: showsFlows ? "water.waves" : "music.note.list", description: Text("Make one in Aurral on your phone or computer, and it will show up here."))
                             .frame(maxWidth: .infinity, minHeight: 600)
                     }
-                    if !own.isEmpty { grid(own) }
-                    if !flows.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Flows").titleStyle(38)
-                            Text("Playlists that refresh by themselves").font(.system(size: 25)).foregroundStyle(.secondary)
-                        }
-                        .padding(.bottom, -16)
-                        grid(flows)
-                    }
+                    if !shown.isEmpty { grid(shown) }
                 } else if let error {
-                    LoadFailure(title: "Couldn’t load your playlists", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 600)
+                    LoadFailure(title: "Couldn’t load your \(showsFlows ? "Flows" : "playlists")", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 600)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 600)
                 }
@@ -57,7 +53,7 @@ struct PlaylistsScreen: View {
         }
         .scrollClipDisabled()
         .background { Color.black.ignoresSafeArea() }
-        .defaultFocus($focused, opened ?? (own.first ?? flows.first)?.id, priority: .userInitiated)
+        .defaultFocus($focused, opened ?? shown.first?.id, priority: .userInitiated)
         .task(id: attempt) { await load() }
     }
 
@@ -89,7 +85,7 @@ struct PlaylistsScreen: View {
         let isFirst = playlists == nil
         do {
             playlists = try await model.load { try await $0.playlists() }
-            if isFirst { focused = (own.first ?? flows.first)?.id }
+            if isFirst { focused = shown.first?.id }
         } catch is CancellationError {
         } catch {
             if playlists == nil { self.error = error.explanation }

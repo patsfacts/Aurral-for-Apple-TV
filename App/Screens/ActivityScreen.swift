@@ -41,7 +41,7 @@ struct ActivityScreen: View {
                         } description: {
                             Text("When you add music, you can watch it arrive here.")
                         } actions: {
-                            Button("Go to Discover", systemImage: "safari", action: goToDiscover)
+                            Button("Go to Discover", systemImage: "sparkles", action: goToDiscover)
                         }
                         .frame(maxWidth: .infinity, minHeight: 600)
                     }

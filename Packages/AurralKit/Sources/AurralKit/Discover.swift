@@ -166,6 +166,7 @@ public struct Abilities: Equatable, Sendable {
     /// Following an artist, and seeing first what that downloads.
     public var followsArtists = false
     public var addsPlaylists = false
+    public var usesFlows = false
     public init() {}
 }
 
@@ -184,6 +185,7 @@ extension AurralClient {
         abilities.addsAlbums = may("addAlbum")
         abilities.followsArtists = may("addArtist") && may("changeMonitoring")
         abilities.addsPlaylists = may("accessPlaylists")
+        abilities.usesFlows = may("accessFlows")
         return abilities
     }
 
@@ -193,6 +195,23 @@ extension AurralClient {
         let wire: DiscoverHomeWire = try await send("/discover/home", timeout: 60)
         return Recommendations(artists: wire.discover.recommendations.compactMap(\.artist).unique, releases: wire.recentReleases.compactMap(\.album).unique,
                                progress: wire.status?.isUpdating == true ? wire.status?.updateProgressMessage ?? "Finding artists you might like" : nil)
+    }
+
+    /// Albums by the library's artists and recommended ones, nearest today first.
+    public func releases(upcoming: Bool, page: Int = 1, pageSize: Int = 24) async throws -> Page<CatalogAlbum> {
+        struct Response: Decodable { let releases: [DiscoverHomeWire.Release]; let hasMore: Bool }
+        let wire: Response = try await send("/library/releases", query: ["when": upcoming ? "upcoming" : "released", "offset": "\((page - 1) * pageSize)", "limit": "\(pageSize)"], timeout: 60)
+        let items = wire.releases.compactMap(\.album).unique
+        return Page(items: items, total: items.count, hasMore: wire.hasMore)
+    }
+
+    /// Playlists from Discover with a heart, newest first.
+    public func favoritePlaylists() async throws -> [BrowsePlaylist] {
+        struct Item: Decodable { let kind: String; let id: String; let name: String; let provider: String?; let trackCount: Int?; let artworkUrl: String? }
+        struct Response: Decodable { let favorites: [Item] }
+        return try await (send("/discover/favorites") as Response).favorites.filter { $0.kind == "playlist" }.compactMap { item in
+            item.provider.map { BrowsePlaylist(provider: $0, playlistID: item.id, name: item.name, songCount: item.trackCount ?? 0, artworkPath: item.artworkUrl) }
+        }.unique
     }
 
     /// Mixes of the library's own songs, and playlists of new ones.

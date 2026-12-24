@@ -32,11 +32,17 @@ enum Page: Hashable {
 }
 
 struct MainScreen: View {
-    enum Place: String, Hashable { case search, nowPlaying, library, artists, albums, songs = "tracks", playlists, favorites, discover, activity, settings }
+    enum Place: String, Hashable {
+        case search, nowPlaying, discover, favorites, library, flows, playlists, activity, settings
+        /// Tabs of Discover and Library, for links.
+        case explore, releases, trending, artists, albums, songs = "tracks", genres
+    }
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @State private var place = Place.library
+    @State private var place = Place.discover
+    @State private var discoverTab = DiscoverTab.home
+    @State private var libraryTab = LibraryTab.overview
     @State private var navigator = Navigator()
 
     var body: some View {
@@ -91,7 +97,7 @@ struct MainScreen: View {
         switch AppLink(url) {
         case .place(let new):
             navigator.path = []
-            place = new
+            go(to: new)
         case .page(let page): navigator.path = [page]
         case .play(let album, let start):
             navigator.path = [.album(album)]
@@ -117,22 +123,35 @@ struct MainScreen: View {
         }
     }
 
+    private func go(to new: Place) {
+        let inDiscover: [Place: DiscoverTab] = [.discover: .home, .explore: .explore, .releases: .releases, .trending: .trending]
+        let inLibrary: [Place: LibraryTab] = [.library: .overview, .albums: .albums, .artists: .artists, .songs: .tracks, .genres: .genres]
+        if let tab = inDiscover[new] {
+            discoverTab = tab
+            place = .discover
+        } else if let tab = inLibrary[new] {
+            libraryTab = tab
+            place = .library
+        } else {
+            place = new
+        }
+    }
+
     private var tabs: some View {
         TabView(selection: selection) {
             Tab(value: Place.search, role: .search) { NavigationStack { SearchScreen() } }
             Tab("Now Playing", systemImage: "waveform", value: Place.nowPlaying) { NothingPlaying() }
-            TabSection("Your music") {
-                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen() }
-                Tab("Artists", systemImage: "music.microphone", value: Place.artists) { ArtistsScreen() }
-                Tab("Albums", systemImage: "square.stack", value: Place.albums) { AlbumsScreen() }
-                Tab("Tracks", systemImage: "music.note", value: Place.songs) { SongsScreen() }
-                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen() }
-                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen() }
-            }
-            // On their own, these would be listed above the section.
             TabSection {
-                Tab("Discover", systemImage: "safari", value: Place.discover) { DiscoverScreen() }
-                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { place = .discover } }
+                Tab("Discover", systemImage: "sparkles", value: Place.discover) { DiscoverScreen(tab: $discoverTab) { go(to: .library) } }
+                Tab("Favorites", systemImage: "heart", value: Place.favorites) { FavoritesScreen() }
+                Tab("Library", systemImage: "books.vertical", value: Place.library) { LibraryScreen(tab: $libraryTab) }
+                if model.abilities.usesFlows { Tab("Flows", systemImage: "water.waves", value: Place.flows) { PlaylistsScreen(showsFlows: true) } }
+            }
+            TabSection {
+                Tab("Playlists", systemImage: "music.note.list", value: Place.playlists) { PlaylistsScreen() }
+            }
+            TabSection {
+                Tab(model.activity.title, systemImage: "arrow.down.to.line", value: Place.activity) { ActivityScreen { go(to: .discover) } }
                 Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen() }
             }
         }

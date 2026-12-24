@@ -84,6 +84,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     @ViewBuilder var buttons: Buttons
 
     @Environment(\.openPage) private var openPage
+    @Environment(\.tabRow) private var tabRow
     @State private var list = PagedList<Item>()
     @State private var reload = 0
     @State private var opened: Item.ID?
@@ -92,17 +93,10 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     private let columns = Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6)
 
     var body: some View {
-        ScrollView {
-            HStack {
-                Text(title).titleStyle(57)
-                Spacer()
-                buttons
-                SortMenu(sort: $sort, sorts: sorts)
-            }
-            .padding(.top, 60)
-            .padding(.bottom, 30)
-            .focusSection()
-
+        PageFrame(title: title) {
+            buttons
+            SortMenu(sort: $sort, sorts: sorts)
+        } content: {
             if list.items.isEmpty {
                 emptyState.frame(maxWidth: .infinity, minHeight: 600)
             } else {
@@ -122,8 +116,6 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
                 .focusSection()
             }
         }
-        .scrollClipDisabled()
-        .background { Color.black.ignoresSafeArea() }
         .defaultFocus($focused, opened ?? list.items.first?.id, priority: .userInitiated)
         .task(id: "\(sort) \(reload)") {
             let isFirst = list.request == nil
@@ -131,7 +123,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
             // Coming Back runs this too, and must keep the listener's place.
             if await list.load("\(sort) \(reload)", { page, _ in try await fetch(sort, page) }) {
                 opened = nil
-                if isFirst { focused = list.items.first?.id }
+                if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
             }
         }
     }

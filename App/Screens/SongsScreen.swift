@@ -5,6 +5,7 @@ import SwiftUI
 struct SongsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
+    @Environment(\.tabRow) private var tabRow
     @AppStorage("songSort") private var sort = LibrarySort.name
     @AppStorage("songSortReversed") private var isReversed = false
     @State private var list = PagedList<Song>()
@@ -18,24 +19,17 @@ struct SongsScreen: View {
     private var query: SongQuery { SongQuery(sort: sort, isReversed: isReversed) }
 
     var body: some View {
-        ScrollView {
-            HStack(spacing: 20) {
-                Text("Tracks").titleStyle(57)
-                Spacer()
-                Button("Shuffle", systemImage: "shuffle") {
-                    Task {
-                        try? await model.play(query, shuffled: true)
-                        openPage(.player)
-                    }
+        PageFrame(title: "Tracks") {
+            Button("Shuffle", systemImage: "shuffle") {
+                Task {
+                    try? await model.play(query, shuffled: true)
+                    openPage(.player)
                 }
-                .disabled(list.items.isEmpty)
-                if sort == .name, !isReversed { letterMenu }
-                SortMenu(sort: $sort, sorts: [.name, .artist, .newest, .played, .plays, .released], isReversed: $isReversed)
             }
-            .padding(.top, 60)
-            .padding(.bottom, 30)
-            .focusSection()
-
+            .disabled(list.items.isEmpty)
+            if sort == .name, !isReversed { letterMenu }
+            SortMenu(sort: $sort, sorts: [.name, .artist, .newest, .played, .plays, .released], isReversed: $isReversed)
+        } content: {
             if list.items.isEmpty || isJumping {
                 emptyState.frame(maxWidth: .infinity, minHeight: 600)
             } else {
@@ -50,8 +44,6 @@ struct SongsScreen: View {
                 .focusSection()
             }
         }
-        .scrollClipDisabled()
-        .background { Color.black.ignoresSafeArea() }
         .defaultFocus($focused, opened ?? list.items.first?.id, priority: .userInitiated)
         .onChange(of: query) {
             start = 0
@@ -65,7 +57,7 @@ struct SongsScreen: View {
                 return (result.songs, result.hasMore)
             }) {
                 opened = nil
-                if isFirst || letter != nil { focused = list.items.first?.id }
+                if isFirst || letter != nil, tabRow?.isFocused != true { focused = list.items.first?.id }
             }
         }
     }

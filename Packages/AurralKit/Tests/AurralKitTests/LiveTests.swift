@@ -238,6 +238,17 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         try await client.reset()
     }
 
+    @Test func readsReleasesAndFavoritePlaylists() async throws {
+        let client = try await signedIn()
+        let first = try await client.releases(upcoming: false, pageSize: 3), second = try await client.releases(upcoming: false, page: 2, pageSize: 3)
+        let later = try await client.releases(upcoming: true)
+        #expect(first.items.count == 3 && first.hasMore && Set(first.items.map(\.id)).isDisjoint(with: second.items.map(\.id)))
+        #expect(first.items.allSatisfy { !$0.isUpcoming() } && !later.items.isEmpty && later.items.allSatisfy { $0.isUpcoming() })
+        let playlists = try await client.favoritePlaylists()
+        #expect(playlists.count == 1 && playlists[0].songCount == 40)
+        #expect(try await client.abilities().usesFlows)
+    }
+
     @Test func picksSongsToKeepGoing() async throws {
         let client = try await signedIn()
         let songs = try await client.songs(SongQuery(sort: .name), limit: 5).songs

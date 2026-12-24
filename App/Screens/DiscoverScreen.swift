@@ -1,8 +1,14 @@
 import AurralKit
 import SwiftUI
 
-/// Music that isn't in the library yet, and mixes of what is.
+enum DiscoverTab: String, CaseIterable { case home = "For you", explore = "Explore", releases = "New releases", trending = "Trending" }
+
+/// Where the app opens: music that isn't in the library yet, and mixes of what is.
 struct DiscoverScreen: View {
+    private enum Part: CaseIterable { case home, mixes, explore, charts, shows }
+
+    @Binding var tab: DiscoverTab
+    let goToLibrary: () -> Void
     @Environment(AppModel.self) private var model
     @State private var shows: [Show] = []
     @State private var home: Recommendations?
@@ -13,45 +19,117 @@ struct DiscoverScreen: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var loadedAt: Date?
+    /// Shelves wait for the ones above them, so nothing moves once it shows.
+    @State private var done: Set<Part> = []
 
     private var playlists: [BrowsePlaylist] { discoveries + (explore?.suggested ?? []) + [charts?.songs].compactMap(\.self) }
     private var isEmpty: Bool { home?.artists.isEmpty != false && home?.releases.isEmpty != false && mixes.isEmpty && playlists.isEmpty }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 60) {
-                if isEmpty {
-                    nothing.frame(maxWidth: .infinity, minHeight: 800)
-                } else {
-                    shelf("Recommended artists", home?.artists ?? [], Page.catalogArtist) { Card($0) }
-                    shelf("From your Library", mixes, Page.browse) { Card($0) }
-                    shelf("Playlists you might like", playlists, Page.browse) { Card($0) }
-                    shelf("New releases from your artists", home?.releases ?? [], Page.catalogAlbum) { Card($0, showsRelease: true) }
-                    if !shows.isEmpty { ShowList(title: "Shows near you", shows: shows) }
-                    shelf("Genres", explore?.genres ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
-                    shelf("Moods & Moments", explore?.moods ?? [], Page.topic) { Card(title: $0.name, imagePath: $0.imagePath) }
-                    shelf("Trending artists", charts?.artists ?? [], Page.catalogArtist) { Card($0) }
-                    shelf("Trending albums", charts?.albums ?? [], Page.catalogAlbum) { Card($0) }
-                }
+        TabbedPage(tab: $tab) { tab in
+            switch tab {
+            case .home: forYou
+            case .explore: browse
+            case .releases: ReleasesPage()
+            case .trending: trending
             }
-            .padding(.top, 40)
-            .padding(.bottom, 60)
         }
-        .scrollClipDisabled()
-        .background { Color.black.ignoresSafeArea() }
         .task(id: attempt) { await load() }
     }
 
+    private func has(_ parts: Part...) -> Bool { done.isSuperset(of: parts) }
+
+    private var forYou: some View {
+        VStack(alignment: .leading, spacing: 60) {
+            if isEmpty || !has(.home) {
+                nothing.frame(maxWidth: .infinity, minHeight: 700)
+            } else {
+                shelf("Recommended artists", home?.artists ?? [], Page.catalogArtist) { Card($0) }
+                if has(.mixes) { shelf("From your Library", mixes, Page.browse) { Card($0) } }
+                if has(.mixes, .explore, .charts) {
+                    shelf("Playlists you might like", playlists, Page.browse) { Card($0) }
+                    shelf("New releases from your artists", home?.releases ?? [], Page.catalogAlbum) { Card($0, showsRelease: true) }
+                    if !shows.isEmpty { ShowList(title: "Shows near you", shows: shows) }
+                }
+            }
+        }
+        .padding(.top, 30)
+        .padding(.bottom, 60)
+    }
+
+    private var browse: some View {
+        VStack(alignment: .leading, spacing: 60) {
+            if let explore, !explore.genres.isEmpty || !explore.moods.isEmpty {
+                topics("Genres", explore.genres)
+                topics("Moods & Moments", explore.moods)
+            } else {
+                waiting(.explore, "Nothing to explore yet")
+            }
+        }
+        .padding(.top, 30)
+        .padding(.bottom, 60)
+    }
+
+    @ViewBuilder private func topics(_ title: String, _ topics: [Topic]) -> some View {
+        if !topics.isEmpty {
+            VStack(alignment: .leading, spacing: 34) {
+                Text(title).titleStyle(38)
+                CardGrid(items: topics, page: Page.topic) { Card(title: $0.name, imagePath: $0.imagePath, width: 260) }
+            }
+        }
+    }
+
+    private var trending: some View {
+        VStack(alignment: .leading, spacing: 60) {
+            if let charts {
+                shelf("Trending tracks", [charts.songs].compactMap(\.self), Page.browse) { Card($0) }
+                shelf("Trending artists", charts.artists, Page.catalogArtist) { Card($0) }
+                shelf("Trending albums", charts.albums, Page.catalogAlbum) { Card($0) }
+            } else {
+                waiting(.charts, "Nothing trending right now")
+            }
+        }
+        .padding(.top, 30)
+        .padding(.bottom, 60)
+    }
+
+    @ViewBuilder private func waiting(_ part: Part, _ nothing: String) -> some View {
+        Group {
+            if done.contains(part) {
+                ContentUnavailableView { Label(nothing, systemImage: "sparkles") } actions: {
+                    Button("Try again") {
+                        loadedAt = nil
+                        attempt += 1
+                    }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 700)
+    }
+
+    /// Always with something to select, since this is the first page.
     @ViewBuilder private var nothing: some View {
         if let error {
-            LoadFailure(title: "Couldn’t load Discover", message: error) { attempt += 1 }
+            VStack(spacing: 30) {
+                LoadFailure(title: "Couldn’t load Discover", message: error) { attempt += 1 }
+                Button("Go to Library", action: goToLibrary)
+            }
         } else if let progress = home?.progress {
             VStack(spacing: 30) {
                 ProgressView()
                 Text(progress).font(.system(size: 29)).foregroundStyle(.secondary)
+                Button("Go to Library", action: goToLibrary)
             }
         } else if loadedAt != nil {
-            ContentUnavailableView("Nothing to suggest yet", systemImage: "safari", description: Text("Play or favorite some music, and Aurral will find more like it."))
+            ContentUnavailableView {
+                Label("Nothing to suggest yet", systemImage: "sparkles")
+            } description: {
+                Text("Play or favorite some music, and Aurral will find more like it.")
+            } actions: {
+                Button("Go to Library", action: goToLibrary)
+            }
         } else {
             ProgressView()
         }
@@ -65,6 +143,7 @@ struct DiscoverScreen: View {
     private func load() async {
         if let loadedAt, loadedAt.timeIntervalSinceNow > -1800, home?.progress == nil { return }
         error = nil
+        done = loadedAt == nil ? [] : done
         async let first: Void = loadHome()
         async let second: Void = loadMixes()
         async let third: Void = loadExplore()
@@ -80,35 +159,90 @@ struct DiscoverScreen: View {
                 let found = try await model.load { try await $0.recommendations() }
                 try Task.checkCancellation()
                 home = found
+                done.insert(.home)
                 if found.progress == nil || !found.artists.isEmpty { return }
                 try await Task.sleep(for: .seconds(5))
             } catch is CancellationError {
                 return
             } catch {
                 self.error = error.explanation
+                done.insert(.home)
                 return
             }
         }
     }
 
     private func loadShows() async {
+        defer { if !Task.isCancelled { done.insert(.shows) } }
         if let found = try? await model.load({ try await $0.nearbyShows() }), !Task.isCancelled { shows = found }
     }
 
     private func loadMixes() async {
+        defer { if !Task.isCancelled { done.insert(.mixes) } }
         guard let found = try? await model.load({ try await $0.madeForYou() }), !Task.isCancelled else { return }
         mixes = found.mixes
         discoveries = found.discoveries
     }
 
     private func loadExplore() async {
+        defer { if !Task.isCancelled { done.insert(.explore) } }
         guard let found = try? await model.load({ try await $0.explore() }), !Task.isCancelled else { return }
         explore = found
     }
 
     private func loadCharts() async {
+        defer { if !Task.isCancelled { done.insert(.charts) } }
         guard let found = try? await model.load({ try await $0.charts() }), !Task.isCancelled else { return }
         charts = found
+    }
+}
+
+/// Albums that are out or on their way, by artists in the library and ones like them.
+private struct ReleasesPage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+    @State private var isUpcoming = false
+    @State private var list = PagedList<CatalogAlbum>()
+    @State private var attempt = 0
+
+    var body: some View {
+        PageFrame(title: "New releases") {
+            Menu(isUpcoming ? "Upcoming" : "Out now", systemImage: "chevron.down") {
+                Picker("Show", selection: $isUpcoming) {
+                    Text("Out now").tag(false)
+                    Text("Upcoming").tag(true)
+                }
+            }
+        } content: {
+            if list.items.isEmpty {
+                Group {
+                    if let error = list.error {
+                        LoadFailure(title: "Couldn’t load new releases", message: error) { attempt += 1 }
+                    } else if list.isComplete {
+                        ContentUnavailableView(isUpcoming ? "Nothing coming up" : "No new releases", systemImage: "square.stack", description: Text("New albums by artists in your Library show up here."))
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 600)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6), spacing: 60) {
+                    ForEach(list.items) { album in
+                        Button { openPage(.catalogAlbum(album)) } label: { Card(album, showsRelease: true, width: 260) }
+                            .buttonStyle(.borderless)
+                            .onAppear { list.reached(album) }
+                    }
+                }
+                .focusSection()
+            }
+        }
+        .task(id: "\(isUpcoming) \(attempt)") {
+            let upcoming = isUpcoming
+            _ = await list.load("\(upcoming) \(attempt)") { page, _ in
+                let result = try await model.load { try await $0.releases(upcoming: upcoming, page: page) }
+                return (result.items, result.hasMore)
+            }
+        }
     }
 }
 

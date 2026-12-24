@@ -713,13 +713,16 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"total": len(jobs), "items": jobs[start:start + 25]}
         if path == "/auth/me":
             return 200, {"user": {"id": 1, "username": "demo", "role": "admin", "permissions": {
-                "accessPlaylists": True, "addArtist": True, "addAlbum": True, "changeMonitoring": True, "deleteAlbum": False}}, "expiresAt": None}
+                "accessPlaylists": True, "accessFlows": True, "addArtist": True, "addAlbum": True, "changeMonitoring": True, "deleteAlbum": False}}, "expiresAt": None}
         if path == "/discover/home":
             fresh = sorted((c for c in catalog_albums().values() if c[3] > "2026"), key=lambda c: c[3])
             return 200, {"discover": {"recommendations": [artist_card(n) for n in CATALOG] + [{"id": None, "navigateTo": None, "name": "No Id", "image": None, "tags": []}]},
                          "status": {"isUpdating": False, "updateProgressMessage": None}, "recentReleases": [
                              {"id": mbid(a, t), "releaseGroupMbid": mbid(a, t), "artistName": a, "artistMbid": mbid(a), "title": t, "albumName": t,
                               "releaseDate": date, "albumType": kind, "coverUrl": f"/api/artists/release-group/{mbid(a, t)}/cover/image"} for a, t, kind, date in fresh]}
+        if path == "/discover/favorites":
+            return 200, {"keys": ["playlist:deezer:x"], "favorites": [{"kind": "artist", "id": mbid("Glass Arcade"), "name": "Glass Arcade"},
+                         {"kind": "playlist", "provider": BROWSE[4][0], "id": BROWSE[4][1], "name": BROWSE[4][2], "trackCount": 40, "artworkUrl": None}]}
         if path == "/discover/playlists/made-for-you":
             return 200, {"mixes": [browse_card(b) for b in BROWSE if b[0] == "mix"], "discovery": [browse_card(BROWSE[3])], "canBridge": False}
         if path == "/discover/playlists/explore":
@@ -895,6 +898,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, LEAKS)
         if re.fullmatch(r"/playlists/staging-stream/.+", path):
             return self.file(audio(0, 2, "m4a"), "audio/mp4")
+        if path == "/library/releases":
+            later = query.get("when") == "upcoming"
+            today = time.strftime("%Y-%m-%d")
+            found = sorted((c for c in catalog_albums().values() if (c[3] > today) == later), key=lambda c: c[3], reverse=not later)
+            first, size = int(query.get("offset", 0)), int(query.get("limit", 24))
+            return self.reply(200, {"hasMore": len(found) > first + size, "releases": [
+                {"releaseGroupMbid": mbid(a, t), "artistName": a, "artistMbid": mbid(a), "albumName": t, "releaseDate": date, "albumType": kind,
+                 "coverUrl": f"/api/artists/release-group/{mbid(a, t)}/cover/image"} for a, t, kind, date in found[first:first + size]]})
         if path == "/library":
             return self.library(query)
         if path == "/lyrics":

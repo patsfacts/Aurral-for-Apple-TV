@@ -1,8 +1,11 @@
 import AurralKit
 import SwiftUI
 
-/// Where the app opens: the last album played, then the library's lists.
+enum LibraryTab: String, CaseIterable { case overview = "Overview", albums = "Albums", artists = "Artists", tracks = "Tracks", genres = "Genres" }
+
+/// The last album played, then the library's lists, with each kind in a tab.
 struct LibraryScreen: View {
+    @Binding var tab: LibraryTab
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
     @State private var home: LibraryHome?
@@ -18,51 +21,15 @@ struct LibraryScreen: View {
     @FocusState private var heroIsFocused: Bool
 
     var body: some View {
-        ScrollView {
-            if let home {
-                VStack(alignment: .leading, spacing: 60) {
-                    if let offer = model.connect.offer {
-                        OfferBanner(offer: offer, focus: $heroIsFocused)
-                    } else if let hero {
-                        banner(hero, isPlayedBefore: home.played.contains(hero))
-                    }
-                    if let recap = model.wrapped, !model.isWrappedHidden { WrappedBanner(recap: recap) }
-                    shelf("Recently played", home.played.filter { $0.id != hero?.id })
-                    shelf("Recently added", home.newest)
-                    shelf("Explore", explore)
-                    if home.genres.count > 1 {
-                        Shelf(title: "Genres", items: Array(home.genres.prefix(20)), page: Page.genre, isTiled: true) { GenreTile(genre: $0) }
-                    }
-                    if decades.count > 1 { Shelf(title: "Decades", items: decades, page: Page.decade, isTiled: true) { DecadeTile(decade: $0) } }
-                    if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
-                    if !anniversaries.isEmpty {
-                        Shelf(title: "Released on this day", items: anniversaries.map(\.album), page: Page.album) { album in
-                            Card(title: album.title, subtitle: anniversaries.first { $0.album == album }.map { $0.years == 1 ? "A year ago" : "\($0.years) years ago" }, imagePath: album.coverPath)
-                        }
-                    }
-                    shelf("Most played", home.mostPlayed)
-                    shelf("Recently released", home.released)
-                    Button { openPage(.listening) } label: {
-                        Label("Your listening", systemImage: "chart.bar.fill").font(.system(size: 31, weight: .semibold)).padding(.horizontal, 20)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .focusSection()
-                }
-                .padding(.bottom, 60)
-            } else {
-                Group {
-                    if let error {
-                        LoadFailure(title: "Couldn’t load your Library", message: error) { attempt += 1 }
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 800)
+        TabbedPage(tab: $tab) { tab in
+            switch tab {
+            case .overview: if let home { overview(home) } else { waiting }
+            case .albums: AlbumsScreen()
+            case .artists: ArtistsScreen()
+            case .tracks: SongsScreen()
+            case .genres: if let home { genres(home.genres) } else { waiting }
             }
         }
-        .scrollClipDisabled()
-        .background { Color.black.ignoresSafeArea() }
-        .defaultFocus($heroIsFocused, true)
         .task(id: [attempt, model.activity.arrivals]) { await load() }
         // On its own, so it's tried again if this page was left too soon. Reads
         // the whole library, so only when there's something new.
@@ -73,6 +40,65 @@ struct LibraryScreen: View {
             anniversaries = found.anniversaries()
             decadesAt = arrivals
         }
+    }
+
+    @ViewBuilder private var waiting: some View {
+        Group {
+            if let error {
+                LoadFailure(title: "Couldn’t load your Library", message: error) { attempt += 1 }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 700)
+    }
+
+    @ViewBuilder private func genres(_ genres: [LibraryGenre]) -> some View {
+        if genres.isEmpty {
+            ContentUnavailableView("No genres yet", systemImage: "guitars").frame(maxWidth: .infinity, minHeight: 700)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(400), spacing: 40), count: 4), alignment: .leading, spacing: 40) {
+                ForEach(genres) { genre in
+                    Button { openPage(.genre(genre)) } label: { GenreTile(genre: genre) }.buttonStyle(.card)
+                }
+            }
+            .focusSection()
+            .padding(.top, 30)
+            .padding(.bottom, 60)
+        }
+    }
+
+    private func overview(_ home: LibraryHome) -> some View {
+        VStack(alignment: .leading, spacing: 60) {
+            if let offer = model.connect.offer {
+                OfferBanner(offer: offer, focus: $heroIsFocused)
+            } else if let hero {
+                banner(hero, isPlayedBefore: home.played.contains(hero))
+            }
+            if let recap = model.wrapped, !model.isWrappedHidden { WrappedBanner(recap: recap) }
+            shelf("Recently played", home.played.filter { $0.id != hero?.id })
+            shelf("Recently added", home.newest)
+            shelf("Explore", explore)
+            if home.genres.count > 1 {
+                Shelf(title: "Genres", items: Array(home.genres.prefix(20)), page: Page.genre, isTiled: true) { GenreTile(genre: $0) }
+            }
+            if decades.count > 1 { Shelf(title: "Decades", items: decades, page: Page.decade, isTiled: true) { DecadeTile(decade: $0) } }
+            if home.newest.count + home.random.count > 3 { GuessBanner(covers: explore.compactMap(\.coverPath)) }
+            if !anniversaries.isEmpty {
+                Shelf(title: "Released on this day", items: anniversaries.map(\.album), page: Page.album) { album in
+                    Card(title: album.title, subtitle: anniversaries.first { $0.album == album }.map { $0.years == 1 ? "A year ago" : "\($0.years) years ago" }, imagePath: album.coverPath)
+                }
+            }
+            shelf("Most played", home.mostPlayed)
+            shelf("Recently released", home.released)
+            Button { openPage(.listening) } label: {
+                Label("Your listening", systemImage: "chart.bar.fill").font(.system(size: 31, weight: .semibold)).padding(.horizontal, 20)
+            }
+            .frame(maxWidth: .infinity)
+            .focusSection()
+        }
+        .padding(.bottom, 60)
+        .defaultFocus($heroIsFocused, true)
     }
 
     private func banner(_ album: Album, isPlayedBefore: Bool) -> some View {
@@ -126,9 +152,9 @@ private extension View {
             .focusSection()
             .background(alignment: .top) {
                 ArtworkBackdrop(path: path, shade: 0.35)
-                    .frame(width: 1920, height: 560)
+                    .frame(width: 1920, height: 650)
                     .mask { LinearGradient(stops: [.init(color: .black, location: 0.45), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-                    .offset(y: -120)
+                    .offset(y: -210)
             }
     }
 }

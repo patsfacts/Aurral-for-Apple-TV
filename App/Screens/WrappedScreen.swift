@@ -168,19 +168,34 @@ struct WrappedField: Equatable {
     /// Stands out on the field.
     let accent: Color
 
+    /// For small text: as faint as still reads well from a couch.
+    let quiet: Double
+
     init(_ hex: String, others: [String] = []) {
-        let parts = Wrapped.Recap.channels(hex) ?? [0, 0, 0]
+        let field = Wrapped.Recap.channels(hex) ?? [0, 0, 0], light = Self.luminance(field)
         func make(_ parts: [Int]) -> Color { Color(red: Double(parts[0]) / 255, green: Double(parts[1]) / 255, blue: Double(parts[2]) / 255) }
-        color = make(parts)
-        func brightness(_ parts: [Int]) -> Double { 0.2126 * Double(parts[0]) + 0.7152 * Double(parts[1]) + 0.0722 * Double(parts[2]) }
-        let isLight = brightness(parts) > 115
-        ink = isLight ? .black : .white
-        // Has to stand out from both the field and the ink. Gold or red always does.
-        let inkLevel = isLight ? 0.0 : 255.0
-        func contrast(_ other: [Int]) -> Double { min(abs(brightness(other) - brightness(parts)), abs(brightness(other) - inkLevel)) }
-        let best = others.compactMap(Wrapped.Recap.channels).max { contrast($0) < contrast($1) }
-        accent = best.flatMap { contrast($0) > 45 ? make($0) : nil } ?? (isLight ? Color(red: 0.85, green: 0.12, blue: 0.2) : Color(red: 1, green: 0.8, blue: 0.2))
+        let isBlack = Self.contrast(light, 0) >= Self.contrast(light, 1)
+        color = make(field)
+        ink = isBlack ? .black : .white
+        quiet = stride(from: 0.65, through: 1, by: 0.05).first { opacity in
+            Self.contrast(light, Self.luminance(field.map { Int(Double($0) * (1 - opacity) + (isBlack ? 0 : 255) * opacity) })) >= 4.5
+        } ?? 1
+        // Another cover's color, if it's as easy to see as the ink would be.
+        let best = others.compactMap(Wrapped.Recap.channels).filter { Self.contrast(light, Self.luminance($0)) >= 4.5 && abs(Self.luminance($0) - (isBlack ? 0 : 1)) > 0.05 }
+            .max { ($0.max()! - $0.min()!) < ($1.max()! - $1.min()!) }
+        accent = best.map(make) ?? ink
     }
+
+    /// As WCAG works them out.
+    private static func luminance(_ parts: [Int]) -> Double {
+        let linear = parts.map { part in
+            let value = Double(part) / 255
+            return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    private static func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
 }
 
 private extension EnvironmentValues {
@@ -280,7 +295,7 @@ private struct WrappedPage: View {
                 .padding(.trailing, 90)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Your year in music").titleStyle(52)
-                    Text(name).font(.system(size: 31, weight: .semibold)).opacity(0.65)
+                    Text(name).font(.system(size: 31, weight: .semibold)).opacity(field.quiet)
                 }
                 .rise(12)
             }
@@ -315,7 +330,7 @@ private struct WrappedPage: View {
                     CountUp(value: Double(row.0), after: Double(place) * 0.3).big(row.2)
                     Text(row.0 == 1 ? row.1 : row.1 + "s").titleStyle(80)
                 }
-                .padding(.vertical, -18)
+                .padding(.vertical, -10)
                 .rise(2 + Double(place) * 3)
             }
             Text("Spread across \(recap.activeDays.counted("day")) of listening.").detail(12)
@@ -345,10 +360,10 @@ private struct WrappedPage: View {
                         HStack {
                             Text(genre.name.sentenceCase)
                             Spacer()
-                            Text(share(genre.plays)).opacity(0.65)
+                            Text(share(genre.plays)).opacity(field.quiet)
                         }
                         .font(.system(size: 33, weight: .semibold))
-                        Bar(share: Double(genre.plays) / Double(max(1, recap.topGenres[0].plays)), axis: .horizontal, step: 11 + Double(place) * 1.5, color: place == 0 ? field.accent : field.ink).frame(height: 14)
+                        Bar(share: Double(genre.plays) / Double(max(1, recap.topGenres[0].plays)), axis: .horizontal, step: 11 + Double(place) * 1.5, color: place == 0 ? field.accent : field.ink.opacity(0.45)).frame(height: 14)
                     }
                     .rise(10 + Double(place) * 1.5)
                 }
@@ -377,7 +392,7 @@ private struct WrappedPage: View {
                     Artwork(path: artist.artwork, size: .large, placeholder: "music.microphone").clipShape(.circle).frame(width: place == 0 ? 400 : 280)
                     Text("\(place + 1)").titleStyle(place == 0 ? 90 : 64)
                     Text(artist.name).font(.system(size: 33, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(artist.plays.counted("play")).font(.system(size: 27, weight: .medium)).opacity(0.65)
+                    Text(artist.plays.counted("play")).font(.system(size: 27, weight: .medium)).opacity(field.quiet)
                 }
                 .frame(width: place == 0 ? 400 : 280)
                 .rise(2 + Double(place) * 2)
@@ -389,7 +404,7 @@ private struct WrappedPage: View {
     private var song: some View {
         let top = recap.topSongs[0]
         return feature(top.artwork) {
-            Text("Your top song").font(.system(size: 38, weight: .semibold)).opacity(0.7).rise(3)
+            Text("Your top song").font(.system(size: 38, weight: .semibold)).opacity(field.quiet).rise(3)
             Text(top.name).big(190).lineLimit(3).rise(5)
             Text("\(top.artist). \(top.plays.counted("play"))\(top.minutes >= 1 ? ", about \(Int(top.minutes.rounded()).counted("minute"))" : "").\nFirst played this year on \(top.firstPlayed.formatted(.dateTime.month(.wide).day())).").detail(10)
         }
@@ -403,10 +418,10 @@ private struct WrappedPage: View {
                     Artwork(path: song.artwork, size: .grid).frame(width: 130)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(song.name).titleStyle(62).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(song.artist).font(.system(size: 31, weight: .semibold)).opacity(0.65).lineLimit(1)
+                        Text(song.artist).font(.system(size: 31, weight: .semibold)).opacity(field.quiet).lineLimit(1)
                     }
                     Spacer()
-                    Text(song.plays.counted("play")).font(.system(size: 31, weight: .semibold)).opacity(0.65)
+                    Text(song.plays.counted("play")).font(.system(size: 31, weight: .semibold)).opacity(field.quiet)
                 }
                 .rise(2 + Double(place) * 3)
             }
@@ -416,7 +431,7 @@ private struct WrappedPage: View {
     private var album: some View {
         let top = recap.topAlbums[0]
         return feature(top.artwork) {
-            Text("Your top album").font(.system(size: 38, weight: .semibold)).opacity(0.7).rise(3)
+            Text("Your top album").font(.system(size: 38, weight: .semibold)).opacity(field.quiet).rise(3)
             Text(top.name.replacing(#/\s*[(\[][^()\[\]]*[)\]]\s*$/#, with: "")).big(170).lineLimit(3).rise(5)
             Text("\(top.artist). \(top.plays.counted("play"))\((top.songs ?? 0) > 1 ? " across \(top.songs!.counted("song"))" : "").").detail(10)
         }
@@ -442,8 +457,8 @@ private struct WrappedPage: View {
             HStack(alignment: .bottom, spacing: 16) {
                 ForEach(Array(recap.months.enumerated()), id: \.element.month) { place, month in
                     VStack(spacing: 14) {
-                        Bar(share: Double(month.plays) / Double(max(1, peak.plays)), axis: .vertical, step: 4 + Double(place) * 0.8, color: month == peak ? field.accent : field.ink)
-                        Text(month.month.month(.narrow)).font(.system(size: 28, weight: .semibold)).opacity(month == peak ? 1 : 0.6)
+                        Bar(share: Double(month.plays) / Double(max(1, peak.plays)), axis: .vertical, step: 4 + Double(place) * 0.8, color: month == peak ? field.accent : field.ink.opacity(0.45))
+                        Text(month.month.month(.narrow)).font(.system(size: 28, weight: .semibold)).opacity(month == peak ? 1 : field.quiet)
                     }
                 }
             }
@@ -483,12 +498,12 @@ private struct WrappedPage: View {
             Text("was your hour. \(peak.counted("play")) started in it, \(share(peak)) of your year.").titleStyle(46).rise(7)
             HStack(alignment: .bottom, spacing: 12) {
                 ForEach(recap.hours.indices, id: \.self) { place in
-                    Bar(share: Double(recap.hours[place]) / Double(max(1, peak)), axis: .vertical, step: 4 + Double(place) * 0.5, color: place == hour ? field.accent : field.ink)
+                    Bar(share: Double(recap.hours[place]) / Double(max(1, peak)), axis: .vertical, step: 4 + Double(place) * 0.5, color: place == hour ? field.accent : field.ink.opacity(0.45))
                 }
             }
             .frame(height: 340).padding(.top, 50)
             HStack { Text(label(0)); Spacer(); Text(label(12)); Spacer(); Text(label(23)) }
-                .font(.system(size: 28, weight: .semibold)).opacity(0.6).padding(.top, 14)
+                .font(.system(size: 28, weight: .semibold)).opacity(field.quiet).padding(.top, 14)
         }
     }
 
@@ -501,7 +516,7 @@ private struct WrappedPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("My \(String(recap.year))").titleStyle(120)
                 Text(recap.minutes.map { "\(Int($0).formatted()) minutes" } ?? recap.totalPlays.counted("play")).titleStyle(60)
-                if let genre = recap.topGenres.first { Text(genre.name.sentenceCase).font(.system(size: 36, weight: .semibold)).opacity(0.65).padding(.top, 10) }
+                if let genre = recap.topGenres.first { Text(genre.name.sentenceCase).font(.system(size: 36, weight: .semibold)).opacity(field.quiet).padding(.top, 10) }
             }
             .frame(width: 560, alignment: .leading)
             .rise(1)
@@ -514,7 +529,7 @@ private struct WrappedPage: View {
 
     private func list(_ title: String, _ entries: [Wrapped.Entry]) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(title).font(.system(size: 29, weight: .semibold)).opacity(0.65)
+            Text(title).font(.system(size: 29, weight: .semibold)).opacity(field.quiet)
             ForEach(Array(entries.prefix(5).enumerated()), id: \.element.id) { place, entry in
                 HStack(spacing: 22) {
                     Text("\(place + 1)").titleStyle(42).frame(width: 40)
@@ -623,11 +638,20 @@ private struct Entrance: ViewModifier {
     }
 }
 
+private struct Detail: ViewModifier {
+    let step: Double
+    @Environment(\.wrappedField) private var field
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: 38, weight: .semibold)).opacity(field.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 24).rise(step)
+    }
+}
+
 private extension View {
     func rise(_ step: Double) -> some View { modifier(Entrance(step: step, isStamp: false)) }
     func stamp(_ step: Double) -> some View { modifier(Entrance(step: step, isStamp: true)) }
     func big(_ size: CGFloat) -> some View { titleStyle(size).lineLimit(1).minimumScaleFactor(0.3) }
-    func detail(_ step: Double) -> some View { font(.system(size: 38, weight: .semibold)).opacity(0.75).fixedSize(horizontal: false, vertical: true).padding(.top, 24).rise(step) }
+    func detail(_ step: Double) -> some View { modifier(Detail(step: step)) }
 }
 
 private extension Int {

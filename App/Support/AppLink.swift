@@ -6,7 +6,7 @@ import Foundation
 enum AppLink {
     case place(MainScreen.Place)
     case page(Page)
-    case play(Album)
+    case play(Album, from: Int)
     case control(play: Bool)
     case pickUp, moveThere, wrapped
 
@@ -21,6 +21,7 @@ enum AppLink {
         switch kind {
         case "player": self = .page(.player)
         case "lyrics": self = .page(.lyrics)
+        case "visualizer": self = .page(.visualizer)
         case "upnext": self = .page(.panel(.upNext))
         case "review": self = .page(.review)
         case "devices": self = .page(.devices)
@@ -35,7 +36,7 @@ enum AppLink {
         case "signalpath": self = .page(.panel(.signalPath))
         case "album" where !id.isEmpty, "play" where !id.isEmpty:
             let album = Album(id: id, title: name, artist: fields["artist"] ?? "", releaseDate: fields["date"], coverPath: fields["cover"] ?? "/api/library/albums/\(id)/cover")
-            self = kind == "play" ? .play(album) : .page(.album(album))
+            self = kind == "play" ? .play(album, from: fields["from"].flatMap(Int.init) ?? 0) : .page(.album(album))
         case "artist" where !id.isEmpty: self = .page(.artist(Artist(id: id, name: name)))
         case "playlist" where !id.isEmpty: self = .page(.playlist(Playlist(id: id, name: name, isFlow: false, songCount: 0)))
         case "find-album" where !id.isEmpty: self = .page(.catalogAlbum(CatalogAlbum(id: id, title: name, artist: fields["artist"] ?? "")))

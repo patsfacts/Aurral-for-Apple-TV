@@ -195,3 +195,27 @@ private func level(_ value: Float, frames: Int, rate: Double = 48000) throws -> 
         #expect(Equalizer.presets[1].equalizer.presetName == "Bass boost" && Equalizer([1]).presetName == nil)
     }
 }
+
+@Suite struct SpectrumTests {
+    @Test func findsATone() {
+        let rate = 48000.0
+        for (hz, loud) in [(100.0, Float(1)), (1000, 1), (8000, 0.1)] {
+            let samples = (0..<Spectrum.sampleCount).map { loud * Float(sin(2 * .pi * hz * Double($0) / rate)) }
+            let levels = Spectrum().levels(samples, sampleRate: rate)
+            let expected = Int(log(hz / 40) / log(14000.0 / 40) * Double(Spectrum.bandCount))
+            let peak = levels.indices.max { levels[$0] < levels[$1] }!
+            #expect(levels.count == Spectrum.bandCount && abs(peak - expected) <= 1 && levels[peak] > 0.6)
+        }
+        #expect(Spectrum().levels(Array(repeating: 0, count: Spectrum.sampleCount), sampleRate: rate).allSatisfy { $0 == 0 })
+    }
+
+    @Test func remembersWhatWasSent() {
+        var history = SampleHistory(seconds: 1, sampleRate: 100)
+        let ramp = (0..<250).map(Float.init)
+        ramp.withUnsafeBufferPointer { samples in
+            for start in stride(from: 0, to: 250, by: 50) { history.append(samples.baseAddress! + start, samples.baseAddress! + start, count: 50) }
+        }
+        #expect(history.read(before: 200, count: 3) == [197, 198, 199])
+        #expect(history.read(before: 251, count: 3) == nil && history.read(before: 152, count: 10) == nil && history.read(before: 2, count: 3) == nil)
+    }
+}

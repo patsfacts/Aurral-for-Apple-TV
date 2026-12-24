@@ -35,6 +35,16 @@ public final class Player {
     /// What volume leveling does to this track, in dB.
     public private(set) var levelingGain: Double?
 
+    /// How loud each part of the sound is right now, from low to high, each from
+    /// 0 to 1. For drawing, so ask every frame. Nil with Apple's player.
+    public var levels: [Float]? { (engine as? CustomEngine)?.levels }
+
+    /// Stops when this track ends, with the next one ready.
+    public var stopsAfterTrack = false {
+        didSet { if state != .idle, stopsAfterTrack != oldValue { engine?.setNext(upcoming) } }
+    }
+    private var upcoming: PlaybackItem? { stopsAfterTrack ? nil : queue.following }
+
     /// Loads artwork for the system's Now Playing display.
     @ObservationIgnored public var artworkLoader: ((String) async -> CGImage?)?
 
@@ -100,7 +110,7 @@ public final class Player {
         guard !items.isEmpty, current != nil else { return }
         let following = queue.following?.id
         queue.append(items)
-        if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) }
+        if state != .idle, queue.following?.id != following { engine?.setNext(upcoming) }
     }
 
     /// Forgets songs that were added to keep the music going.
@@ -119,7 +129,7 @@ public final class Player {
     /// Changes the queue, and tells the engine only if that affects what's next.
     @discardableResult private func edit<Result>(_ change: (inout PlayQueue) -> Result) -> Result {
         let following = queue.following?.id
-        defer { if state != .idle, queue.following?.id != following { engine?.setNext(queue.following) } }
+        defer { if state != .idle, queue.following?.id != following { engine?.setNext(upcoming) } }
         return change(&queue)
     }
 
@@ -182,7 +192,7 @@ public final class Player {
         case .all: .one
         case .one: .off
         }
-        if state != .idle { engine?.setNext(queue.following) }
+        if state != .idle { engine?.setNext(upcoming) }
     }
 
     public func stop() {
@@ -236,7 +246,7 @@ public final class Player {
         let engine = engine ?? makeEngine()
         self.engine = engine
         engine.play(item, at: seconds, paused: paused)
-        engine.setNext(queue.following)
+        engine.setNext(upcoming)
         startTicker()
         updateNowPlaying()
     }
@@ -263,9 +273,13 @@ public final class Player {
             guard queue.advance() else { return }
             position = 0
             startedSong()
-            engine?.setNext(queue.following)
+            engine?.setNext(upcoming)
         case .finished:
             endReached()
+            if stopsAfterTrack {
+                stopsAfterTrack = false
+                _ = queue.skipForward()
+            }
         case .failed(let error):
             failures += 1
             let failed = current

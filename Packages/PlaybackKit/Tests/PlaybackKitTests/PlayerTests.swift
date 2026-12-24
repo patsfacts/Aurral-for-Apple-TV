@@ -75,6 +75,20 @@ struct PlayerTests {
         #expect(player.levelingGain == nil && player.errorMessage == nil)
     }
 
+    @Test(arguments: [EngineKind.custom, .system]) func stopsAfterTheTrack(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless)
+        try await wait("starts") { player.position > 0.3 }
+        if kind == .custom { #expect(player.levels?.contains { $0 > 0.3 } == true) }
+        player.stopsAfterTrack = true
+        player.seek(to: 9)
+        try await wait("stops, with the next one ready") { player.state == .idle && player.current?.title == "B" }
+        #expect(!player.stopsAfterTrack)
+        player.resume()
+        try await wait("carries on") { player.current?.title == "B" && player.position > 0.2 }
+    }
+
     /// First and following songs both turn to their clip, and one with neither is skipped.
     @Test(arguments: EngineKind.allCases)
     func playsAClipWhenTheSongCannotBeFound(kind: EngineKind) async throws {

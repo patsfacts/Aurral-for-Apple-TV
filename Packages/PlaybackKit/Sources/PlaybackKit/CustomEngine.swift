@@ -260,6 +260,14 @@ final class CustomEngine: PlaybackEngine {
         seek(to: currentTime)
     }
 
+    private let spectrum = Spectrum()
+
+    /// What's being heard this instant, from low to high.
+    var levels: [Float]? {
+        guard !isPaused, let samples = pump?.samples(before: playedFrames, count: Spectrum.sampleCount) else { return nil }
+        return spectrum.levels(samples, sampleRate: renderRate)
+    }
+
     /// What volume leveling does to the current track, in dB.
     var levelingGain: Double? {
         guard settings.levelsVolume, let loudness = currentFile?.loudness else { return nil }
@@ -395,12 +403,16 @@ private final class RenderPump: @unchecked Sendable {
     private let lock = NSLock()
     private var markers: [GaplessRenderer.Marker] = []
     private var promisedMore = false
+    private var history: SampleHistory
 
     init(node: AVAudioPlayerNode, sampleRate: Double, crossfades: Bool) {
         self.node = node
         self.sampleRate = sampleRate
+        history = SampleHistory(seconds: 4, sampleRate: sampleRate)
         renderer = crossfades ? CrossfadeRenderer(sampleRate: sampleRate) : GaplessRenderer(sampleRate: sampleRate)
     }
+
+    func samples(before frame: AVAudioFramePosition, count: Int) -> [Float]? { lock.withLock { history.read(before: Int(frame), count: count) } }
 
     var markerCount: Int { lock.withLock { markers.count } }
     var expectsMore: Bool { lock.withLock { promisedMore } }
@@ -440,7 +452,10 @@ private final class RenderPump: @unchecked Sendable {
         while !isStopped, !hasDrained, failure == nil, scheduled < target {
             do {
                 guard case .audio(let buffer) = try renderer.render(frames: Self.framesPerBuffer) else { break }
-                lock.withLock { markers = renderer.markers }
+                lock.withLock {
+                    markers = renderer.markers
+                    if let channels = buffer.floatChannelData { history.append(channels[0], channels[1], count: Int(buffer.frameLength)) }
+                }
                 scheduled += 1
                 node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                     self?.queue.async {

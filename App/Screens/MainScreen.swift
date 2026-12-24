@@ -19,6 +19,7 @@ enum Page: Hashable {
     case devices
     case wrapped(Wrapped.Recap)
     case player
+    case visualizer
     case lyrics
     case panel(PlayerPanel)
 }
@@ -49,6 +50,7 @@ struct MainScreen: View {
                 case .devices: DevicesScreen()
                 case .wrapped(let recap): WrappedScreen(recap: recap)
                 case .player: NowPlayingScreen()
+                case .visualizer: VisualizerScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
                 }
@@ -76,10 +78,10 @@ struct MainScreen: View {
             navigator.path = []
             place = new
         case .page(let page): navigator.path = [page]
-        case .play(let album):
+        case .play(let album, let start):
             navigator.path = [.album(album)]
             Task {
-                guard (try? await model.play(album)) != nil else { return }
+                guard (try? await model.play(album, from: start)) != nil else { return }
                 navigator.path = [.album(album), .player]
             }
         case .control(let playsHere):

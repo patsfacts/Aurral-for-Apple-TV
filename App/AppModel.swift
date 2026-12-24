@@ -14,6 +14,10 @@ final class AppModel {
     let activity = ActivityMonitor()
     /// What this account may add. Nothing, until the server says.
     private(set) var abilities = Abilities()
+    /// What the song that's on does to the player's screens, if anything.
+    private(set) var surprise: Surprise?
+    @ObservationIgnored private var genres: [String: [String]] = [:]
+    @ObservationIgnored private(set) lazy var sleepTimer = SleepTimer(player: player)
     /// Set in December, once Aurral has put it together.
     private(set) var wrapped: Wrapped.Recap?
     /// Artists added since the app opened, and what that set downloading.
@@ -77,6 +81,7 @@ final class AppModel {
         images.reset()
         lyrics = [:]
         songs = [:]
+        genres = [:]
         signInNotice = notice
         session = nil
         sessionChanged()
@@ -146,6 +151,19 @@ final class AppModel {
         let found = try await load { try await $0.lyrics(for: song) }
         lyrics[item.mediaKey] = .some(found)
         return found
+    }
+
+    func lookForSurprise(in item: PlaybackItem?) async {
+        guard let item, let song = song(for: item) else { return surprise = nil }
+        if let found = Surprise(title: song.title, artist: song.artist, album: song.album) { return surprise = found }
+        // Carols can have ordinary names, but the album's genre gives them away.
+        guard let album = song.albumID else { return surprise = nil }
+        if genres[album] == nil {
+            let found = try? await client?.genres(albumID: album)
+            guard !Task.isCancelled else { return }
+            genres[album] = found
+        }
+        surprise = Surprise(title: song.title, genres: genres[album] ?? [])
     }
 
     // MARK: Playing
@@ -220,9 +238,9 @@ final class AppModel {
         return list.filter { $0.isPlayable || !playableOnly }.map { item($0, client, isAutoplay: isAutoplay) }
     }
 
-    func play(_ album: Album, shuffled: Bool = false) async throws {
+    func play(_ album: Album, from start: Int = 0, shuffled: Bool = false) async throws {
         let tracks = try await load { try await $0.tracks(albumID: album.id) }
-        play(tracks.map { $0.song(on: album) }, shuffled: shuffled)
+        play(tracks.map { $0.song(on: album) }, from: start, shuffled: shuffled)
     }
 
     func play(_ query: SongQuery, shuffled: Bool = false) async throws {

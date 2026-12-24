@@ -22,7 +22,7 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
             guard result.hasMore else { break }
             page += 1
         }
-        #expect(albums.count == 143 && Set(albums.map(\.id)).count == 143)
+        #expect(albums.count == 144 && Set(albums.map(\.id)).count == 144)
     }
 
     @Test func readsTracksIncludingMissingOnes() async throws {
@@ -46,16 +46,16 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
     @Test func listsTheWholeLibrary() async throws {
         let client = try await signedIn()
         let artists = try await client.artists(sort: .name)
-        #expect(artists.items.count == 33 && artists.items.first?.name == "Band 01")
+        #expect(artists.items.count == 34 && artists.items.first?.name == "Band 01")
         let artist = try #require(artists.items.first { $0.name == "The Test Tones" })
         #expect(try await client.albums(sort: .released, artistID: artist.id).items.map(\.title) == ["Seamless", "High Resolution"])
         let everything = try await client.songs(SongQuery(sort: .name))
         #expect(everything.songs.count == 100 && everything.hasMore)
         #expect(everything.songs.first?.title == "Amber Song 101")
         let rest = try await client.songs(SongQuery(sort: .name), offset: 100)
-        #expect(Set((everything.songs + rest.songs).map(\.id)).count == 150 && !rest.hasMore)
+        #expect(Set((everything.songs + rest.songs).map(\.id)).count == 158 && !rest.hasMore)
         let shuffled = try await client.songs(SongQuery(sort: .name), shuffled: true, excluding: everything.songs.compactMap(\.trackID))
-        #expect(shuffled.songs.count == 50)
+        #expect(shuffled.songs.count == 58)
         #expect(try await client.songs(SongQuery(sort: .name, isReversed: true), limit: 1).songs.first?.title.hasPrefix("Zephyr") == true)
     }
 

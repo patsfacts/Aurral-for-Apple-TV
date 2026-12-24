@@ -6,15 +6,19 @@ enum PlayerPanel: Hashable { case upNext, signalPath }
 struct NowPlayingScreen: View {
     @Environment(AppModel.self) private var model
     private var player: any Deck { model.deck }
+    @Environment(\.openPage) private var openPage
     @State private var isScrubbing = false
     @FocusState private var transportIsFocused: Bool
+    /// Snow doesn't stay on what has focus.
+    @FocusState private var ledge: String?
 
     var body: some View {
         Group {
             if let item = player.current {
-                HStack(spacing: 100) {
+                HStack(spacing: 80) {
                     Artwork(path: item.artworkPath, size: .large)
-                        .frame(width: 740)
+                        .frame(width: 720)
+                        .ledge("artwork", depth: 54)
                         .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
                     controls(item)
                 }
@@ -23,6 +27,7 @@ struct NowPlayingScreen: View {
             }
         }
         .playerPage()
+        .modifier(OpensVisualizer())
         .defaultFocus($transportIsFocused, true)
         // Fetched ahead, so Lyrics opens at once.
         .task(id: player.current?.mediaKey) {
@@ -34,10 +39,15 @@ struct NowPlayingScreen: View {
 
     private func controls(_ item: PlaybackItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(item.title).titleStyle(57).lineLimit(2)
             if let remote = model.connect.remote {
-                Label("Playing on \(remote.device.shortName)", systemImage: remote.device.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(Color.brand).lineLimit(1).padding(.top, 14)
+                HStack(spacing: 14) {
+                    Image(systemName: remote.device.symbol)
+                    Text("\(remote.isPlaying ? "Playing" : "Paused") on \(remote.device.shortName)").lineLimit(1)
+                    PlayingBars(isPlaying: remote.isPlaying)
+                }
+                .font(.system(size: 31, weight: .semibold)).padding(.bottom, 14)
             }
+            Text(item.title).titleStyle(57).lineLimit(2)
             Text((item.isPreview ? "Preview · " : "") + item.artist).font(.system(size: 38)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.top, 14)
             Text(item.album).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
             Scrubber(isScrubbing: $isScrubbing).padding(.top, 60)
@@ -46,16 +56,20 @@ struct NowPlayingScreen: View {
                     .focused($transportIsFocused)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 34)
-                HStack(spacing: 16) {
-                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }
-                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }
+                HStack(spacing: 12) {
+                    NavigationLink(value: Page.lyrics) { Label("Lyrics", systemImage: "quote.bubble").fixedSize() }.focused($ledge, equals: "lyrics").ledge("lyrics", depth: 13, isShaken: ledge == "lyrics")
+                    NavigationLink(value: Page.panel(.upNext)) { Label("Up next", systemImage: "list.bullet").fixedSize() }.focused($ledge, equals: "upnext").ledge("upnext", depth: 13, isShaken: ledge == "upnext")
                     if let id = model.favorites.id(for: model.song(for: item)) { FavoriteButton(id: id) }
                     if !model.connect.others.isEmpty {
-                        NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone", isOn: model.connect.remote != nil) }
+                        NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone") }
                             .buttonBorderShape(.circle).accessibilityLabel("Devices")
                     }
                     Spacer()
-                    QualityOrVolume()
+                    // The volume needs the room.
+                    if model.connect.remote?.canSetVolume != true {
+                        Button { openPage(.visualizer) } label: { RoundIcon(symbol: "sparkles.tv") }.buttonBorderShape(.circle).accessibilityLabel("Visualizer")
+                    }
+                    QualityOrVolume().focused($ledge, equals: "quality").ledge("quality", depth: 13, isShaken: ledge == "quality")
                 }
                 .font(.system(size: 28, weight: .medium))
                 .padding(.top, 50)
@@ -114,12 +128,16 @@ struct QualityOrVolume: View {
             if remote.canSetVolume {
                 HStack(spacing: 12) {
                     Button { remote.changeVolume(by: -0.05) } label: { RoundIcon(symbol: "speaker.minus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Quieter")
-                    Text(remote.volume.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(width: 90)
+                    VStack(spacing: 0) {
+                        Text(remote.volume.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                        Text("\(remote.device.shortName) volume").font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .frame(width: 130)
                     Button { remote.changeVolume(by: 0.05) } label: { RoundIcon(symbol: "speaker.plus.fill") }.buttonBorderShape(.circle).accessibilityLabel("Louder")
                 }
             }
         } else {
-            NavigationLink(value: Page.panel(.signalPath)) { Label(player.quality, systemImage: "waveform").fixedSize() }
+            NavigationLink(value: Page.panel(.signalPath)) { Text(player.quality).fixedSize().accessibilityLabel("Signal path, \(player.quality)") }
         }
     }
 }
@@ -163,7 +181,7 @@ struct PlayerPanelScreen: View {
 
     private func compact(_ item: PlaybackItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Artwork(path: item.artworkPath, size: .large).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
+            Artwork(path: item.artworkPath, size: .large).ledge("artwork", depth: 54).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
             Text(item.title).titleStyle(46).lineLimit(1).padding(.top, 36)
             Text(item.artist).font(.system(size: 29)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 4)
             ProgressBar(fraction: fraction).padding(.top, 36)
@@ -183,6 +201,7 @@ private struct PlayerPage: ViewModifier {
         ZStack { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .connectNotices()
+            .surprises()
             .background { ArtworkBackdrop(path: player.current?.artworkPath) }
     }
 }
@@ -217,6 +236,7 @@ private struct ProgressBar: View {
 }
 
 private struct UpNextPanel: View {
+    @State private var choosesSleep = false
     @Environment(AppModel.self) private var model
     private var player: any Deck { model.deck }
 
@@ -243,6 +263,19 @@ private struct UpNextPanel: View {
                     }
                     .buttonStyle(RowButtonStyle())
                     .padding(.top, queued.isEmpty ? 0 : 20)
+                    if model.connect.remote == nil {
+                        TimelineView(.everyMinute) { time in
+                            Button { choosesSleep = true } label: {
+                                HStack {
+                                    Text("Sleep timer").font(.system(size: 29, weight: .semibold))
+                                    Spacer()
+                                    Text(model.sleepTimer.label(at: time.date)).font(.system(size: 29, weight: .medium)).opacity(0.65)
+                                }
+                                .frame(height: 76)
+                            }
+                            .buttonStyle(RowButtonStyle())
+                        }
+                    }
                     ForEach(autoplayed) { item in
                         Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
                     }
@@ -251,6 +284,11 @@ private struct UpNextPanel: View {
                 .padding(.horizontal, 20)
             }
             .padding(.horizontal, -40)
+        }
+        .confirmationDialog("Stop playing after", isPresented: $choosesSleep, titleVisibility: .visible) {
+            ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in Button("\(minutes) minutes") { model.sleepTimer.start(minutes: minutes) } }
+            Button("This track") { model.sleepTimer.stopAfterTrack() }
+            if model.sleepTimer.isOn { Button("Turn off the timer", role: .destructive) { model.sleepTimer.cancel() } }
         }
     }
 

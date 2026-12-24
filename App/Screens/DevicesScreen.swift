@@ -32,8 +32,8 @@ struct DeviceList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            DeviceCard(name: "This Apple TV", symbol: "appletv", isActive: connect.remote == nil, isPlaying: player.isPlaying,
-                       detail: player.isIdle ? "Nothing playing" : line(player.isPlaying, player.current?.title, player.current?.artist, player.routeName)) {
+            DeviceCard(name: "This Apple TV", output: player.isIdle ? nil : player.routeName, symbol: "appletv", isPlaying: player.isPlaying,
+                       detail: player.isIdle ? "Nothing playing" : line(player.isPlaying, player.current?.title, player.current?.artist)) {
                 if let remote = connect.remote {
                     if remote.current != nil {
                         Button("Move playback here", systemImage: "arrow.down.left.circle") { move(remote.device) }
@@ -44,8 +44,8 @@ struct DeviceList: View {
                 }
             }
             ForEach(connect.others) { device in
-                DeviceCard(name: device.name, symbol: device.symbol, isActive: connect.remote?.device.id == device.id, isPlaying: device.isPlaying,
-                           detail: device.hasQueue ? line(device.isPlaying, device.trackTitle, device.trackArtist, device.outputLabel) : "Nothing playing") {
+                DeviceCard(name: device.name, output: device.outputLabel, symbol: device.symbol, isControlled: connect.remote?.device.id == device.id, isPlaying: device.isPlaying,
+                           detail: device.hasQueue ? line(device.isPlaying, device.trackTitle, device.trackArtist) : "Nothing playing") {
                     if connect.busyID == device.id {
                         ProgressView()
                     } else {
@@ -71,7 +71,7 @@ struct DeviceList: View {
                     .font(.system(size: 27)).foregroundStyle(.secondary).padding(.top, 10)
             }
             if let saved = connect.saved, let song = saved.song {
-                DeviceCard(name: connect.savedTitle, symbol: "clock.arrow.circlepath", isActive: false, isPlaying: false,
+                DeviceCard(name: connect.savedTitle, symbol: "clock.arrow.circlepath", isPlaying: false,
                            detail: "\(song.title) · \(saved.position.clock) · \(saved.changed.formatted(.relative(presentation: .named)))") {
                     Button("Pick up", systemImage: "play.fill") {
                         connect.pickUpSaved()
@@ -84,8 +84,8 @@ struct DeviceList: View {
         }
     }
 
-    private func line(_ isPlaying: Bool, _ title: String?, _ artist: String?, _ output: String?) -> String {
-        [isPlaying ? "Playing" : "Paused", title, artist, output].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+    private func line(_ isPlaying: Bool, _ title: String?, _ artist: String?) -> String {
+        [isPlaying ? "Playing" : "Paused", title, artist].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
     }
 
     private func move(_ device: ConnectDevice) {
@@ -95,18 +95,21 @@ struct DeviceList: View {
 
 private struct DeviceCard<Buttons: View>: View {
     let name: String
+    var output: String?
     let symbol: String
-    let isActive: Bool
+    var isControlled = false
     let isPlaying: Bool
     let detail: String
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
         HStack(spacing: 30) {
-            Image(systemName: symbol).font(.system(size: 44)).frame(width: 76).foregroundStyle(isActive ? Color.brand : .white)
+            Image(systemName: symbol).font(.system(size: 44)).frame(width: 76).foregroundStyle(isPlaying ? Color.brand : .white)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 16) {
                     Text(name).font(.system(size: 33, weight: .semibold))
+                    if let output, !output.isEmpty { Text(output).font(.system(size: 27, weight: .medium)).foregroundStyle(.secondary) }
+                    if isControlled { Text("Controlling").font(.system(size: 22, weight: .semibold)).padding(.horizontal, 16).padding(.vertical, 4).background(.white.opacity(0.18), in: .capsule) }
                     if isPlaying { PlayingBars(isPlaying: true).font(.system(size: 24)) }
                 }
                 Text(detail).font(.system(size: 25)).foregroundStyle(.secondary)

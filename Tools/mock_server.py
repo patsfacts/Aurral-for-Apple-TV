@@ -22,6 +22,10 @@ ALBUMS = [
 ]
 ALBUMS += [(f"Filler {n}", f"Band {n % 30 + 1:02}", str(1970 + n % 50), [(44100, 16, 30, "flac")]) for n in range(1, 140)]
 
+# Songs that bring their own weather. Kept at the end, so the other ids don't move.
+WEATHER = ["Let It Snow", "Purple Rain", "Here Comes the Rain Again", "Space Oddity", "Monster Mash", "99 Luftballons", "Auld Lang Syne", "Ordinary Song"]
+ALBUMS += [("Seasons", "The Forecasters", "2020", [(44100, 16, 120, "flac")] * len(WEATHER))]
+
 
 WORDS = ("Amber Breeze Cinder Dawn Ember Fathom Glass Harbor Island Juniper Kestrel Lantern Meadow "
          "Northern Orchard Paper Quarry River Saffron Thunder Umber Velvet Willow Xenon Yonder Zephyr").split()
@@ -263,6 +267,8 @@ def song_title(album, i):
     spec = ALBUMS[album][3][i]
     if album >= OWNED:
         return SONGS[i]
+    if ALBUMS[album][0] == "Seasons":
+        return WEATHER[i]
     if album >= 4:
         return f"{WORDS[album % 26]} Song {album - 3}"
     return f"Part {i + 1}, " + ("No file" if spec is None else f"{spec[0] / 1000:g} kHz {spec[3].upper()}")
@@ -331,6 +337,7 @@ LYRICS = {
         {"start": 31000, "value": "Una línea con traducción"}, {"start": 31000, "value": "A line with a translation"},
         {"start": 35000, "value": "Then the next line comes"}, {"start": 38000, "value": "And one more after that"},
         {"start": 42000, "value": "Nearly at the end"}, {"start": 46000, "value": "The last line"}, {"start": 50000, "value": ""}]},
+    "144-0": {"synced": True, "lines": [{"start": 1000 + n * 4000, "value": f"A test line about the weather, number {n + 1}"} for n in range(28)]},
     "2-0": {"synced": False, "lines": [{"value": v} for verse in range(1, 8) for v in
             (f"Verse {verse} of lyrics without timings", "Every line has the same weight", "Because nobody knows which is sung", "")]},
 }

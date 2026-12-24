@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
+    @AppStorage("visualizerWhenIdle") private var visualizerWhenIdle = true
+    @AppStorage("surprises") private var surprises = true
     @State private var confirmsSignOut = false
 
     var body: some View {
@@ -14,6 +16,10 @@ struct SettingsScreen: View {
                 SettingsSection("Playback", note: "These change the sound, so they’re off until you turn them on. Signal path shows what’s in use.") { SoundControls() }
                 SettingsSection("Queue") {
                     SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
+                }
+                SettingsSection("Now Playing") {
+                    SettingRow(title: "Visualizer when idle", detail: "Opens after 30 seconds without the remote", value: visualizerWhenIdle ? "On" : "Off") { visualizerWhenIdle.toggle() }
+                    SettingRow(title: "Surprises", detail: "Some songs bring their own weather", value: surprises ? "On" : "Off") { surprises.toggle() }
                 }
                 SettingsSection("Audio engine") { AudioControls() }
                 if let recap = model.wrapped {
@@ -138,8 +144,8 @@ extension EngineKind {
 
     var detail: String {
         switch self {
-        case .custom: "Decoded and joined by this app"
-        case .system: "Streamed and decoded by AVPlayer, with no sound settings"
+        case .custom: "Needed for leveling, crossfade and the equalizer"
+        case .system: "Plays everything as it is, with no sound settings"
         }
     }
 }

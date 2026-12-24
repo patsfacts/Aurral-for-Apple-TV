@@ -86,7 +86,7 @@ struct PlayingStatus: View {
             HStack(spacing: 16) {
                 Artwork(path: item.artworkPath, size: .grid).frame(width: 42).clipShape(.circle)
                 Text(item.title).font(.system(size: 25, weight: .semibold)).lineLimit(1).frame(maxWidth: 380, alignment: .leading).fixedSize()
-                if model.connect.remote != nil { Image(systemName: "appletvremote.gen4").font(.system(size: 22)).foregroundStyle(Color.brand) }
+                if model.connect.remote != nil { Text("on \(model.connect.remote?.device.shortName ?? "")").font(.system(size: 22, weight: .medium)).foregroundStyle(.secondary).lineLimit(1) }
                 PlayingBars(isPlaying: player.isPlaying).font(.system(size: 24))
             }
             .padding(.leading, 8)

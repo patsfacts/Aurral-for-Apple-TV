@@ -266,7 +266,7 @@ struct FavoriteButton: View {
     var body: some View {
         let isOn = model.favorites.isOn(id, otherwise: isListed)
         Button { model.favorites.toggle(id, listed: isListed) } label: {
-            RoundIcon(symbol: isOn ? "heart.fill" : "heart", isOn: isOn)
+            RoundIcon(symbol: isOn ? "heart.fill" : "heart")
         }
         .buttonBorderShape(.circle)
         .accessibilityLabel("Favorite")

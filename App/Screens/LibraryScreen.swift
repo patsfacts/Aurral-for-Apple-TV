@@ -139,7 +139,7 @@ private struct OfferBanner: View {
                     .padding(.top, 28)
                 case .saved(let saved):
                     Text(model.connect.savedTitle).font(.system(size: 25, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                    details(title: saved.song?.title ?? "", artist: saved.song?.artist ?? "", place: "\(saved.position.clock), \(saved.changed.formatted(.relative(presentation: .named)))")
+                    details(title: saved.song?.title ?? "", artist: saved.song?.artist ?? "", place: saved.changed.formatted(.relative(presentation: .named)))
                     HStack(spacing: 20) {
                         Button("Pick up", systemImage: "play.fill") {
                             model.connect.pickUpSaved()

@@ -46,6 +46,7 @@ struct LyricsScreen: View {
         HStack(spacing: 100) {
             Artwork(path: item.artworkPath, size: .large)
                 .frame(width: 740)
+                .ledge("artwork", depth: 54)
                 .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.title).titleStyle(76).lineLimit(2)
@@ -89,7 +90,7 @@ private struct LyricsHeader: View {
 
     var body: some View {
         HStack(spacing: 24) {
-            Artwork(path: item.artworkPath, size: .grid).frame(width: 96)
+            Artwork(path: item.artworkPath, size: .grid).frame(width: 96).ledge("small artwork", depth: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.system(size: 31, weight: .semibold))
                 Text(item.artist).font(.system(size: 25, weight: .medium)).foregroundStyle(.secondary)

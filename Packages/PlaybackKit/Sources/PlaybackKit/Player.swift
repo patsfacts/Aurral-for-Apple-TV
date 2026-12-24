@@ -16,10 +16,12 @@ public final class Player {
     public private(set) var state = EngineState.idle
     public private(set) var position = 0.0
     public private(set) var source: SourceInfo?
-    /// The rate the system is really running at.
-    public private(set) var outputRate = 0.0
+    /// What the sound is going to, and the rate the system is really running at.
+    public private(set) var route = OutputRoute()
+    /// Whether that rate is the song's own.
+    public private(set) var rates = RateMatch.unknown
     public private(set) var requestedRate: Double?
-    public private(set) var routeName = ""
+    public var routeName: String { route.name ?? "" }
     public private(set) var errorMessage: String?
 
     public private(set) var engineKind: EngineKind
@@ -58,6 +60,7 @@ public final class Player {
     /// For tests, which shouldn't be heard.
     @ObservationIgnored var isMuted = false
     @ObservationIgnored private let output = AudioOutput()
+    @ObservationIgnored private var rateWatch = RateWatch()
     @ObservationIgnored private var engine: (any PlaybackEngine)?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -339,9 +342,11 @@ public final class Player {
             let gain = (engine as? CustomEngine)?.levelingGain
             if gain != levelingGain { levelingGain = gain }
         }
-        if outputRate != output.actualRate { outputRate = output.actualRate }
+        let newRoute = output.route
+        if route != newRoute { route = newRoute }
+        let newRates = rateWatch.check(source: source?.sampleRate, output: newRoute.rate, at: .now)
+        if rates != newRates { rates = newRates }
         if requestedRate != output.requestedRate { requestedRate = output.requestedRate }
-        if routeName != output.routeName { routeName = output.routeName }
     }
 
     // MARK: System Now Playing

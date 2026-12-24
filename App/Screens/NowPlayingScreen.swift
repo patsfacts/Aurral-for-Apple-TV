@@ -336,7 +336,7 @@ private struct SignalPathPanel: View {
             step("Source", source, player.isClip ? "A 30-second preview, not the whole track." : player.current?.isPreview == true ? "A preview, found online by Aurral." : "Original file from your server.")
             step("Player", player.engineKind.label, player.engineKind.detail + ".")
             step("Processing", player.processing.title, player.processing.detail)
-            step("Output", player.outputRate > 0 ? player.outputRate.kilohertz : "–", output.text, isWarning: output.isWarning)
+            if let output = player.route.text(rates: player.rates, matchesRate: player.matchesSourceRate) { step("Output", output.title, output.details) }
             Spacer(minLength: 0)
             // Here so the two players can be compared mid-song.
             HStack(spacing: 14) {
@@ -346,28 +346,21 @@ private struct SignalPathPanel: View {
             }
             .font(.system(size: 25, weight: .medium))
             .fixedSize()
-            Text("This is what the app sends and what Apple TV reports. It can’t see what your TV, receiver or DAC does next.")
-                .font(.system(size: 22)).foregroundStyle(.secondary)
         }
     }
 
-    private func step(_ label: String, _ value: String, _ detail: String, isWarning: Bool = false) -> some View {
+    private func step(_ label: String, _ value: String, _ detail: String) -> some View { step(label, value, [detail]) }
+
+    private func step(_ label: String, _ value: String, _ details: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 23)).foregroundStyle(.secondary)
             Text(value).font(.system(size: 34, weight: .semibold))
-            Text(detail).font(.system(size: 24)).foregroundStyle(isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            ForEach(Array(details.enumerated()), id: \.offset) { Text($1).font(.system(size: 24)).foregroundStyle(.secondary) }
         }
     }
 
     private var source: String {
         guard let source = player.source else { return "Reading file…" }
         return source.codec + (source.bitDepth.map { " \($0)-bit" } ?? "") + ", " + source.sampleRate.kilohertz
-    }
-
-    private var output: (text: String, isWarning: Bool) {
-        guard let source = player.source, player.outputRate > 0 else { return ("", false) }
-        let route = player.routeName.isEmpty ? "" : " Playing through \(player.routeName)."
-        if source.sampleRate == player.outputRate { return ("Same rate as the source.\(route)", false) }
-        return ("Converted from \(source.sampleRate.kilohertz).\(route)", true)
     }
 }

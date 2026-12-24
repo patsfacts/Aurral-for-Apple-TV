@@ -29,11 +29,6 @@ extension Double {
         let minutes = total / 60 % 60, seconds = String(format: "%02d", total % 60)
         return total >= 3600 ? "\(total / 3600):\(String(format: "%02d", minutes)):\(seconds)" : "\(minutes):\(seconds)"
     }
-
-    /// Hertz as 44.1 kHz.
-    var kilohertz: String {
-        "\((self / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz"
-    }
 }
 
 /// A full-width row that turns white when focused, as tvOS lists do.

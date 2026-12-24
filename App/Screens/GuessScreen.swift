@@ -7,13 +7,17 @@ struct GuessScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
     @Environment(\.scenePhase) private var phase
-    @AppStorage("guessBest") private var best = 0
+    @AppStorage("guessBest") private var bestSong = 0
+    @AppStorage("guessBestLyric") private var bestLyric = 0
+    @AppStorage("guessKind") private var kind = Quiz.Kind.song
     @State private var game = GuessGame()
     @State private var isNewBest = false
     @State private var resumesPlayer = false
     @State private var moving: Task<Void, Never>?
     @FocusState private var focus: Focus?
     private enum Focus: Hashable { case players(Int), choice(String), next, again }
+
+    private var best: Int { kind == .song ? bestSong : bestLyric }
 
     static let colors = [Color(red: 1, green: 0.55, blue: 0.2), Color(red: 0.25, green: 0.78, blue: 0.95), Color(red: 1, green: 0.42, blue: 0.65), Color(red: 0.98, green: 0.82, blue: 0.25)]
 
@@ -38,6 +42,7 @@ struct GuessScreen: View {
         .onPlayPauseCommand {}
         .onChange(of: phase) { if phase == .background, game.stage != .finished { game.reset() } }
         .onChange(of: game.stage) { moved(to: game.stage) }
+        .onChange(of: game.isListening) { if !game.isListening, game.stage == .playing { focusFirst() } }
         .onChange(of: game.index) { if game.stage == .playing { focusFirst() } }
         .onAppear {
             resumesPlayer = model.player.isPlaying
@@ -54,8 +59,9 @@ struct GuessScreen: View {
     /// The cover's colors would be a clue, so they wait for the answer.
     private var backdrop: String? {
         switch game.stage {
-        case .revealed: game.round?.answer.artworkPath
-        case .finished: game.quiz?.rounds.last?.answer.artworkPath
+        case .revealed: game.round?.song.artworkPath
+        case .playing: game.round?.phrase == nil ? nil : game.round?.song.artworkPath
+        case .finished: game.quiz?.rounds.last?.song.artworkPath
         default: nil
         }
     }
@@ -69,7 +75,7 @@ struct GuessScreen: View {
         case .finished:
             move(to: .again)
             isNewBest = game.players == 1 && game.scores[0] > best
-            if isNewBest { best = game.scores[0] }
+            if isNewBest { if kind == .song { bestSong = game.scores[0] } else { bestLyric = game.scores[0] } }
         }
     }
 
@@ -91,12 +97,17 @@ struct GuessScreen: View {
 
     private var setup: some View {
         VStack(spacing: 0) {
-            Text("Guess the song").titleStyle(120)
-            Text("Music from your Library, and four songs it could be. The faster you answer, the more it’s worth.")
+            Picker("Game", selection: $kind) {
+                Text("Guess the song").tag(Quiz.Kind.song)
+                Text("Finish the lyric").tag(Quiz.Kind.lyric)
+            }
+            .pickerStyle(.segmented).frame(width: 760).frame(maxWidth: .infinity).focusSection().padding(.bottom, 50)
+            Text(kind == .song ? "Guess the song" : "Finish the lyric").titleStyle(120)
+            Text(kind == .song ? "Music from your Library, and four songs it could be. The faster you answer, the more it’s worth." : "The song stops, and you choose the next line. The faster you answer, the more it’s worth.")
                 .font(.system(size: 32, weight: .medium)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(width: 1000).padding(.top, 16)
             HStack(spacing: 40) {
                 ForEach(1...4, id: \.self) { count in
-                    Button { game.start(players: count, model: model) } label: {
+                    Button { game.start(kind, players: count, model: model) } label: {
                         VStack(spacing: 22) {
                             HStack(spacing: -16) {
                                 ForEach(0..<count, id: \.self) { player in
@@ -114,9 +125,9 @@ struct GuessScreen: View {
                 }
             }
             .disabled(game.isLoading)
-            .padding(.top, 70)
+            .padding(.top, 60)
             Group {
-                if game.isLoading { ProgressView() }
+                if game.isLoading { HStack(spacing: 20) { ProgressView(); if kind == .lyric { Text("Finding songs with timed lyrics") } } }
                 else if let error = game.error { Text(error) }
                 else { Text(best > 0 ? "Your best alone is \(best.formatted())" : "Players take turns, so pass the remote around.") }
             }
@@ -131,7 +142,16 @@ struct GuessScreen: View {
         let isRevealed = game.stage == .revealed, turn = game.turn, color = Self.colors[turn]
         return HStack(spacing: 100) {
             VStack(spacing: 34) {
-                HiddenCover(path: round.answer.artworkPath, game: game).id(round.id).frame(width: 640, height: 640)
+                if round.phrase == nil {
+                    HiddenCover(path: round.song.artworkPath, game: game).id(round.id).frame(width: 640, height: 640)
+                } else {
+                    Artwork(path: round.song.artworkPath, size: .large, cornerRadius: 24).frame(width: 560).shadow(color: .black.opacity(0.4), radius: 40, y: 20)
+                    VStack(spacing: 4) {
+                        Text(round.song.title).font(.system(size: 34, weight: .bold))
+                        Text(round.song.artist).font(.system(size: 28, weight: .medium)).opacity(0.7)
+                    }
+                    .lineLimit(1)
+                }
                 TimeLeft(game: game).frame(width: 640, height: 12)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -146,15 +166,20 @@ struct GuessScreen: View {
                 }
                 .font(.system(size: 29, weight: .medium))
                 .frame(height: 60)
-                Text(heading).titleStyle(64).lineLimit(1).minimumScaleFactor(0.6).frame(height: 84).padding(.bottom, 28)
+                Text(heading).titleStyle(64).lineLimit(round.phrase == nil ? 1 : 2).minimumScaleFactor(0.5).frame(height: 84).padding(.bottom, 28)
                     .foregroundStyle(isRevealed && game.isRight ? Color.brand : .white)
                 VStack(spacing: 18) {
-                    ForEach(round.choices) { song in
-                        Button { game.answer(song) } label: { choice(song, round, isRevealed) }
-                            .buttonStyle(ChoiceStyle(mark: isRevealed ? song.id == round.answer.id ? .right : song.id == game.picked?.id ? .wrong : .other : .none))
-                            .focused($focus, equals: .choice(song.id))
+                    ForEach(round.choices) { item in
+                        Button { game.answer(item) } label: { choice(item, isRevealed) }
+                            .buttonStyle(ChoiceStyle(mark: isRevealed ? item.isRight ? .right : item == game.picked ? .wrong : .other : .none))
+                            .focused($focus, equals: .choice(item.id))
                     }
                 }
+                // Still there to hold the focus while the words go by.
+                .opacity(game.isListening ? 0.011 : 1)
+                .accessibilityHidden(game.isListening)
+                .overlay(alignment: .topLeading) { if game.isListening, let phrase = round.phrase { LeadLines(phrase: phrase, game: game).transition(.opacity) } }
+                .animation(.easeInOut(duration: 0.25), value: game.isListening)
                 .disabled(isRevealed)
                 .focusSection()
                 Button(nextLabel, systemImage: "arrow.right") { game.next() }
@@ -170,7 +195,10 @@ struct GuessScreen: View {
     }
 
     private var heading: String {
-        guard game.stage == .revealed else { return game.hasSound ? "What’s this one?" : "Get ready" }
+        guard game.stage == .revealed else {
+            if let phrase = game.round?.phrase { return game.isListening ? "Listen" : "“\(phrase.lead.last?.text ?? "")”" }
+            return game.hasSound ? "What’s this one?" : "Get ready"
+        }
         if game.isUnplayable { return "That one wouldn’t play" }
         return game.isRight ? "Yes! +\(game.gained)" : game.picked == nil ? "Out of time" : "Not that one"
     }
@@ -180,15 +208,15 @@ struct GuessScreen: View {
         return game.players > 1 ? "Pass to Player \(game.nextTurn + 1)" : "Next song"
     }
 
-    private func choice(_ song: Song, _ round: Quiz.Round, _ isRevealed: Bool) -> some View {
+    private func choice(_ item: Quiz.Choice, _ isRevealed: Bool) -> some View {
         HStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.system(size: 33, weight: .semibold)).lineLimit(1)
-                Text(song.artist).font(.system(size: 26, weight: .medium)).opacity(0.65).lineLimit(1)
+                Text(item.title).font(.system(size: 33, weight: .semibold)).lineLimit(item.detail.isEmpty ? 2 : 1).minimumScaleFactor(0.8)
+                if !item.detail.isEmpty { Text(item.detail).font(.system(size: 26, weight: .medium)).opacity(0.65).lineLimit(1) }
             }
             Spacer()
-            if isRevealed, song.id == round.answer.id { Image(systemName: "checkmark.circle.fill").font(.system(size: 40)) }
-            else if isRevealed, song.id == game.picked?.id { Image(systemName: "xmark.circle").font(.system(size: 40)) }
+            if isRevealed, item.isRight { Image(systemName: "checkmark.circle.fill").font(.system(size: 40)) }
+            else if isRevealed, item == game.picked { Image(systemName: "xmark.circle").font(.system(size: 40)) }
         }
         .frame(height: 112)
     }
@@ -226,7 +254,7 @@ struct GuessScreen: View {
                 HStack(spacing: 18) {
                     ForEach(Array((game.quiz?.rounds ?? []).enumerated()), id: \.offset) { index, round in
                         let isRight = game.results.indices.contains(index) && game.results[index]
-                        Artwork(path: round.answer.artworkPath, size: .grid, cornerRadius: 10).frame(width: 120).opacity(isRight ? 1 : 0.35)
+                        Artwork(path: round.song.artworkPath, size: .grid, cornerRadius: 10).frame(width: 120).opacity(isRight ? 1 : 0.35)
                             .overlay(alignment: .bottomTrailing) {
                                 if isRight { Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(.black, Color.brand).offset(x: 9, y: 9) }
                             }
@@ -234,11 +262,11 @@ struct GuessScreen: View {
                 }
                 .padding(.top, 64)
                 HStack(spacing: 24) {
-                    Button("Play again", systemImage: "arrow.counterclockwise") { game.start(players: game.players, model: model) }.focused($focus, equals: .again)
+                    Button("Play again", systemImage: "arrow.counterclockwise") { game.start(kind, players: game.players, model: model) }.focused($focus, equals: .again)
                     Button("Play these songs", systemImage: "play.fill") {
                         resumesPlayer = false
                         game.stop()
-                        model.play(game.quiz?.rounds.map(\.answer) ?? [])
+                        model.play(game.quiz?.rounds.map(\.song) ?? [])
                         openPage.instead(.player)
                     }
                     Button("Change players", systemImage: "person.2") { game.reset() }
@@ -249,6 +277,24 @@ struct GuessScreen: View {
                 if let error = game.error { Text(error).font(.system(size: 27)).foregroundStyle(.secondary).padding(.top, 20) }
             }
         }
+    }
+}
+
+/// The words as they're sung, up to the one that's missing.
+private struct LeadLines: View {
+    let phrase: Quiz.Phrase
+    let game: GuessGame
+
+    var body: some View {
+        let current = phrase.lead.lastIndex { $0.start <= game.heard + 0.15 }
+        VStack(alignment: .leading, spacing: 26) {
+            ForEach(phrase.lead.indices, id: \.self) { index in
+                Text(phrase.lead[index].text).titleStyle(52).lineLimit(2).minimumScaleFactor(0.7)
+                    .opacity(index == current ? 1 : index < current ?? 0 ? 0.45 : 0.15)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: current)
+        .padding(.top, 10)
     }
 }
 
@@ -292,12 +338,11 @@ private struct HiddenCover: View {
             if game.stage == .revealed {
                 Artwork(path: path, size: .large, cornerRadius: 0).transition(.opacity)
             } else if steps.indices.contains(step) {
-                Image(decorative: steps[step], scale: 1).resizable().interpolation(.none).id(step).transition(.opacity)
+                Image(decorative: steps[step], scale: 1).resizable().interpolation(.none)
             } else {
                 Image(systemName: "questionmark").font(.system(size: 220, weight: .bold)).foregroundStyle(.white.opacity(0.2))
             }
         }
-        .animation(.easeInOut(duration: 0.4), value: step)
         .clipShape(.rect(cornerRadius: 24))
         .shadow(color: .black.opacity(0.4), radius: 40, y: 20)
         .accessibilityHidden(true)
@@ -339,7 +384,11 @@ final class GuessGame {
     private(set) var index = 0
     private(set) var scores = [0]
     private(set) var results: [Bool] = []
-    private(set) var picked: Song?
+    private(set) var picked: Quiz.Choice?
+    /// Before the song stops, when there's a line to finish.
+    private(set) var isListening = false
+    /// How far into the song that is.
+    private(set) var heard = 0.0
     private(set) var gained = 0
     private(set) var elapsed = 0.0
     /// The clock waits for the music.
@@ -358,9 +407,9 @@ final class GuessGame {
     var turn: Int { quiz?.player(for: index) ?? 0 }
     var nextTurn: Int { quiz?.player(for: index + 1) ?? 0 }
     var isLast: Bool { index + 1 >= quiz?.rounds.count ?? 0 }
-    var isRight: Bool { picked != nil && picked?.id == round?.answer.id }
+    var isRight: Bool { picked?.isRight == true }
 
-    func start(players: Int, model: AppModel) {
+    func start(_ kind: Quiz.Kind, players: Int, model: AppModel) {
         guard !isLoading else { return }
         stop()
         isLoading = true
@@ -369,7 +418,7 @@ final class GuessGame {
         running = Task {
             defer { isLoading = false }
             do {
-                let new = try await model.load { try await $0.quiz(players: players) }
+                let new = try await model.load { try await kind == .song ? $0.quiz(players: players) : $0.lyricQuiz(players: players) }
                 guard !Task.isCancelled else { return }
                 quiz = new
                 scores = Array(repeating: 0, count: players)
@@ -385,10 +434,10 @@ final class GuessGame {
         stage = .setup
     }
 
-    func answer(_ song: Song) {
+    func answer(_ choice: Quiz.Choice) {
         // A press meant for the page before isn't an answer.
-        guard stage == .playing, hasSound, elapsed > 0.4 else { return }
-        picked = song
+        guard stage == .playing, hasSound, !isListening, elapsed > 0.4 else { return }
+        picked = choice
         gained = isRight ? Quiz.points(after: elapsed) : 0
         reveal()
     }
@@ -414,6 +463,8 @@ final class GuessGame {
         scores[turn] += gained
         results.append(isRight)
         stage = .revealed
+        // On with the song, to hear how it goes.
+        if round?.phrase != nil { player?.play() }
         if !isLast { following = prepare(index + 1).map { (index + 1, $0) } }
     }
 
@@ -425,13 +476,26 @@ final class GuessGame {
         elapsed = 0
         hasSound = false
         isUnplayable = false
+        isListening = round?.phrase != nil
+        heard = 0
         stage = .playing
         let next = following?.index == new ? following?.player : prepare(new)
         following = nil
         player = next
         running = Task {
+            var next = next
             await play(next)
+            if !hasSound, !Task.isCancelled {
+                // Once more from the start, in case it only got stuck.
+                next?.pause()
+                next = prepare(new)
+                player = next
+                await play(next)
+            }
             guard !Task.isCancelled else { return }
+            if hasSound, let phrase = round?.phrase, let next { await listen(to: next, until: phrase.cut) }
+            guard !Task.isCancelled else { return }
+            isListening = false
             guard hasSound else {
                 isUnplayable = true
                 return reveal()
@@ -447,11 +511,23 @@ final class GuessGame {
     }
 
     private func prepare(_ index: Int) -> AVPlayer? {
-        guard let song = quiz?.rounds[index].answer, let path = song.streamPath, let url = client?.playerURL(path, format: song.format) else { return nil }
+        guard let round = quiz?.rounds[index], case let song = round.song, let path = song.streamPath, let url = client?.playerURL(path, format: song.format) else { return nil }
         let player = AVPlayer(url: url)
         // Past the introduction, where it's more itself.
-        if let length = song.duration, length > 75 { player.seek(to: CMTime(seconds: length * 0.3, preferredTimescale: 600)) }
+        if let phrase = round.phrase { player.seek(to: CMTime(seconds: phrase.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        else if let length = song.duration, length > 75 { player.seek(to: CMTime(seconds: length * 0.3, preferredTimescale: 600)) }
         return player
+    }
+
+    /// Stops just before the line, so none of it is given away.
+    private func listen(to player: AVPlayer, until cut: Double) async {
+        let limit = Date.now + 45
+        while !Task.isCancelled, Date.now < limit {
+            heard = player.currentTime().seconds
+            if heard >= cut - 0.12 { break }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        player.pause()
     }
 
     private func play(_ player: AVPlayer?) async {
@@ -459,7 +535,7 @@ final class GuessGame {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
         player.play()
-        for _ in 0..<240 {
+        for _ in 0..<160 {
             if player.timeControlStatus == .playing { return hasSound = true }
             if player.currentItem?.status == .failed || Task.isCancelled { return }
             try? await Task.sleep(for: .milliseconds(50))
@@ -490,7 +566,7 @@ struct GuessBanner: View {
                 Image(systemName: "questionmark").font(.system(size: 92, weight: .black)).frame(width: 110)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Guess the song").titleStyle(52)
-                    Text("A quiz made from your Library, for one to four players").font(.system(size: 28, weight: .medium)).opacity(0.8)
+                    Text("Or finish the lyric. Quizzes made from your Library, for one to four players").font(.system(size: 28, weight: .medium)).opacity(0.8)
                 }
                 Spacer()
                 HStack(spacing: -40) {

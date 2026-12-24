@@ -4,13 +4,14 @@
 Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo.
 Serves made-up albums of quiet test tones. Needs macOS's afconvert.
 """
-import base64, hashlib, json, math, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
+import base64, hashlib, json, math, os, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 3901
 TOKEN = "demo-session"
+ONLY = os.environ.get("ONLY_ALBUM")  # Deals shuffled songs from one album, to try the quiz with those.
 WORK = Path(tempfile.mkdtemp(prefix="aurral-mock-"))
 
 # Title, artist, year, [(sample rate, bit depth, seconds, format)]
@@ -346,6 +347,14 @@ LYRICS = {
     "2-0": {"synced": False, "lines": [{"value": v} for verse in range(1, 8) for v in
             (f"Verse {verse} of lyrics without timings", "Every line has the same weight", "Because nobody knows which is sung", "")]},
 }
+
+
+def words(track):
+    """Made-up words for some of the filler, timed to its half minute."""
+    album = int(track.split("-")[0])
+    if not 60 <= album < 140: return None
+    lines = ["Down the {} road at night", "Counting every {} light", "Someone left the {} on", "Now the {} days are gone", "Tell me what the {} knows", "Where the quiet {} goes", "I was only {} then", "Never {} again", "Hold the {} close to me", "Out beyond the {} sea"]
+    return {"synced": True, "lines": [{"start": 1000 + n * 2600, "value": line.format(WORDS[(album + n * 7) % 26].lower())} for n, line in enumerate(lines)]}
 
 
 def person(span):
@@ -795,6 +804,7 @@ class Handler(BaseHTTPRequestHandler):
             rows = [r for r in rows if f"song:song-key:{r['id']}" in STARRED]
         limit, skip = body.get("limit", 50), set(body.get("exclude") or [])
         if body.get("shuffle"):
+            if ONLY: rows = [r for r in rows if str(r["libraryAlbumId"]) == ONLY]
             rows = [r for r in rows if r["id"] not in skip]
             shown = random.sample(rows, min(limit, len(rows)))
             return self.reply(200, {"tracks": shown, "hasMore": len(rows) > limit})
@@ -889,7 +899,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.library(query)
         if path == "/lyrics":
             track = query.get("libraryTrackId")
-            return self.reply(500, {"error": "Lyrics broke"}) if track == "3-1" else self.reply(200, {"lyrics": LYRICS.get(track)})
+            return self.reply(500, {"error": "Lyrics broke"}) if track == "3-1" else self.reply(200, {"lyrics": LYRICS.get(track) or words(track)})
         if path == "/library/home":
             return self.home()
         if path == "/library/favorites/tracks":

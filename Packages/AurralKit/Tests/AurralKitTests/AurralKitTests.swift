@@ -79,7 +79,10 @@ import Testing
         let request = client.file("/library/stream/1/2", format: "flac").request
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer a+b&c")
         #expect(request.url?.query == nil)
-        #expect(client.imageRequest("https://elsewhere.example/a.jpg") == nil)
+        // Pictures from the web are fetched without the session.
+        let elsewhere = client.imageRequest("https://elsewhere.example/a.jpg")
+        #expect(elsewhere?.url?.host() == "elsewhere.example" && elsewhere?.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(client.imageRequest("//elsewhere.example/a.jpg") == nil && client.imageRequest("http://elsewhere.example/a.jpg") == nil)
     }
 
     @Test func undecodableFilesAreFetchedAsFLAC() {

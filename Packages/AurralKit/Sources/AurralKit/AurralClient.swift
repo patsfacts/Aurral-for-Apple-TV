@@ -151,8 +151,12 @@ public struct AurralClient: Sendable {
         return url(streamPath, query: query)
     }
 
-    /// Nil when the image isn't on this server.
+    /// Some of Discover's pictures come straight from the web. Those are
+    /// fetched without the session.
     public func imageRequest(_ path: String) -> URLRequest? {
+        if path.hasPrefix("https://"), !path.hasPrefix(server.url.absoluteString + "/") {
+            return URL(string: path).map { URLRequest(url: $0, timeoutInterval: 30) }
+        }
         guard let url = server.resolve(path) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 30)
         authorize(&request)
@@ -164,7 +168,7 @@ public struct AurralClient: Sendable {
     private func url(_ path: String, query: [String: String] = [:]) -> URL {
         var parts = URLComponents(string: server.url.absoluteString + "/api" + path)!
         if !query.isEmpty {
-            parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            parts.queryItems = (parts.queryItems ?? []) + query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
             // URLComponents leaves "+" alone, and servers read it as a space.
             parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
@@ -187,8 +191,8 @@ public struct AurralClient: Sendable {
         return request
     }
 
-    func post(_ path: String, _ body: some Encodable) async throws {
-        _ = try await data(for: request(path, method: "POST", body: JSONEncoder().encode(body)))
+    func post(_ path: String, _ body: some Encodable, timeout: TimeInterval = 30) async throws {
+        _ = try await data(for: request(path, method: "POST", body: JSONEncoder().encode(body), timeout: timeout))
     }
 
     func send<Response: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],

@@ -6,16 +6,18 @@ public struct Artist: Identifiable, Hashable, Sendable {
     public let imagePath: String?
     public let albumCount: Int?
     public let songCount: Int?
+    public let mbid: String?
     public let favoriteID: String?
     public let isFavorite: Bool
 
     public init(id: String, name: String, imagePath: String? = nil, albumCount: Int? = nil, songCount: Int? = nil,
-                favoriteID: String? = nil, isFavorite: Bool = false) {
+                mbid: String? = nil, favoriteID: String? = nil, isFavorite: Bool = false) {
         self.id = id
         self.name = name
         self.imagePath = imagePath ?? "/api/library/artists/\(id)/cover"
         self.albumCount = albumCount
         self.songCount = songCount
+        self.mbid = mbid
         self.favoriteID = favoriteID
         self.isFavorite = isFavorite
     }
@@ -142,7 +144,7 @@ public struct PlayReport: Codable, Equatable, Sendable {
     public let streamPath: String?
 
     public init(_ song: Song, playedAt: Date?) {
-        trackId = song.trackID ?? song.id
+        trackId = song.trackID ?? song.trackMBID ?? song.id
         title = song.title
         artist = song.artist
         album = song.album.isEmpty ? nil : song.album
@@ -159,9 +161,13 @@ public struct PlayReport: Codable, Equatable, Sendable {
 /// How the server names a thing when starring it.
 func favoriteID(_ kind: String, _ key: String?) -> String? {
     guard let key, !key.isEmpty else { return nil }
-    // As JavaScript's encodeURIComponent does it, except that colons stay.
+    return "\(kind):\(encoded(key))"
+}
+
+/// As JavaScript's encodeURIComponent does it, except that colons stay.
+func encoded(_ text: String) -> String {
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'():")
-    return key.addingPercentEncoding(withAllowedCharacters: allowed).map { "\(kind):\($0)" }
+    return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
 }
 
 // MARK: - Requests
@@ -269,6 +275,7 @@ struct ArtistWire: Decodable {
     let name: String?
     let sortName: String?
     let identityKey: String?
+    let mbid: String?
     let coverUrl: String?
     let albumCount: Int?
     let trackCount: Int?
@@ -276,7 +283,7 @@ struct ArtistWire: Decodable {
 
     var artist: Artist {
         Artist(id: id.value, name: name ?? sortName ?? "Unknown artist", imagePath: coverUrl, albumCount: albumCount, songCount: trackCount,
-               favoriteID: favoriteID("artist", identityKey), isFavorite: userFavorite ?? false)
+               mbid: mbid, favoriteID: favoriteID("artist", identityKey), isFavorite: userFavorite ?? false)
     }
 }
 
@@ -294,8 +301,10 @@ struct QueueTrackWire: Decodable {
     let libraryAlbumId: FlexibleID?
     let artworkUrl: String?
 
-    var song: Song {
-        Song(id: id.value, title: title, artist: artist, album: album, duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
+    var song: Song { song(id: id.value) }
+
+    func song(id listID: String) -> Song {
+        Song(id: listID, title: title, artist: artist, album: album, duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
              streamPath: streamPath, artworkPath: artworkUrl, trackID: id.value, albumID: libraryAlbumId?.value,
              artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
     }

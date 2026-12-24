@@ -18,16 +18,20 @@ struct ArtistScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 60) {
-                header
-                if let albums {
-                    if !topSongs.isEmpty { songs }
-                    Text("Albums").titleStyle(38).padding(.bottom, -26)
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(320), spacing: 40, alignment: .top), count: 5), spacing: 60) {
-                        ForEach(albums) { album in
-                            Button { openPage(.album(album)) } label: { Card(album, showsYear: true) }.buttonStyle(.borderless)
-                        }
+                ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
+                    PlayButtons(focus: $playIsFocused) { try await model.play(everything, shuffled: $0) }.disabled(albums?.isEmpty == true)
+                    if let id = artist.favoriteID { FavoriteButton(id: id, isListed: artist.isFavorite) }
+                    if let mbid = artist.mbid {
+                        Button("All releases") { openPage(.catalogArtist(CatalogArtist(id: mbid, name: artist.name, imagePath: artist.imagePath))) }
                     }
-                    .focusSection()
+                }
+                if let albums {
+                    if !topSongs.isEmpty { TopSongs(songs: topSongs) }
+                    if albums.isEmpty {
+                        ContentUnavailableView("Nothing downloaded yet", systemImage: "music.microphone", description: Text("Albums show up here as they arrive.")).frame(maxWidth: .infinity, minHeight: 400)
+                    } else {
+                        AlbumGrid(title: "Albums", items: albums, page: Page.album) { Card($0, showsYear: true) }
+                    }
                 } else if let error {
                     LoadFailure(title: "Couldn’t load this artist", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 400)
                 } else {
@@ -40,52 +44,6 @@ struct ArtistScreen: View {
         .background { Color.black.ignoresSafeArea() }
         .defaultFocus($playIsFocused, true)
         .task(id: attempt) { await load() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(artist.name).titleStyle(120).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: 1200, alignment: .leading)
-            Text(summary).font(.system(size: 30, weight: .medium)).foregroundStyle(.white.opacity(0.8))
-            HStack(spacing: 20) {
-                PlayButtons { try await model.play(everything, shuffled: $0) }
-                if let id = artist.favoriteID { FavoriteButton(id: id, isListed: artist.isFavorite) }
-            }
-            .focused($playIsFocused)
-            .padding(.top, 36)
-        }
-        .padding(.top, 100)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusSection()
-        .background(alignment: .topTrailing) {
-            Artwork(path: artist.imagePath, size: .large, cornerRadius: 0, placeholder: nil)
-                .frame(width: 1080, height: 1080)
-                .mask {
-                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .center)
-                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .clear, location: 0.6)], startPoint: .top, endPoint: .bottom))
-                }
-                .opacity(0.75)
-                .offset(x: 80, y: -120)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private var songs: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Top songs").titleStyle(38)
-            // Down each column, then across.
-            HStack(alignment: .top, spacing: 60) {
-                ForEach([0, 3], id: \.self) { column in
-                    VStack(spacing: 4) {
-                        ForEach(Array(topSongs.enumerated().dropFirst(column).prefix(3)), id: \.element.id) { index, song in
-                            SongButton(song: song, subtitle: song.album) { model.play(topSongs, from: index) }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, -28)
-        }
-        .focusSection()
     }
 
     private var summary: String {

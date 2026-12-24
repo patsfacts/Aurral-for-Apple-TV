@@ -7,7 +7,7 @@ public enum PlaybackError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .http(401): "You’ve been signed out. Sign in again to keep listening."
-        case .http(404): "The server couldn’t find this file."
+        case .http(404): "Aurral couldn’t find that song."
         case .http(let status): "The server couldn’t send this file (\(status))."
         case .unreadable: "This file couldn’t be played."
         }
@@ -20,6 +20,9 @@ actor TrackFileStore {
     private let session: URLSession
     private var downloads: [String: Task<URL, Error>] = [:]
     private var lastCleanup = 0
+
+    /// What the server says it sent beats what was expected.
+    private static let extensions = ["audio/flac": "flac", "audio/x-flac": "flac", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a"]
 
     /// Emptied once per launch: what a previous run left is no use without its queue.
     private static let root: URL = {
@@ -46,7 +49,8 @@ actor TrackFileStore {
                 try? FileManager.default.removeItem(at: temporary)
                 throw PlaybackError.http(status)
             }
-            let destination = folder.appending(path: "\(UUID().uuidString).\(item.fileExtension)")
+            let kind = Self.extensions[response.mimeType?.lowercased() ?? ""] ?? item.fileExtension
+            let destination = folder.appending(path: "\(UUID().uuidString).\(kind)")
             try FileManager.default.moveItem(at: temporary, to: destination)
             return destination
         }

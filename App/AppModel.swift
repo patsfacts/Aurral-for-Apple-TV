@@ -10,6 +10,10 @@ final class AppModel {
     let player = Player()
     let images = ImageStore()
     let favorites = Favorites()
+    /// What this account may add. Nothing, until the server says.
+    private(set) var abilities = Abilities()
+    /// Artists added since the app opened, and what that set downloading.
+    var followed: [String: DownloadPlan] = [:]
     @ObservationIgnored let plays = PlayReporter()
 
     /// What's queued, by where it streams from. The player only knows how to
@@ -66,6 +70,18 @@ final class AppModel {
         images.client = client
         favorites.reset(client)
         plays.use(client, session: session)
+        abilities = Abilities()
+        followed = [:]
+        refreshAbilities()
+    }
+
+    /// Asked each time the app comes forward, since an admin can change them.
+    func refreshAbilities() {
+        guard let session else { return }
+        Task {
+            guard let found = try? await load({ try await $0.abilities() }), session == self.session else { return }
+            abilities = found
+        }
     }
 
     /// Runs a library request, returning to sign-in if the session has ended.

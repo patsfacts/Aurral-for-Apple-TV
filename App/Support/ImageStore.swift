@@ -48,7 +48,7 @@ final class ImageStore {
 
     @concurrent
     nonisolated private static func load(_ request: URLRequest, pixels: Int) async -> CGImage? {
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await URLSession.shared.data(for: request, delegate: KeepsSession()),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }
@@ -58,5 +58,17 @@ final class ImageStore {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ] as CFDictionary)
+    }
+}
+
+/// Aurral sends some pictures elsewhere, and the session mustn't follow.
+nonisolated private final class KeepsSession: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        var request = request
+        let from = response.url
+        if request.url?.host() != from?.host() || request.url?.port != from?.port || request.url?.scheme != from?.scheme {
+            request.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        return request
     }
 }

@@ -5,7 +5,7 @@ import Testing
 /// Runs against Tools/mock_server.py when MOCK_SERVER is set.
 private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(ServerAddress.init)
 
-@Suite(.enabled(if: mock != nil)) struct LiveTests {
+@Suite(.enabled(if: mock != nil), .serialized) struct LiveTests {
     private func signedIn() async throws -> AurralClient {
         let client = AurralClient(server: mock!)
         _ = try await client.connect()
@@ -68,6 +68,7 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
 
     @Test func readsPlaylistsAndTheirSongs() async throws {
         let client = try await signedIn()
+        try await client.reset()
         let playlists = try await client.playlists()
         #expect(playlists.map(\.name) == ["Road trip", "Focus", "Weekly discovery"])
         #expect(playlists.map(\.isFlow) == [false, false, true] && playlists[2].songCount == 3)
@@ -99,10 +100,82 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(try await client.home().newest.first?.title == "Seamless")
     }
 
+    @Test func browsesDiscover() async throws {
+        let client = try await signedIn()
+        let home = try await client.recommendations()
+        // One without an id has no page to open.
+        #expect(home.artists.count == 7 && home.artists[0].name == "Paper Lanterns" && home.artists[0].genre == "Dream pop" && home.progress == nil)
+        #expect(home.releases.map(\.title) == ["Signal Fires", "Kitchen Songs", "Next Year's Record"])
+        let mine = try await client.madeForYou()
+        #expect(mine.mixes.count == 3 && mine.discoveries.map(\.name) == ["New to You"])
+        let explore = try #require(try await client.explore())
+        #expect(explore.suggested.count == 2 && explore.genres.count == 4 && explore.sections.map(\.name) == ["Essentials"])
+        #expect(try await client.explore(explore.moods[1])?.name == "Late night")
+        let charts = try await client.charts()
+        #expect(charts.songs?.name == "Top Worldwide" && charts.albums.map(\.title) == ["Coin Slot"] && charts.artists.count == 2)
+        let songs = try await client.open(explore.suggested[0]).songs
+        #expect(songs.map { $0.trackID != nil } == [false, true, false] && songs.allSatisfy(\.isPlayable))
+        // An id with a slash in it.
+        #expect(try await client.open(mine.mixes[2]).songs.count == 2)
+        let found = try await client.searchCatalog("lan")
+        #expect(found.artists.map(\.name) == ["Paper Lanterns"])
+    }
+
+    @Test func addsAnAlbumAndCancelsIt() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        #expect(try await client.abilities().followsArtists)
+        let artist = try await client.recommendations().artists[0]
+        let page = try await client.page(for: artist)
+        #expect(page.releases.first?.title == "Next Year's Record" && page.topSongs.count == 5 && page.similar.count == 4)
+        let album = try #require(page.releases.first { $0.title == "Slow Weather" })
+        #expect(try await client.status(of: album) == .absent)
+        #expect(try await client.tracks(on: album, status: .absent).allSatisfy { !$0.isOwned && $0.song.isPlayable })
+        try await client.request(album)
+        let queued = try await client.status(of: album)
+        #expect(queued.state == .queued && queued.canCancel && queued.total == 6)
+        try await client.cancelDownloads(albumID: try #require(queued.libraryID))
+        #expect(try await client.status(of: album).state == .cancelled)
+        // The chart doesn't say who made it, so that's looked up first.
+        try await client.request(try await client.charts().albums[0])
+        try await client.reset()
+    }
+
+    @Test func recognizesAlbumsAlreadyOwned() async throws {
+        let client = try await signedIn()
+        let owned = try #require(try await client.albums(sort: .newest).items.first)
+        let album = CatalogAlbum(id: try #require(owned.mbid), title: owned.title, artist: owned.artist)
+        let status = try await client.status(of: album)
+        #expect(status.state == .complete && status.libraryID == owned.id)
+        let tracks = try await client.tracks(on: album, status: status)
+        #expect(tracks.count == 3 && tracks.allSatisfy(\.isOwned) && tracks[2].song.streamPath == "/library/stream/1/1-2")
+    }
+
+    @Test func followsAnArtistAndAddsAPlaylist() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        let artist = try await client.recommendations().artists[0]
+        let plan = try await client.plan(for: artist)
+        #expect(plan.releases.count == 4 && plan.includesNewReleases)
+        #expect(try await client.status(of: artist) == ArtistStatus(isInLibrary: false, isFollowed: false))
+        #expect(try await client.follow(artist).releases.count == 4)
+        #expect(try await client.status(of: artist) == ArtistStatus(isInLibrary: true, isFollowed: true))
+        let playlist = try await client.madeForYou().discoveries[0]
+        #expect(try await client.open(playlist).libraryID == nil)
+        let saved = try await client.add(playlist)
+        #expect(try await client.open(playlist).libraryID == saved.libraryID)
+        try await client.reset()
+    }
+
     @Test func explainsWhatWentWrong() async throws {
         let client = AurralClient(server: mock!)
         await #expect(throws: AurralError.wrongCredentials) { try await client.signIn(username: "demo", password: "nope") }
         await #expect(throws: AurralError.sessionExpired) { try await client.tracks(albumID: "1") }
         await #expect(throws: AurralError.unreachable) { try await AurralClient(server: ServerAddress("localhost:1")!).connect() }
     }
+}
+
+private extension AurralClient {
+    /// Forgets everything added to the mock server.
+    func reset() async throws { try await post("/mock/reset", [String: String]()) }
 }

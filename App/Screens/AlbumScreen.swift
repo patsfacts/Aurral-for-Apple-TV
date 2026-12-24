@@ -14,45 +14,23 @@ struct AlbumScreen: View {
     @FocusState private var playIsFocused: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 130) {
-            details.frame(width: 540).focusSection()
-            trackList.focusSection()
-        }
-        .padding(.top, 90)
-        .background { ArtworkBackdrop(path: album.coverPath) }
-        .task(id: attempt) { await load() }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Artwork(path: album.coverPath, size: .large)
-                .frame(width: 540, height: 540)
-                .shadow(color: .black.opacity(0.4), radius: 40, y: 24)
-            Text(album.title).titleStyle(54).lineLimit(2).minimumScaleFactor(0.7).padding(.top, 36)
-            Text(summary).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
-            HStack(spacing: 12) {
-                Group {
-                    Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
-                    Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
-                }
-                .disabled(tracks?.contains(where: \.isPlayable) != true)
-                if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
-                if let id = album.artistID {
-                    Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
-                        .buttonBorderShape(.circle)
-                        .accessibilityLabel("Go to \(album.artist)")
-                }
+        CollectionPage(title: album.title, summary: summary, artworkPath: album.coverPath) {
+            Group {
+                Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+                Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
             }
-            .padding(.top, 28)
-        }
-    }
-
-    @ViewBuilder private var trackList: some View {
-        if let tracks {
-            ScrollView {
-                LazyVStack(spacing: 4) {
+            .disabled(tracks?.contains(where: \.isPlayable) != true)
+            if let id = album.favoriteID { FavoriteButton(id: id, isListed: album.isFavorite) }
+            if let id = album.artistID {
+                Button { openPage(.artist(Artist(id: id, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Go to \(album.artist)")
+            }
+        } list: {
+            if let tracks {
+                SongList {
                     ForEach(tracks) { track in
-                        if track.disc != tracks.first?.disc || hasDiscs, isFirstOnDisc(track, in: tracks) {
+                        if hasDiscs, isFirstOnDisc(track, in: tracks) {
                             Text("Disc \(track.disc)").font(.system(size: 25, weight: .semibold)).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 28).padding(.top, 16)
                         }
@@ -61,21 +39,13 @@ struct AlbumScreen: View {
                             .disabled(!track.isPlayable)
                     }
                 }
-                .padding(.vertical, 20)
-                .padding(.horizontal, 30)
+            } else if let error {
+                LoadFailure(title: "Couldn’t load this album", message: error) { attempt += 1 }
+            } else {
+                ProgressView()
             }
-            .scrollClipDisabled()
-        } else if let error {
-            ContentUnavailableView {
-                Label("Couldn’t load this album", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(error)
-            } actions: {
-                Button("Try again") { attempt += 1 }
-            }
-        } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .task(id: attempt) { await load() }
     }
 
     private func row(_ track: Track) -> some View {

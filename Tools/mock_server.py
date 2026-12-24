@@ -4,10 +4,10 @@
 Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo.
 Serves made-up albums of quiet test tones. Needs macOS's afconvert.
 """
-import json, math, random, re, struct, subprocess, sys, tempfile, wave, zlib
+import json, math, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 3901
 TOKEN = "demo-session"
@@ -33,6 +33,118 @@ PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-
 FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"])]
 
 
+# Music outside the library. Name, genre, and releases as title, kind, date.
+CATALOG = {
+    "Paper Lanterns": ("Dream pop", [("Slow Weather", "Album", "2019-03-08"), ("Hollow Moon", "Album", "2022-10-14"), ("Lamplight", "EP", "2016-05-20"),
+                                     ("Next Year's Record", "Album", "2027-02-19"), ("Tinder", "Single", "2022-08-01")]),
+    "Cold Harbor": ("Electronic", [("Signal Fires", "Album", "2026-11-20"), ("Broken Signal", "Album", "2018-01-26"), ("Needs a Look", "EP", "2014-09-09")]),
+    "The Long Field": ("Folk", [("Hedgerow", "Album", "2011-04-04"), ("Stone and Straw", "Album", "2015-06-12")]),
+    "Night Ferry": ("Jazz", [("Crossings", "Album", "2004-02-17"), ("Live at the Pier", "Album", "2008-07-01")]),
+    "Glass Arcade": ("Synth-pop", [("Coin Slot", "Album", "2021-09-03")]),
+    "Ada Voss": ("Singer-songwriter", [("Kitchen Songs", "Album", "2026-12-04")]),
+    "Low Tide": ("Ambient", [("Estuary", "Album", "1998-01-01")]),
+}
+SONGS = ["Opening", "A Longer Way Round", "Nobody Can Find This One", "Second Wind", "Interlude", "The Last Train Home"]
+TOPICS = [("genre-dream-pop", "Dream pop"), ("genre-electronic", "Electronic"), ("genre-jazz", "Jazz"), ("genre-folk", "Folk")]
+MOODS = [("mood-focus", "Focus"), ("mood-late-night", "Late night"), ("mood-sunday", "Sunday morning")]
+OWNED = len(ALBUMS)       # Anything after these was added while running.
+ADDED = {}                # Album mbid to its download.
+FOLLOWED, SAVED = set(), {}
+WAIT, STEP = 4, 2.5       # Seconds before a download starts, then for each song.
+
+
+def mbid(*names):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(names)))
+
+
+def catalog_albums():
+    return {mbid(a, t): (a, t, kind, date) for a, (_, releases) in CATALOG.items() for t, kind, date in releases}
+
+
+def library_mbids():
+    return {mbid(a[1], a[0]): i for i, a in enumerate(ALBUMS)}
+
+
+def start_download(album):
+    artist, title, _, date = catalog_albums()[album]
+    if album not in ADDED:
+        if artist not in ARTISTS:
+            ARTISTS.append(artist)
+        ALBUMS.append((title, artist, date[:4], [None] * len(SONGS)))
+        ADDED[album] = {"index": len(ALBUMS) - 1}
+    ADDED[album] |= {"start": time.time(), "cancelled": False}
+
+
+def refresh():
+    """Moves every download along, one song at a time."""
+    for album, job in ADDED.items():
+        title = ALBUMS[job["index"]][0]
+        songs = ALBUMS[job["index"]][3]
+        if job["cancelled"] or title in ("Broken Signal", "Needs a Look", "Next Year's Record"):
+            continue
+        done = max(0, int((time.time() - job["start"] - WAIT) / STEP))
+        for i in range(min(done, len(songs))):
+            songs[i] = (44100, 16, 30, "flac")
+
+
+def album_status(album):
+    job = ADDED[album]
+    title, _, _, songs = ALBUMS[job["index"]]
+    done, waited = sum(map(bool, songs)), time.time() - job["start"]
+    message = None
+    if done == len(songs): state = "complete"
+    elif job["cancelled"]: state = "cancelled"
+    elif title == "Next Year's Record": state = "unreleased"
+    elif waited < WAIT: state = "queued"
+    elif title == "Broken Signal" and waited > WAIT + STEP: state, message = "failed", "No download source could provide the missing tracks."
+    elif title == "Needs a Look" and waited > WAIT + STEP: state, message = "blocked", "Some tracks need review before they can be added to the library."
+    else: state = "downloading"
+    return {"libraryId": str(job["index"] + 1), "status": state, "counts": {"total": len(songs), "available": done},
+            "recovery": message and {"code": "x", "message": message, "action": "x"}, "canCancel": state in ("queued", "downloading")}
+
+
+def artist_card(name):
+    return {"id": mbid(name), "navigateTo": mbid(name), "name": name, "image": f"/api/artists/{mbid(name)}/image", "tags": [CATALOG[name][0]],
+            "matchedTags": [CATALOG[name][0]], "inLibrary": name in ARTISTS}
+
+
+def release_group(artist, title, kind, date):
+    return {"id": mbid(artist, title), "title": title, "first-release-date": date, "primary-type": kind, "secondary-types": [],
+            "coverUrl": None, "artist-credit": [{"name": artist, "artist": {"id": mbid(artist), "name": artist}}]}
+
+
+def catalog_song(artist, title, song, name="trackName"):
+    return {name: song, "artistName": artist, "albumName": title, "durationMs": 30000, "artworkUrl": None, "preview_url": None, "deezerAlbumId": None,
+            "artistMbid": mbid(artist), "albumMbid": mbid(artist, title), "trackMbid": mbid(artist, title, song), "owned": None}
+
+
+# Provider, id, name, description, songs: a library track id, or an artist outside it.
+BROWSE = [("mix", "on-repeat", "On Repeat", "Songs you've played most this month", ["1-0", "2-0", "3-3", "5-0"]),
+          ("mix", "rediscover", "Rediscover", "Old favorites", ["9-0", "12-0"]),
+          ("mix", "blend:a/b", "Sunday Blend", None, ["20-0", "21-0"]),
+          ("discovery", "new-to-you", "New to You", "Top songs from artists you might like", list(CATALOG)),
+          ("discovery", "dream-pop-essentials", "Dream Pop Essentials", None, ["Paper Lanterns", "7-0", "Glass Arcade"]),
+          ("discovery", "deep-focus", "Deep Focus", "Quiet, and mostly without words", ["Low Tide", "Cold Harbor", "8-0"]),
+          ("deezer", "3155776842", "Top Worldwide", None, ["Glass Arcade", "Ada Voss", "Cold Harbor"])]
+
+
+def browse_card(entry):
+    provider, i, name, about, tracks = entry
+    return {"provider": provider, "id": i, "name": name, "description": about, "curator": "Aurral", "trackCount": len(tracks),
+            "artworkUrl": f"/api/discover/playlists/{provider}/{quote(i, safe='')}/cover?v=1"}
+
+
+def browse_tracks(entry):
+    rows = []
+    for t in entry[4]:
+        if t in CATALOG:
+            rows.append(catalog_song(t, CATALOG[t][1][0][0], SONGS[0]))
+        else:
+            q = queue_track(t)
+            rows.append({"trackName": q["title"], "artistName": q["artist"], "albumName": q["album"], "durationMs": q["durationMs"], "artworkUrl": q["artworkUrl"], "owned": q})
+    return rows
+
+
 def samples(album, index):
     """One continuous tone per album, so a gap or click between tracks is audible."""
     tracks = ALBUMS[album][3]
@@ -43,7 +155,16 @@ def samples(album, index):
     return rate, depth, (int(peak * math.sin(2 * math.pi * hz * (start + i / rate))) for i in range(rate * seconds))
 
 
+MAKING = threading.Lock()
+
+
 def audio(album, index, kind):
+    # Two requests for the same song mustn't write the same file.
+    with MAKING:
+        return made_audio(album, index, kind)
+
+
+def made_audio(album, index, kind):
     path = WORK / f"{album if album < 4 else 4}-{index}.{kind}"
     if not path.exists():
         rate, depth, values = samples(album, index)
@@ -61,8 +182,8 @@ def audio(album, index, kind):
 
 
 def cover(album, side=600):
-    """Two-colour circles, different for each album."""
-    seed = zlib.crc32(ALBUMS[album][0].encode())
+    """Two-colour circles, different for each album or name."""
+    seed = zlib.crc32((album if isinstance(album, str) else ALBUMS[album][0]).encode())
     back, front = [bytes((seed >> s & 0x7F) + b for s in (0, 8, 16)) for b in (0x10, 0x70)]
     rows = bytearray()
     for y in range(side):
@@ -77,20 +198,22 @@ def cover(album, side=600):
 def album_row(i):
     title, artist, year, _ = ALBUMS[i]
     return {"id": i + 1, "title": title, "albumArtist": artist, "releaseDate": f"{year}-01-01",
-            "artistId": ARTISTS.index(artist) + 1, "identityKey": f"album-key:{i + 1}",
+            "artistId": ARTISTS.index(artist) + 1, "identityKey": f"album-key:{i + 1}", "releaseGroupMbid": mbid(artist, title),
             "userFavorite": f"album:album-key:{i + 1}" in STARRED,
             "coverUrl": f"/api/library/albums/{i + 1}/cover?v=1"}
 
 
 def artist_row(i):
     albums = [a for a in ALBUMS if a[1] == ARTISTS[i]]
-    return {"id": i + 1, "name": ARTISTS[i], "identityKey": f"artist-key:{i + 1}", "albumCount": len(albums),
+    return {"id": i + 1, "name": ARTISTS[i], "identityKey": f"artist-key:{i + 1}", "mbid": mbid(ARTISTS[i]), "albumCount": len(albums),
             "trackCount": sum(len(a[3]) for a in albums), "userFavorite": f"artist:artist-key:{i + 1}" in STARRED,
             "coverUrl": f"/api/library/artists/{i + 1}/cover?v=1"}
 
 
 def song_title(album, i):
     spec = ALBUMS[album][3][i]
+    if album >= OWNED:
+        return SONGS[i]
     if album >= 4:
         return f"{WORDS[album % 26]} Song {album - 3}"
     return f"Part {i + 1}, " + ("No file" if spec is None else f"{spec[0] / 1000:g} kHz {spec[3].upper()}")
@@ -110,6 +233,11 @@ def queue_track(track):
 
 def all_songs():
     return [q for a in range(len(ALBUMS)) for i in range(len(ALBUMS[a][3])) if (q := queue_track(f"{a + 1}-{i}"))]
+
+
+def album_rows():
+    """Newest first. Albums still waiting for their first song aren't listed."""
+    return [album_row(i) for i in [*range(len(ALBUMS) - 1, OWNED - 1, -1), *range(OWNED)] if any(ALBUMS[i][3])]
 
 
 def ordered(rows, sort, direction, name, artist, plays):
@@ -137,7 +265,7 @@ def track_row(album, i):
         "albumId": album + 1, "available": True, "format": spec[3], "durationMs": spec[2] * 1000,
         "quality": {"sampleRate": spec[0], "bitsPerSample": spec[1]}}]
     return {"id": f"{album + 1}-{i}", "title": song_title(album, i), "artistName": ALBUMS[album][1],
-            "albums": [{"albumId": album + 1, "discNumber": 1, "trackNumber": i + 1}], "files": files}
+            "mbid": mbid(ALBUMS[album][1], ALBUMS[album][0], song_title(album, i)), "albums": [{"albumId": album + 1, "discNumber": 1, "trackNumber": i + 1}], "files": files}
 
 
 # By track id. Anything else has none, and 3-1 fails.
@@ -184,6 +312,9 @@ class Handler(BaseHTTPRequestHandler):
         if TOKEN != (self.headers.get("Authorization") or "").removeprefix("Bearer "):
             return self.reply(401, {"error": "Unauthorized"})
         body = json.loads(body or b"{}")
+        refresh()
+        if (found := self.adding(path, body)) is not None:
+            return self.reply(*found)
         if path == "/library/tracks/queue":
             return self.queue(body)
         if path == "/library/favorites":
@@ -197,6 +328,138 @@ class Handler(BaseHTTPRequestHandler):
             PLAYS.append(body["trackId"])
             return self.reply(201, {"event": body})
         self.reply(200, {"success": True})
+
+    do_PUT = do_POST
+
+    def adding(self, path, body):
+        """Everything that adds music. Nil when the path is something else."""
+        if path == "/mock/reset":
+            del ALBUMS[OWNED:]
+            ARTISTS[:] = sorted({a[1] for a in ALBUMS})
+            PLAYLISTS[:] = [p for p in PLAYLISTS if p[0] not in SAVED.values()]
+            ADDED.clear(), FOLLOWED.clear(), SAVED.clear()
+            return 200, {}
+        if path == "/library/albums/lookup/batch":
+            known = library_mbids()
+            found = {}
+            for m in body["mbids"]:
+                if m in known:
+                    songs = ALBUMS[known[m]][3]
+                    done = sum(map(bool, songs))
+                    found[m] = {"inLibrary": True, "libraryAlbumId": str(known[m] + 1), "status": "available" if done == len(songs) else "partial",
+                                "trackCount": len(songs), "trackFileCount": done}
+            return 200, found
+        if path == "/library/albums/request":
+            if body["albumMbid"] not in catalog_albums() or body["artistMbid"] != mbid(body["artistName"]):
+                return 400, {"error": "Unknown album"}
+            print("requested", body["albumName"], flush=True)
+            start_download(body["albumMbid"])
+            return 201, {"success": True, "queued": True}
+        if match := re.fullmatch(r"/library/albums/(\d+)/cancel", path):
+            for job in ADDED.values():
+                if job["index"] == int(match[1]) - 1: job["cancelled"] = True
+            return 200, {"cancelledJobIds": [], "cleanupFailed": False}
+        if match := re.fullmatch(r"/library/artists/([a-f0-9-]{36})(/monitoring/preview)?", path):
+            name = next(n for n in CATALOG if mbid(n) == match[1])
+            wanted = [r for r in CATALOG[name][1] if r[1] != "Single"]
+            plan = {"monitored": True, "useDefault": True, "rules": {"newReleases": True, "catalog": "all", "types": ["album", "ep"]},
+                    "monitoring": {"queued": not match[2], "topTracks": [], "releases": [
+                        {"id": mbid(name, t), "title": t, "type": kind.lower() if kind == "Album" else kind, "secondaryTypes": [], "releaseDate": date,
+                         "existing": mbid(name, t) in ADDED} for t, kind, date in wanted]}}
+            time.sleep(1.5 if match[2] else 0.5)
+            if not match[2]:
+                print("following", name, flush=True)
+                FOLLOWED.add(match[1])
+                if name not in ARTISTS: ARTISTS.append(name)
+                for t, _, _ in wanted:
+                    if mbid(name, t) not in ADDED: start_download(mbid(name, t))
+            return 200, plan
+        if match := re.fullmatch(r"/discover/playlists/([^/]+)/([^/]+)/library", path):
+            entry = next(b for b in BROWSE if b[0] == match[1] and b[1] == unquote(match[2]))
+            if entry[1] not in SAVED:
+                SAVED[entry[1]] = f"saved-{len(SAVED)}"
+                PLAYLISTS.append((SAVED[entry[1]], entry[2], int(time.time() * 1000), [None if t in CATALOG else t for t in entry[4]]))
+            return 200, {"playlistId": SAVED[entry[1]], "name": entry[2], "alreadyAdded": False}
+
+    def discover(self, path, query):
+        """Everything to do with music outside the library. Nil when the path is something else."""
+        if path == "/auth/me":
+            return 200, {"user": {"id": 1, "username": "demo", "role": "user", "permissions": {
+                "accessPlaylists": True, "addArtist": True, "addAlbum": True, "changeMonitoring": True, "deleteAlbum": False}}, "expiresAt": None}
+        if path == "/discover/home":
+            fresh = sorted((c for c in catalog_albums().values() if c[3] > "2026"), key=lambda c: c[3])
+            return 200, {"discover": {"recommendations": [artist_card(n) for n in CATALOG] + [{"id": None, "navigateTo": None, "name": "No Id", "image": None, "tags": []}]},
+                         "status": {"isUpdating": False, "updateProgressMessage": None}, "recentReleases": [
+                             {"id": mbid(a, t), "releaseGroupMbid": mbid(a, t), "artistName": a, "artistMbid": mbid(a), "title": t, "albumName": t,
+                              "releaseDate": date, "albumType": kind, "coverUrl": f"/api/artists/release-group/{mbid(a, t)}/cover/image"} for a, t, kind, date in fresh]}
+        if path == "/discover/playlists/made-for-you":
+            return 200, {"mixes": [browse_card(b) for b in BROWSE if b[0] == "mix"], "discovery": [browse_card(BROWSE[3])], "canBridge": False}
+        if path == "/discover/playlists/explore":
+            topic = lambda t: {"id": t[0], "name": t[1], "image": None}
+            chosen = query.get("category")
+            cards = [browse_card(b) for b in BROWSE[4:6]]
+            return 200, {"name": dict(TOPICS + MOODS).get(chosen, "Explore"), "forYou": [] if chosen else cards, "genres": [topic(t) for t in TOPICS],
+                         "moods": [topic(t) for t in MOODS], "sections": [{"id": "essentials", "name": "Essentials", "total": 2, "playlists": cards},
+                                                                          {"id": "none", "name": "Nothing here", "total": 0, "playlists": []}]}
+        if path == "/discover/trending":
+            return 200, {"region": "US", "songs": {"playlistId": BROWSE[6][1], "playlistName": BROWSE[6][2], "libraryPlaylistId": None, "items": browse_tracks(BROWSE[6])},
+                         "albums": [{"key": "a", "name": "Coin Slot", "artistName": "Glass Arcade", "artworkUrl": None, "releaseDate": "2021-09-03",
+                                     "mbid": mbid("Glass Arcade", "Coin Slot"), "artistMbid": None},
+                                    {"key": "b", "name": "Unmatched", "artistName": "Who Knows", "artworkUrl": None, "releaseDate": None, "mbid": None, "artistMbid": None}],
+                         "artists": [{"key": n, "name": n, "imageUrl": None, "fans": 1, "mbid": mbid(n)} for n in ("Glass Arcade", "Ada Voss")], "genres": []}
+        if match := re.fullmatch(r"/discover/playlists/([^/]+)/([^/]+)(/cover)?", path):
+            entry = next((b for b in BROWSE if b[0] == match[1] and b[1] == unquote(match[2])), None)
+            if entry is None: return 404, {"error": "Failed to load playlist", "message": "Playlist not found"}
+            if match[3]: return 200, cover(entry[2]), "image/png"
+            return 200, browse_card(entry) | {"tracks": browse_tracks(entry), "libraryPlaylistId": SAVED.get(entry[1])}
+        if path == "/search/unified":
+            text = query["q"].lower()
+            return 200, {"query": text, "status": "ok", "top": None, "labels": [],
+                         "artists": [artist_card(n) | {"type": "artist"} for n in CATALOG if text in n.lower()],
+                         "albums": [{"type": "album", "id": m, "title": t, "artistName": a, "artistMbid": mbid(a), "releaseDate": date, "primaryType": kind, "coverUrl": None,
+                                     "inLibrary": m in ADDED} for m, (a, t, kind, date) in catalog_albums().items() if text in t.lower()],
+                         "tracks": [{"title": s, "artistName": a, "albumTitle": t, "albumMbid": m, "artistMbid": mbid(a), "trackMbid": mbid(a, t, s), "durationMs": 30000,
+                                     "coverUrl": None, "inLibrary": False} for m, (a, t, _, _) in catalog_albums().items() for s in SONGS if text in s.lower()][:12]}
+        if path == "/library/downloads/state":
+            busy = []
+            for m, job in ADDED.items():
+                if album_status(m)["status"] == "downloading":
+                    title, artist, _, songs = ALBUMS[job["index"]]
+                    busy.append({"mbid": None, "artistName": artist, "trackName": SONGS[sum(map(bool, songs))], "albumMbid": m, "albumName": title, "status": "downloading"})
+            return 200, {"albums": [], "artists": [], "tracks": busy, "issues": []}
+        if match := re.fullmatch(r"/library/albums/(\d+)/status", path):
+            m = next((m for m, job in ADDED.items() if job["index"] == int(match[1]) - 1), None)
+            return (200, album_status(m)) if m else (404, {"error": "Album was not found in the library"})
+        if match := re.fullmatch(r"/library/lookup/([a-f0-9-]{36})", path):
+            return 200, {"libraryArtistId": next((str(i + 1) for i, n in enumerate(ARTISTS) if mbid(n) == match[1]), None)}
+        if match := re.fullmatch(r"/library/artists/([a-f0-9-]{36})/monitoring", path):
+            return 200, {"added": match[1] in map(mbid, ARTISTS), "monitored": match[1] in FOLLOWED, "useDefault": True, "rules": None}
+        if match := re.fullmatch(r"/artists/release-group/([a-f0-9-]{36})(/tracks|/cover/image)?", path):
+            known = library_mbids()
+            if match[1] in catalog_albums():
+                artist, title, kind, date = catalog_albums()[match[1]]
+                names = SONGS
+            elif match[1] in known:
+                title, artist, date, songs = ALBUMS[known[match[1]]]
+                kind, names = "Album", [song_title(known[match[1]], i) for i in range(len(songs))]
+            else:
+                return 404, {"error": "Release not found"}
+            if match[2] == "/cover/image": return 200, cover(title), "image/png"
+            if match[2]:
+                return 200, [{"id": mbid(artist, title, n), "mbid": mbid(artist, title, n), "title": n, "trackNumber": i + 1, "discNumber": 1, "length": 30000,
+                              "credits": [{"name": artist}]} for i, n in enumerate(names)]
+            return 200, release_group(artist, title, kind, date)
+        if match := re.fullmatch(r"/artists/([a-f0-9-]{36})(/image)?", path):
+            name = next((n for n in [*CATALOG, *ARTISTS] if mbid(n) == match[1]), None)
+            if name is None: return 404, {"error": "Not found"}
+            if match[2]: return 200, cover(name), "image/png"
+            releases = CATALOG.get(name, ("", []))[1]
+            top = [(t, s) for t, _, _ in releases for s in SONGS[:3]][:5]
+            return 200, {"id": match[1], "name": name, "images": [], "topTracks": [
+                {"id": mbid(name, t, s), "title": s, "duration_ms": 30000, "album": t, "albumMbid": mbid(name, t), "trackMbid": mbid(name, t, s),
+                 "artworkUrl": f"/api/artists/release-group/{mbid(name, t)}/cover/image", "preview_url": None} for t, s in top],
+                "similar": [{"id": mbid(n), "name": n, "image": None, "match": 80} for n in CATALOG if n != name][:4],
+                "release-groups": [release_group(name, *r) for r in releases]}
 
     def queue(self, body):
         rows = all_songs()
@@ -215,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"tracks": rows[start:start + limit], "hasMore": start + limit < len(rows)})
 
     def home(self):
-        rows = [album_row(i) for i in range(len(ALBUMS))]
+        rows = album_rows()
         rail = lambda sort: [r["id"] for r in ordered(rows, sort, "asc", lambda r: r["title"], lambda r: r["albumArtist"], album_plays)[:20]]
         played = [r["id"] for r in ordered(rows, "played", "asc", None, None, album_plays) if album_plays(r)[0]][:20]
         plays = [r["id"] for r in ordered(rows, "plays", "asc", None, None, album_plays) if album_plays(r)[0]][:20]
@@ -259,6 +522,13 @@ class Handler(BaseHTTPRequestHandler):
                                     "appVersion": "mock", "api": {"version": 2, "features": []}})
         if TOKEN not in (query.get("token"), (self.headers.get("Authorization") or "").removeprefix("Bearer ")):
             return self.reply(401, {"error": "Unauthorized"})
+        refresh()
+        if (found := self.discover(path, query)) is not None:
+            return self.reply(*found)
+        if path == "/previews":
+            if "Nobody" in query["trackName"]:
+                return self.reply(404, b"")
+            return self.file(audio(4, 0, "m4a"), "audio/mp4")
         if path == "/library":
             return self.library(query)
         if path == "/lyrics":
@@ -298,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
         kind, page, size = query["kind"], int(query.get("page", 1)), int(query["pageSize"])
         order = query.get("sort"), query.get("direction")
         if kind == "albums":
-            rows = [album_row(i) for i in range(len(ALBUMS))]
+            rows = album_rows()
             if artist := query.get("artistId"):
                 rows = [r for r in rows if str(r["artistId"]) == artist]
             rows = ordered(rows, *order, lambda r: r["title"], lambda r: r["albumArtist"], album_plays)

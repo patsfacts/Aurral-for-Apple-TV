@@ -1,0 +1,462 @@
+import AurralKit
+import SwiftUI
+
+/// An album from outside the library, followed until it's in.
+struct CatalogAlbumScreen: View {
+    let album: CatalogAlbum
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+    @State private var tracks: [CatalogTrack]?
+    @State private var status: AlbumStatus?
+    @State private var error: String?
+    @State private var failure: String?
+    @State private var isAsking = false
+    @State private var isCancelling = false
+    @State private var hasJustArrived = false
+    @State private var attempt = 0
+    @FocusState private var playIsFocused: Bool
+
+    var body: some View {
+        CollectionPage(title: album.title, summary: summary, note: note, artworkPath: album.coverPath) {
+            Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused).disabled(tracks?.isEmpty != false)
+            if let status, status.state == .complete || status.isMoving || model.abilities.addsAlbums {
+                Button { act(on: status) } label: { label(for: status) }
+            }
+            Button { play(shuffled: true) } label: { RoundIcon(symbol: "shuffle") }
+                .buttonBorderShape(.circle).accessibilityLabel("Shuffle").disabled(tracks?.isEmpty != false)
+            if let artist = album.artistMBID {
+                Button { openPage(.catalogArtist(CatalogArtist(id: artist, name: album.artist))) } label: { RoundIcon(symbol: "music.microphone") }
+                    .buttonBorderShape(.circle).accessibilityLabel("Go to \(album.artist)")
+            }
+        } list: {
+            if let tracks, !tracks.isEmpty {
+                SongList { ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in row(track, at: index) } }
+            } else if tracks != nil {
+                ContentUnavailableView("No songs listed yet", systemImage: "music.note.list")
+            } else if let error {
+                LoadFailure(title: "Couldn’t load this album", message: error) { attempt += 1 }
+            } else {
+                ProgressView()
+            }
+        }
+        .failureAlert("That didn’t work", $failure)
+        .confirmationDialog("Stop downloading \(album.title)?", isPresented: $isCancelling, titleVisibility: .visible) {
+            Button("Cancel downloads", role: .destructive) { cancel() }
+            Button("Keep downloading", role: .cancel) {}
+        } message: {
+            Text("Songs that are already here stay in your library.")
+        }
+        .task(id: attempt) { await load() }
+        .task(id: status?.isMoving) {
+            while status?.isMoving == true {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                await refresh()
+            }
+        }
+    }
+
+    private func row(_ track: CatalogTrack, at index: Int) -> some View {
+        Button { play(from: index) } label: {
+            HStack(spacing: 30) {
+                Group {
+                    if model.isCurrent(track.song) {
+                        PlayingBars(isPlaying: model.player.isPlaying)
+                    } else {
+                        Text(track.number > 0 ? "\(track.number)" : "–").opacity(0.6).monospacedDigit()
+                    }
+                }
+                .frame(width: 44)
+                Text(track.song.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if status?.state != .complete {
+                    if track.isOwned {
+                        Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).opacity(0.7).accessibilityLabel("Downloaded")
+                    } else if track.isDownloading {
+                        ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+                    }
+                }
+                if let duration = track.song.duration { Text(duration.clock).font(.system(size: 25)).opacity(0.6).monospacedDigit() }
+            }
+            .font(.system(size: 29, weight: .medium))
+            .frame(height: 80)
+        }
+        .buttonStyle(RowButtonStyle())
+        .disabled(!track.song.isPlayable)
+    }
+
+    // MARK: Words
+
+    private var summary: String {
+        var parts = [album.artist, album.year].compactMap(\.self).filter { !$0.isEmpty }
+        if let tracks, !tracks.isEmpty { parts.append(tracks.map(\.song).summary) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var note: String {
+        guard let status else { return " " }
+        let left = status.total - status.available
+        switch status.state {
+        case .complete: return hasJustArrived ? "Added just now" : " "
+        case .queued: return "Aurral is looking for it. You can still play it."
+        case .downloading: return "\(left.songs) left. You can still play it."
+        case .partial: return "\(status.available) of \(status.total.songs) are in your library."
+        case .failed, .blocked: return status.message ?? "Aurral couldn’t get this album."
+        case .cancelled: return "Downloads cancelled. You can still play it."
+        case .unreleased: return "Aurral will look for it when it comes out."
+        case .absent, .missing:
+            if let release = album.release, album.isUpcoming() { return "Comes out \(release.formatted(date: .long, time: .omitted))." }
+            return "Not in your library. You can still play it."
+        }
+    }
+
+    @ViewBuilder private func label(for status: AlbumStatus) -> some View {
+        if isAsking {
+            Label("Requesting…", systemImage: "clock")
+        } else {
+            switch status.state {
+            case .absent, .missing, .cancelled: Label("Add to Library", systemImage: "plus")
+            case .queued: Label("Requested", systemImage: "clock")
+            case .downloading: Label("Downloading \(status.available) of \(status.total)", systemImage: "arrow.down.circle")
+            case .complete: Label("In your library", systemImage: "checkmark")
+            case .failed: Label("Try again", systemImage: "arrow.clockwise")
+            case .partial: Label("Get missing songs", systemImage: "arrow.down.circle")
+            case .blocked: Label("Needs attention", systemImage: "exclamationmark.circle")
+            case .unreleased: Label(album.release.map { "Out \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "Not out yet", systemImage: "calendar")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func act(on status: AlbumStatus) {
+        guard !isAsking else { return }
+        switch status.state {
+        case .absent, .missing, .cancelled, .failed, .partial: request()
+        case .queued, .downloading:
+            if status.canCancel { isCancelling = true } else { failure = "Only the person who asked for this album can cancel it." }
+        case .complete:
+            if let id = status.libraryID {
+                openPage(.album(Album(id: id, title: album.title, artist: album.artist, releaseDate: album.releaseDate, coverPath: album.coverPath, mbid: album.id)))
+            }
+        case .blocked: failure = "\(status.message ?? "This album needs a decision.") Open Aurral on your phone or computer to sort it out."
+        case .unreleased: failure = note
+        }
+    }
+
+    private func request() {
+        isAsking = true
+        Task {
+            defer { isAsking = false }
+            do {
+                try await model.load { try await $0.request(album) }
+                await refresh()
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+
+    private func cancel() {
+        guard let id = status?.libraryID else { return }
+        Task {
+            do {
+                try await model.load { try await $0.cancelDownloads(albumID: id) }
+                await refresh()
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+
+    private func play(from index: Int = 0, shuffled: Bool = false) {
+        guard let tracks, tracks.indices.contains(index) else { return }
+        // Play and Shuffle start over, but choosing the song that's on opens it.
+        if index > 0 || !playIsFocused, !shuffled, model.isCurrent(tracks[index].song) { return openPage(.player) }
+        model.play(tracks.map(\.song), from: index, shuffled: shuffled)
+        openPage(.player)
+    }
+
+    // MARK: Loading
+
+    private func load() async {
+        guard tracks == nil else { return await refresh() }
+        error = nil
+        do {
+            // Not knowing the status only hides the button.
+            let found = try? await model.load { try await $0.status(of: album) }
+            try Task.checkCancellation()
+            status = found
+            tracks = try await model.load { try await $0.tracks(on: album, status: found ?? .absent) }
+            playIsFocused = true
+        } catch is CancellationError {
+        } catch {
+            self.error = error.explanation
+        }
+    }
+
+    private func refresh() async {
+        guard let new = try? await model.load({ try await $0.status(of: album) }), !Task.isCancelled else { return }
+        let old = status
+        if old?.isMoving == true, new.state == .complete { hasJustArrived = true }
+        status = new
+        guard new != old || new.state == .downloading else { return }
+        if let found = try? await model.load({ try await $0.tracks(on: album, status: new) }), !Task.isCancelled { tracks = found }
+    }
+}
+
+/// An artist, whether or not they're in the library, with everything they've released.
+struct CatalogArtistScreen: View {
+    let artist: CatalogArtist
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+    @State private var page: CatalogArtistPage?
+    @State private var status: ArtistStatus?
+    @State private var error: String?
+    @State private var failure: String?
+    @State private var isAdding = false
+    @State private var attempt = 0
+    @FocusState private var playIsFocused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 60) {
+                ArtistHeader(name: artist.name, summary: summary, imagePath: artist.imagePath) {
+                    if page?.topSongs.isEmpty == false {
+                        Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+                    }
+                    addButton
+                }
+                if let page {
+                    if !page.topSongs.isEmpty { TopSongs(songs: Array(page.topSongs.prefix(6))) }
+                    let albums = page.releases.filter { !$0.isShort }, short = page.releases.filter(\.isShort)
+                    if !albums.isEmpty { AlbumGrid(title: "Albums", items: albums, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
+                    if !short.isEmpty { AlbumGrid(title: "EPs and singles", items: short, page: Page.catalogAlbum) { Card($0, showsYear: true) } }
+                    if !page.similar.isEmpty { Shelf(title: "Similar artists", items: page.similar, page: Page.catalogArtist) { Card($0) } }
+                    if page.topSongs.isEmpty, page.releases.isEmpty {
+                        ContentUnavailableView("Nothing listed for this artist", systemImage: "music.microphone").frame(maxWidth: .infinity, minHeight: 400).focusable()
+                    }
+                } else if let error {
+                    LoadFailure(title: "Couldn’t load this artist", message: error) { attempt += 1 }.frame(maxWidth: .infinity, minHeight: 400)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 400)
+                }
+            }
+            .padding(.bottom, 60)
+        }
+        .scrollClipDisabled()
+        .background { Color.black.ignoresSafeArea() }
+        .failureAlert("Couldn’t add \(artist.name)", $failure)
+        .task(id: attempt) { await load() }
+    }
+
+    @ViewBuilder private var addButton: some View {
+        if let status {
+            if status.isFollowed || status.isInLibrary && !model.abilities.followsArtists {
+                Button("In your library", systemImage: "checkmark") { openLibrary() }
+            } else if model.abilities.followsArtists {
+                Button(status.isInLibrary ? "Get everything" : "Add to Library", systemImage: status.isInLibrary ? "arrow.down.circle" : "plus") { openPage(.follow(artist)) }
+            } else if model.abilities.addsArtists {
+                Button(isAdding ? "Adding…" : "Add to Library", systemImage: "plus") { add() }
+            }
+        }
+    }
+
+    private var summary: String {
+        guard let status else { return artist.genre ?? " " }
+        if let plan = model.followed[artist.id], !plan.releases.isEmpty {
+            return "In your library. \(plan.releases.count) \(plan.releases.count == 1 ? "release" : "releases") requested."
+        }
+        return status.isInLibrary ? "In your library." : "Not in your library. You can still play their music."
+    }
+
+    private func play() {
+        guard let songs = page?.topSongs else { return }
+        model.play(songs)
+        openPage(.player)
+    }
+
+    private func openLibrary() {
+        Task {
+            do {
+                let found = try await model.load { try await $0.libraryArtist(for: artist) }
+                if let found { openPage(.artist(found)) }
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+
+    /// For accounts that can list an artist but not start their downloads.
+    private func add() {
+        guard !isAdding else { return }
+        isAdding = true
+        Task {
+            defer { isAdding = false }
+            do {
+                try await model.load { try await $0.add(artist) }
+                status = try await model.load { try await $0.status(of: artist) }
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+
+    private func load() async {
+        // Runs again on coming Back, perhaps from adding them.
+        let isFirst = page == nil
+        error = nil
+        do {
+            if let found = try? await model.load({ try await $0.status(of: artist) }) { status = found }
+            guard isFirst else { return }
+            page = try await model.load { try await $0.page(for: artist) }
+            playIsFocused = true
+        } catch is CancellationError {
+        } catch {
+            self.error = error.explanation
+        }
+    }
+}
+
+/// Says what adding an artist downloads, before anything does.
+struct FollowScreen: View {
+    let artist: CatalogArtist
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+    @Environment(\.dismiss) private var dismiss
+    @State private var plan: DownloadPlan?
+    @State private var error: String?
+    @State private var failure: String?
+    @State private var isAdding = false
+    @State private var attempt = 0
+    @FocusState private var addIsFocused: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 120) {
+            VStack(alignment: .leading, spacing: 0) {
+                Artwork(path: artist.imagePath, size: .grid, cornerRadius: 100, placeholder: "music.microphone").frame(width: 200)
+                Text("Add \(artist.name)?").titleStyle(76).lineLimit(3).minimumScaleFactor(0.6).padding(.top, 40)
+                Text(plan?.summary ?? (error == nil ? "Checking releases…" : " ")).font(.system(size: 30, weight: .medium)).padding(.top, 24)
+                if plan?.includesNewReleases == true {
+                    Text("New releases will download when they come out.").font(.system(size: 28)).foregroundStyle(.secondary).padding(.top, 12)
+                }
+                HStack(spacing: 20) {
+                    if let plan {
+                        Button(isAdding ? "Adding…" : plan.isEmpty ? "Add" : "Add and download") { add() }.focused($addIsFocused)
+                    }
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                .padding(.top, 40)
+            }
+            .frame(width: 720, alignment: .leading)
+            .frame(maxHeight: .infinity)
+            .focusSection()
+            releases
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .glassEffect(.regular, in: .rect(cornerRadius: 48))
+                .focusSection()
+        }
+        .background { ArtworkBackdrop(path: artist.imagePath, shade: 0.8) }
+        .failureAlert("Couldn’t add \(artist.name)", $failure)
+        .task(id: attempt) { await load() }
+    }
+
+    @ViewBuilder private var releases: some View {
+        if let plan, !plan.releases.isEmpty {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("What will download").titleStyle(48).padding(.horizontal, 28)
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(plan.releases) { album in
+                            Button { openPage(.catalogAlbum(album)) } label: {
+                                HStack(spacing: 26) {
+                                    Artwork(path: album.coverPath, size: .grid, cornerRadius: 8).frame(width: 72)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(album.title).font(.system(size: 29, weight: .medium)).lineLimit(1)
+                                        Text([album.kindName, album.year].compactMap(\.self).joined(separator: " · ")).font(.system(size: 24)).opacity(0.65)
+                                    }
+                                    Spacer()
+                                }
+                                .frame(height: 96)
+                            }
+                            .buttonStyle(RowButtonStyle())
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                }
+                .padding(.horizontal, -20)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 50)
+        } else if plan != nil {
+            ContentUnavailableView("Nothing to download right now", systemImage: "checkmark.circle")
+        } else if let error {
+            LoadFailure(title: "Couldn’t check their releases", message: error) { attempt += 1 }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func add() {
+        guard !isAdding else { return }
+        isAdding = true
+        Task {
+            defer { isAdding = false }
+            do {
+                model.followed[artist.id] = try await model.load { try await $0.follow(artist) }
+                dismiss()
+            } catch is CancellationError {
+            } catch {
+                failure = error.explanation
+            }
+        }
+    }
+
+    private func load() async {
+        guard plan == nil else { return }
+        error = nil
+        do {
+            plan = try await model.load { try await $0.plan(for: artist) }
+            addIsFocused = true
+        } catch is CancellationError {
+        } catch {
+            self.error = error.explanation
+        }
+    }
+}
+
+extension CatalogAlbum {
+    var isShort: Bool { ["ep", "single"].contains(kind?.lowercased()) }
+
+    var kindName: String? {
+        switch kind?.lowercased() {
+        case nil, "": nil
+        case "ep": "EP"
+        case let kind?: kind.capitalized
+        }
+    }
+}
+
+extension DownloadPlan {
+    var isEmpty: Bool { releases.isEmpty && songCount == 0 }
+
+    /// Such as "This downloads 8 releases: 4 albums and 4 EPs."
+    var summary: String {
+        var parts: [String] = []
+        for (kind, one, many) in [("album", "album", "albums"), ("ep", "EP", "EPs"), ("single", "single", "singles")] {
+            let count = releases.count { $0.kind?.lowercased() == kind }
+            if count > 0 { parts.append("\(count) \(count == 1 ? one : many)") }
+        }
+        let known = releases.count { ["album", "ep", "single"].contains($0.kind?.lowercased()) }
+        if known < releases.count { parts.append("\(releases.count - known) other") }
+        if songCount > 0 { parts.append("\(songCount) top \(songCount == 1 ? "song" : "songs")") }
+        guard !parts.isEmpty else { return "Nothing downloads right now." }
+        return "This downloads " + parts.formatted(.list(type: .and)) + "."
+    }
+}

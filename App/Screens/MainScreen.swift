@@ -8,15 +8,22 @@ enum Page: Hashable {
     case album(Album)
     case artist(Artist)
     case playlist(Playlist)
+    case catalogAlbum(CatalogAlbum)
+    case catalogArtist(CatalogArtist)
+    case follow(CatalogArtist)
+    case browse(BrowsePlaylist)
+    case topic(Topic)
     case player
     case lyrics
     case panel(PlayerPanel)
 }
 
 struct MainScreen: View {
-    private enum Place: Hashable { case search, nowPlaying, library, artists, albums, songs, playlists, favorites, settings }
+    private enum Place: Hashable { case search, nowPlaying, library, artists, albums, songs, playlists, favorites, discover, settings }
 
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
     @State private var place = Place.library
     @State private var navigator = Navigator()
 
@@ -27,6 +34,11 @@ struct MainScreen: View {
                 case .album(let album): AlbumScreen(album: album).playingStatus()
                 case .artist(let artist): ArtistScreen(artist: artist).playingStatus()
                 case .playlist(let playlist): PlaylistScreen(playlist: playlist).playingStatus()
+                case .catalogAlbum(let album): CatalogAlbumScreen(album: album).playingStatus()
+                case .catalogArtist(let artist): CatalogArtistScreen(artist: artist).playingStatus()
+                case .follow(let artist): FollowScreen(artist: artist)
+                case .browse(let playlist): BrowsePlaylistScreen(playlist: playlist).playingStatus()
+                case .topic(let topic): TopicScreen(topic: topic).playingStatus()
                 case .player: NowPlayingScreen()
                 case .lyrics: LyricsScreen()
                 case .panel(let panel): PlayerPanelScreen(panel: panel)
@@ -35,6 +47,7 @@ struct MainScreen: View {
         }
         .environment(\.openPage, OpenPage(navigator: navigator))
         .onPlayPauseCommand { player.togglePlayPause() }
+        .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
     }
 
     private var tabs: some View {
@@ -51,6 +64,7 @@ struct MainScreen: View {
             }
             // On their own, these would be listed above the section.
             TabSection {
+                Tab("Discover", systemImage: "safari", value: Place.discover) { DiscoverScreen() }
                 Tab("Settings", systemImage: "gearshape", value: Place.settings) { SettingsScreen() }
             }
         }

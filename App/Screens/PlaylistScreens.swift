@@ -108,52 +108,34 @@ struct PlaylistScreen: View {
     @FocusState private var playIsFocused: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 130) {
-            VStack(alignment: .leading, spacing: 0) {
-                Artwork(path: playlist.artworkPath, size: .large).frame(width: 540, height: 540).shadow(color: .black.opacity(0.4), radius: 40, y: 24)
-                Text(playlist.name).titleStyle(54).lineLimit(2).minimumScaleFactor(0.7).padding(.top, 36)
-                Text(summary).font(.system(size: 29, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
-                HStack(spacing: 20) {
-                    Button("Play", systemImage: "play.fill") { play() }
-                    Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
-                }
-                .focused($playIsFocused)
-                .disabled(songs?.contains(where: \.isPlayable) != true)
-                .padding(.top, 28)
+        CollectionPage(title: playlist.name, summary: summary, artworkPath: playlist.artworkPath) {
+            Group {
+                Button("Play", systemImage: "play.fill") { play() }
+                Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
             }
-            .frame(width: 540)
-            .focusSection()
-            list.focusSection()
-        }
-        .padding(.top, 90)
-        .background { ArtworkBackdrop(path: playlist.artworkPath) }
-        .task(id: attempt) { await load() }
-    }
-
-    @ViewBuilder private var list: some View {
-        if let songs, !songs.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 4) {
+            .focused($playIsFocused)
+            .disabled(songs?.contains(where: \.isPlayable) != true)
+        } list: {
+            if let songs, !songs.isEmpty {
+                SongList {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                         SongButton(song: song) { model.play(songs, from: index) }
                     }
                 }
-                .padding(.vertical, 20)
-                .padding(.horizontal, 30)
+            } else if songs != nil {
+                ContentUnavailableView("No songs yet", systemImage: "music.note.list")
+            } else if let error {
+                LoadFailure(title: "Couldn’t load this playlist", message: error) { attempt += 1 }
+            } else {
+                ProgressView()
             }
-            .scrollClipDisabled()
-        } else if songs != nil {
-            ContentUnavailableView("No songs yet", systemImage: "music.note.list")
-        } else if let error {
-            LoadFailure(title: "Couldn’t load this playlist", message: error) { attempt += 1 }
-        } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .task(id: attempt) { await load() }
     }
 
     private var summary: String {
         guard let songs, !songs.isEmpty else { return playlist.isFlow ? "Flow" : "Playlist" }
-        return "\(songs.count.songs), \(songs.length)"
+        return songs.summary
     }
 
     private func play(shuffled: Bool = false) {
@@ -162,15 +144,23 @@ struct PlaylistScreen: View {
         openPage(.player)
     }
 
+    /// Keeps up while songs are still downloading, for as long as the page shows.
     private func load() async {
-        guard songs == nil else { return }
         error = nil
-        do {
-            songs = try await model.load { try await $0.songs(in: playlist) }
-            playIsFocused = true
-        } catch is CancellationError {
-        } catch {
-            self.error = error.explanation
+        while songs?.allSatisfy(\.isPlayable) != true {
+            do {
+                let found = try await model.load { try await $0.songs(in: playlist) }
+                let couldPlay = songs?.contains(where: \.isPlayable) == true
+                if found != songs { songs = found }
+                if !couldPlay { playIsFocused = true }
+                if found.allSatisfy(\.isPlayable) { return }
+                try await Task.sleep(for: .seconds(10))
+            } catch is CancellationError {
+                return
+            } catch {
+                if songs == nil { self.error = error.explanation }
+                return
+            }
         }
     }
 }

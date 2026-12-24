@@ -132,6 +132,23 @@ extension Card {
         self.init(title: artist.name, imagePath: artist.imagePath, isRound: true, width: width)
     }
 
+    init(_ album: CatalogAlbum, showsYear: Bool = false, showsRelease: Bool = false, width: CGFloat = 320) {
+        var subtitle: String? = showsYear ? album.year : album.artist
+        // Not out yet, so the date matters more than anything.
+        if let release = album.release, album.isUpcoming(), showsYear || showsRelease {
+            subtitle = "Out \(release.formatted(.dateTime.month(.abbreviated).day()))" + (showsYear ? "" : " · \(album.artist)")
+        }
+        self.init(title: album.title, subtitle: subtitle, imagePath: album.coverPath, width: width)
+    }
+
+    init(_ artist: CatalogArtist, width: CGFloat = 320) {
+        self.init(title: artist.name, subtitle: artist.genre, imagePath: artist.imagePath, isRound: true, width: width)
+    }
+
+    init(_ playlist: BrowsePlaylist, width: CGFloat = 320) {
+        self.init(title: playlist.name, subtitle: playlist.songCount.songs, imagePath: playlist.artworkPath, width: width)
+    }
+
     init(_ playlist: Playlist, width: CGFloat = 320) {
         self.init(title: playlist.name, subtitle: playlist.songCount.songs, imagePath: playlist.artworkPath, width: width)
     }
@@ -235,6 +252,8 @@ struct FavoriteButton: View {
 
 /// Play and Shuffle for something that has to be fetched first.
 struct PlayButtons: View {
+    /// Set to put the focus on Play.
+    var focus: FocusState<Bool>.Binding?
     let play: (_ shuffled: Bool) async throws -> Void
     @Environment(\.openPage) private var openPage
     @State private var failure: String?
@@ -242,7 +261,8 @@ struct PlayButtons: View {
 
     var body: some View {
         Group {
-            Button("Play", systemImage: "play.fill") { start(shuffled: false) }
+            let play = Button("Play", systemImage: "play.fill") { start(shuffled: false) }
+            if let focus { play.focused(focus) } else { play }
             Button("Shuffle", systemImage: "shuffle") { start(shuffled: true) }
         }
         .alert("Couldn’t play that", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
@@ -273,10 +293,11 @@ extension Int {
     var albums: String { self == 1 ? "1 album" : "\(formatted()) albums" }
 }
 
-extension Sequence<Song> {
-    /// Such as "5 hr 52 min".
-    var length: String {
+extension Collection<Song> {
+    /// Such as "98 songs, 5 hr 52 min". Songs that aren't here yet may have no length.
+    var summary: String {
         let minutes = Int((compactMap(\.duration).reduce(0, +) / 60).rounded(.up))
-        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr \(minutes % 60) min"
+        guard minutes > 0 else { return count.songs }
+        return count.songs + (minutes < 60 ? ", \(minutes) min" : ", \(minutes / 60) hr \(minutes % 60) min")
     }
 }

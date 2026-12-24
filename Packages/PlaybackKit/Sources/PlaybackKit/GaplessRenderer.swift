@@ -1,0 +1,143 @@
+import AVFAudio
+
+/// Decodes a run of files into one continuous stream at a fixed output rate.
+///
+/// Consecutive files in the same format share one converter, so no samples are
+/// lost or added where they join, even when resampling. Not thread safe: use it
+/// from one queue.
+final class GaplessRenderer {
+    enum Output {
+        case audio(AVAudioPCMBuffer)
+        /// Out of audio for now. More was promised with `expectsMore`.
+        case waiting
+        case finished
+    }
+
+    /// Where a file starts in the output stream.
+    struct Marker: Equatable {
+        let outputFrame: AVAudioFramePosition
+        let trackTime: Double
+        let source: SourceInfo
+    }
+
+    let format: AVAudioFormat
+    private(set) var markers: [Marker] = []
+    /// Set while another file is on its way, so the last one's tail isn't
+    /// flushed before the next can join it.
+    var expectsMore = false
+
+    private struct Input {
+        let file: AVAudioFile
+        let startFrame: AVAudioFramePosition
+    }
+    private var pending: [Input] = []
+    private var current: AVAudioFile?
+    private var converter: AVAudioConverter?
+    private var converterStart: AVAudioFramePosition = 0
+    private var framesFed: AVAudioFramePosition = 0
+    private var framesRendered: AVAudioFramePosition = 0
+    private var readError: Error?
+
+    init(sampleRate: Double) {
+        format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
+    }
+
+    func append(_ file: AVAudioFile, at seconds: Double = 0) {
+        let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
+        pending.append(Input(file: file, startFrame: min(max(0, frame), file.length)))
+    }
+
+    /// Drops files that haven't started. Returns false if there were none, which
+    /// means the last one appended is already part of the output.
+    func removePending() -> Bool {
+        defer { pending.removeAll() }
+        return !pending.isEmpty
+    }
+
+    func render(frames: AVAudioFrameCount) throws -> Output {
+        while true {
+            if converter == nil {
+                guard let next = pending.first else { return expectsMore ? .waiting : .finished }
+                try makeConverter(from: next.file.processingFormat)
+                begin(pending.removeFirst())
+            }
+            guard let converter, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            var conversionError: NSError?
+            let status = converter.convert(to: buffer, error: &conversionError) { [unowned self] count, inputStatus in
+                read(count, status: inputStatus)
+            }
+            if let error = readError ?? conversionError { throw error }
+            if status == .endOfStream { self.converter = nil }
+            if buffer.frameLength > 0 {
+                framesRendered += AVAudioFramePosition(buffer.frameLength)
+                return .audio(buffer)
+            }
+            if status == .inputRanDry { return .waiting }
+        }
+    }
+
+    private func makeConverter(from input: AVAudioFormat) throws {
+        guard let converter = AVAudioConverter(from: input, to: format) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        converter.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
+        converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+        switch input.channelCount {
+        case 1: converter.channelMap = [0, 0]
+        case 2: break
+        default: converter.downmix = true
+        }
+        self.converter = converter
+        converterStart = framesRendered
+        framesFed = 0
+    }
+
+    private func begin(_ input: Input) {
+        let rate = input.file.processingFormat.sampleRate
+        input.file.framePosition = input.startFrame
+        current = input.file
+        markers.append(Marker(
+            outputFrame: converterStart + AVAudioFramePosition((Double(framesFed) * format.sampleRate / rate).rounded()),
+            trackTime: Double(input.startFrame) / rate,
+            source: SourceInfo(file: input.file)
+        ))
+    }
+
+    private func read(_ count: AVAudioPacketCount, status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        while let file = current {
+            if file.framePosition < file.length,
+               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: max(count, 1)) {
+                do {
+                    try file.read(into: buffer, frameCount: max(count, 1))
+                } catch {
+                    readError = error
+                    status.pointee = .endOfStream
+                    return nil
+                }
+                if buffer.frameLength > 0 {
+                    framesFed += AVAudioFramePosition(buffer.frameLength)
+                    status.pointee = .haveData
+                    return buffer
+                }
+            }
+            guard let next = pending.first else {
+                status.pointee = expectsMore ? .noDataNow : .endOfStream
+                return nil
+            }
+            guard next.file.processingFormat == file.processingFormat else { break }
+            begin(pending.removeFirst())
+        }
+        // The next file needs its own converter, so let this one finish.
+        status.pointee = .endOfStream
+        return nil
+    }
+}
+
+extension SourceInfo {
+    init(file: AVAudioFile) {
+        let description = file.fileFormat.streamDescription.pointee
+        self.init(description, bitDepth: Self.bitDepth(description))
+    }
+}

@@ -1,0 +1,44 @@
+name: AurralTV
+options:
+  deploymentTarget:
+    tvOS: "27.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+packages:
+  AurralKit:
+    path: Packages/AurralKit
+  PlaybackKit:
+    path: Packages/PlaybackKit
+targets:
+  AurralTV:
+    type: application
+    platform: tvOS
+    sources: [App]
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+    dependencies:
+      - package: AurralKit
+      - package: PlaybackKit
+    info:
+      path: App/Support/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [audio]
+        NSLocalNetworkUsageDescription: Used to reach the Aurral server on your home network.
+        # People run Aurral at any address, often without HTTPS.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+schemes:
+  AurralTV:
+    build:
+      targets:
+        AurralTV: all
+    run:
+      config: Debug

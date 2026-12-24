@@ -1,0 +1,167 @@
+import Foundation
+
+public struct Bootstrap: Decodable, Sendable {
+    public struct API: Decodable, Sendable {
+        public let version: Int
+        public let features: [String]
+    }
+    public let status: String
+    public let appVersion: String?
+    public let onboardingRequired: Bool?
+    public let api: API?
+}
+
+public struct User: Codable, Hashable, Sendable {
+    public let id: Int
+    public let username: String
+}
+
+public struct Session: Codable, Hashable, Sendable {
+    public let server: ServerAddress
+    public let token: String
+    public let user: User
+
+    public init(server: ServerAddress, token: String, user: User) {
+        self.server = server
+        self.token = token
+        self.user = user
+    }
+}
+
+public struct Album: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let artist: String
+    public let releaseDate: String?
+    public let coverPath: String?
+
+    public init(id: String, title: String, artist: String, releaseDate: String?, coverPath: String?) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.releaseDate = releaseDate
+        self.coverPath = coverPath
+    }
+
+    public var year: String? {
+        guard let releaseDate, releaseDate.count >= 4 else { return nil }
+        return String(releaseDate.prefix(4))
+    }
+}
+
+public struct Track: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let artist: String
+    public let disc: Int
+    public let number: Int
+    public let duration: Double?
+    /// The file's container, such as `flac`.
+    public let format: String?
+    public let sampleRate: Double?
+    /// Relative to `/api`. Nil when the server has no file for the track.
+    public let streamPath: String?
+
+    public var isPlayable: Bool { streamPath != nil }
+}
+
+public struct Page<Item: Sendable>: Sendable {
+    public let items: [Item]
+    public let total: Int
+    public let hasMore: Bool
+}
+
+public enum AlbumSort: String, CaseIterable, Sendable, Identifiable {
+    // The server's "asc" means newest or most first for every order but name
+    // and artist, so all of these are sent ascending.
+    case newest, name, artist, played, plays, released, random
+    public var id: Self { self }
+}
+
+// MARK: - Wire format
+
+/// Library ids arrive as numbers or strings.
+struct FlexibleID: Decodable, Equatable {
+    let value: String
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Int.self) {
+            value = String(number)
+        } else {
+            value = try container.decode(String.self)
+        }
+    }
+}
+
+/// A number the server may send as a string, or as something else entirely.
+struct FlexibleNumber: Decodable {
+    let value: Double?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        value = (try? container.decode(Double.self))
+            ?? (try? container.decode(String.self)).flatMap(Double.init)
+    }
+}
+
+struct LibraryPageWire: Decodable {
+    let total: Int?
+    let hasMore: Bool?
+    let albums: [AlbumWire]?
+    let tracks: [TrackWire]?
+}
+
+struct AlbumWire: Decodable {
+    let id: FlexibleID
+    let title: String?
+    let albumArtist: String?
+    let releaseDate: String?
+    let coverUrl: String?
+
+    var album: Album {
+        Album(id: id.value, title: title ?? "Untitled", artist: albumArtist ?? "",
+              releaseDate: releaseDate, coverPath: coverUrl)
+    }
+}
+
+struct TrackWire: Decodable {
+    struct Placement: Decodable {
+        let albumId: FlexibleID
+        let discNumber: Int?
+        let trackNumber: Int?
+    }
+    struct Quality: Decodable {
+        let sampleRate: FlexibleNumber?
+    }
+    struct File: Decodable {
+        let albumId: FlexibleID?
+        let format: String?
+        let durationMs: Double?
+        let quality: Quality?
+        let available: Bool?
+    }
+    let id: FlexibleID
+    let title: String?
+    let artistName: String?
+    let albums: [Placement]?
+    let files: [File]?
+
+    /// A track can sit on several albums, so its position and file are the
+    /// ones for `albumID`.
+    func track(on albumID: String) -> Track {
+        let placement = albums?.first { $0.albumId.value == albumID }
+        let playable = (files ?? []).filter { $0.available == true }
+        let file = playable.first { $0.albumId?.value == albumID }
+            ?? playable.first { $0.albumId == nil }
+        return Track(
+            id: id.value,
+            title: title ?? "Untitled",
+            artist: artistName ?? "",
+            disc: placement?.discNumber ?? 1,
+            number: placement?.trackNumber ?? 0,
+            duration: file?.durationMs.map { $0 / 1000 },
+            format: file?.format?.lowercased(),
+            sampleRate: file?.quality?.sampleRate?.value.flatMap { $0 > 0 ? $0 : nil },
+            streamPath: file == nil ? nil : "/library/stream/\(albumID)/\(id.value)"
+        )
+    }
+}

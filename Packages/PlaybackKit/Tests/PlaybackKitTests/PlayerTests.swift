@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+@testable import PlaybackKit
+
+/// Plays real files through both engines, muted. Needs the mock server:
+///
+///     python3 Tools/mock_server.py 3901 &
+///     MOCK_SERVER=http://localhost:3901 swift test --package-path Packages/PlaybackKit
+private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
+
+private func item(_ path: String, title: String, seconds: Double, rate: Double = 44100) -> PlaybackItem {
+    let base = "\(server ?? "http://localhost")/api/library/stream/\(path)?token=demo-session"
+    return PlaybackItem(mediaKey: path, title: title, artist: "", album: "", albumID: "", artworkPath: nil, duration: seconds,
+                        sampleRate: rate, fileExtension: "flac", fileRequest: URLRequest(url: URL(string: base)!),
+                        streamURL: URL(string: base + "&format=mp4")!)
+}
+
+private let seamless = [item("1/1-0", title: "A", seconds: 12), item("1/1-1", title: "B", seconds: 12), item("1/1-2", title: "C", seconds: 60)]
+private let mixed = [item("3/3-0", title: "44", seconds: 8), item("3/3-1", title: "96", seconds: 8, rate: 96000), item("3/3-2", title: "48", seconds: 8, rate: 48000)]
+
+@MainActor private func makePlayer(_ kind: EngineKind) -> Player {
+    let player = Player(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    player.isMuted = true
+    player.use(kind)
+    return player
+}
+
+@MainActor private func wait(_ what: Comment, for limit: Double = 8, until condition: () -> Bool,
+                             sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    let deadline = ContinuousClock.now + .seconds(limit)
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record(what, sourceLocation: sourceLocation)
+            throw CancellationError()
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(1)))
+struct PlayerTests {
+    @Test(arguments: EngineKind.allCases)
+    func playsInRealTimeAndReadsTheSource(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless)
+        try await wait("starts") { player.state == .playing && player.position > 0.3 }
+        try await wait("reads the source") { player.source != nil }
+        #expect(player.source == SourceInfo(codec: "FLAC", sampleRate: 44100, bitDepth: 16, channels: 2))
+        let before = player.position
+        let clock = ContinuousClock.now
+        try await Task.sleep(for: .seconds(2))
+        let elapsed = (ContinuousClock.now - clock) / .seconds(1)
+        #expect(abs(player.position - before - elapsed) < 0.4)
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func movesOnByItselfThenStopsAtTheEnd(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(Array(seamless.prefix(2)))
+        try await wait("starts") { player.position > 0.3 }
+        player.seek(to: 11)
+        try await wait("advances") { player.current?.title == "B" }
+        try await wait("position restarts") { player.position > 0.3 && player.position < 3 }
+        #expect(player.state == .playing)
+        player.seek(to: 11)
+        try await wait("ends") { player.state == .idle }
+        #expect(player.current?.title == "B" && player.errorMessage == nil)
+        player.resume()
+        try await wait("plays again") { player.state == .playing && player.position > 0.2 }
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func changesSampleRateBetweenTracks(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(mixed)
+        for (title, rate) in [("44", 44100.0), ("96", 96000), ("48", 48000)] {
+            try await wait("reaches \(title)") { player.current?.title == title && player.position > 0.3 && player.position < 4 }
+            try await wait("source is \(title)") { player.source?.sampleRate == rate }
+            #expect(player.requestedRate == rate)
+            player.seek(to: 7)
+        }
+        try await wait("ends") { player.state == .idle }
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func pausesSeeksAndResumesInPlace(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless, startingAt: 2)
+        try await wait("starts") { player.position > 0.3 }
+        player.pause()
+        try await wait("pauses") { player.state == .paused }
+        try await Task.sleep(for: .milliseconds(300))
+        let held = player.position
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(abs(player.position - held) < 0.05)
+        player.seek(to: 30)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(player.state == .paused && abs(player.position - 30) < 0.1)
+        player.resume()
+        try await wait("resumes from the new place") { player.state == .playing && player.position > 30.3 && player.position < 33 }
+    }
+
+    @Test func switchingEnginesKeepsTheMoment() async throws {
+        let player = makePlayer(.custom)
+        defer { player.stop() }
+        player.play(seamless, startingAt: 2)
+        try await wait("starts") { player.position > 0.3 }
+        player.seek(to: 20)
+        try await wait("seeks") { player.position > 20.2 }
+        for kind in [EngineKind.system, .custom] {
+            player.use(kind)
+            try await wait("carries on with \(kind)") { player.state == .playing && player.position > 20.4 && player.position < 27 }
+        }
+        #expect(player.current?.title == "C")
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func queueChangesTakeEffectAfterTheNextSongIsLinedUp(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless)
+        try await wait("starts") { player.position > 0.3 }
+        // Close enough to the end that B is already part of the output.
+        player.seek(to: 10.8)
+        try await wait("near the end") { player.position > 11 }
+        player.cycleRepeat()
+        player.cycleRepeat()
+        #expect(player.queue.repeatMode == .one)
+        try await wait("repeats A") { player.position < 5 && player.position > 0.2 }
+        #expect(player.current?.title == "A")
+        player.cycleRepeat()
+        player.next()
+        try await wait("plays B") { player.current?.title == "B" && player.position > 0.3 }
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func skipsAFileThatCannotBePlayed(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play([item("99/none", title: "Bad", seconds: 10), seamless[2]])
+        try await wait("skips to C") { player.current?.title == "C" && player.state == .playing && player.position > 0.3 }
+        #expect(player.errorMessage != nil)
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func givesUpWhenNothingPlays(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play((0..<6).map { item("99/none\($0)", title: "\($0)", seconds: 10) })
+        try await wait("stops") { player.state == .idle && player.errorMessage != nil }
+        #expect(player.queue.index < 4)
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func rapidSkippingLandsOnTheLastChoice(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless)
+        player.next()
+        player.next()
+        player.previous()
+        player.next()
+        try await wait("plays C") { player.current?.title == "C" && player.state == .playing && player.position > 0.5 }
+        #expect(player.errorMessage == nil)
+    }
+
+    @Test(arguments: EngineKind.allCases)
+    func seekingBeforeItLoadsKeepsTheNextSong(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        player.play(seamless)
+        player.seek(to: 11)
+        try await wait("advances") { player.current?.title == "B" && player.position > 0.3 }
+    }
+}

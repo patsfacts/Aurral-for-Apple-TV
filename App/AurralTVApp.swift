@@ -7,6 +7,7 @@ struct AurralTVApp: App {
 
     init() {
         Typeface.register()
+        Screensaver.bringOver()
     }
 
     var body: some Scene {

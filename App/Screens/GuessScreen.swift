@@ -42,6 +42,7 @@ struct GuessScreen: View {
         .onPlayPauseCommand {}
         .onChange(of: phase) { if phase == .background, game.stage != .finished { game.reset() } }
         .onChange(of: game.stage) { moved(to: game.stage) }
+        .keepsAwake(game.stage == .playing)
         .onChange(of: game.isListening) { if !game.isListening, game.stage == .playing { focusFirst() } }
         .onChange(of: game.index) { if game.stage == .playing { focusFirst() } }
         .onAppear {
@@ -51,7 +52,6 @@ struct GuessScreen: View {
         .onDisappear {
             moving?.cancel()
             game.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
             if resumesPlayer { model.player.resume() }
         }
     }
@@ -67,7 +67,6 @@ struct GuessScreen: View {
     }
 
     private func moved(to stage: GuessGame.Stage) {
-        UIApplication.shared.isIdleTimerDisabled = stage == .playing
         switch stage {
         case .setup: move(to: .players(game.players))
         case .playing: focusFirst()

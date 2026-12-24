@@ -38,8 +38,8 @@ struct LyricsScreen: View {
         }
         .playerPage()
         .task(id: Request(song: player.current?.mediaKey, attempt: attempt)) { await load() }
-        .onChange(of: player.isPlaying, initial: true) { keepAwake(player.isPlaying) }
-        .onDisappear { keepAwake(false) }
+        // Reading along isn't idle, so the screen saver should wait.
+        .keepsAwake(player.isPlaying)
     }
 
     private func noLyrics(_ item: PlaybackItem, _ message: String, canRetry: Bool = false) -> some View {
@@ -73,9 +73,6 @@ struct LyricsScreen: View {
             if !Task.isCancelled { phase = .failed }
         }
     }
-
-    /// Reading along isn't idle, so the screen saver should wait.
-    private func keepAwake(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
 }
 
 private enum Layout {

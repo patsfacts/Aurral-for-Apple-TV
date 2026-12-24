@@ -83,14 +83,13 @@ struct WrappedScreen: View {
             focus = kind == .end ? .play : .pages
         }
         // A still page is the screen saver's business.
-        .onChange(of: isPaused || kind == .end, initial: true) { _, isStill in UIApplication.shared.isIdleTimerDisabled = !isStill }
+        .keepsAwake(!isPaused && kind != .end)
         .onAppear {
             resumesPlayer = model.player.isPlaying
             model.player.pause()
         }
         .onDisappear {
             soundtrack.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
             if resumesPlayer { model.player.resume() }
         }
     }

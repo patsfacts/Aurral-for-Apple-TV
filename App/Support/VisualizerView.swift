@@ -5,7 +5,23 @@ import SwiftUI
 /// shader is compiled when it's first shown, so building needs no extra tools.
 struct VisualizerView: UIViewRepresentable {
     /// Saved by number, so new ones go last.
-    enum Scene: Int, CaseIterable { case halo, aurora, skyline, words, wall, drift }
+    enum Scene: Int {
+        case halo, aurora, skyline, words, wall, drift
+
+        /// As left and right go through them.
+        static let order: [Scene] = [.drift, .halo, .aurora, .skyline, .words, .wall]
+
+        var name: String {
+            switch self {
+            case .halo: "Ring"
+            case .aurora: "Colors"
+            case .skyline: "Skyline"
+            case .words: "Lyrics"
+            case .wall: "Album wall"
+            case .drift: "Drift"
+            }
+        }
+    }
 
     let scene: Scene
     let colors: [SIMD3<Float>]

@@ -4,7 +4,8 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
-    @AppStorage("visualizerWhenIdle") private var visualizerWhenIdle = true
+    @AppStorage(Screensaver.key) private var screensaver = Screensaver.standard
+    @State private var choosesScreensaver = false
     @AppStorage("surprises") private var surprises = true
     @State private var confirmsSignOut = false
 
@@ -18,7 +19,12 @@ struct SettingsScreen: View {
                     SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
                 }
                 SettingsSection("Now Playing") {
-                    SettingRow(title: "Visualizer when idle", detail: "Opens after 30 seconds without the remote", value: visualizerWhenIdle ? "On" : "Off") { visualizerWhenIdle.toggle() }
+                    SettingRow(title: "Screensaver", detail: "Opens a visualizer when Now Playing is left alone", value: (screensaver > 0 ? "After " : "") + Screensaver.label(screensaver)) { choosesScreensaver = true }
+                        .confirmationDialog("Screensaver", isPresented: $choosesScreensaver, titleVisibility: .visible) {
+                            ForEach(Screensaver.choices, id: \.self) { choice in
+                                Button(Screensaver.label(choice) + (choice == screensaver ? "  ✓" : "")) { screensaver = choice }
+                            }
+                        }
                     SettingRow(title: "Surprises", detail: "Some songs bring their own weather", value: surprises ? "On" : "Off") { surprises.toggle() }
                 }
                 SettingsSection("Audio engine") { AudioControls() }

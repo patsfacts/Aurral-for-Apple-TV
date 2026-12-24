@@ -10,13 +10,16 @@ struct VisualizerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.accessibilityDimFlashingLights) private var dimsFlashes
-    @AppStorage("visualizerScene") private var sceneIndex = 0
+    @AppStorage("visualizerScene") private var sceneIndex = VisualizerView.Scene.drift.rawValue
     @State private var colors: [SIMD3<Float>] = []
     /// Moves every minute, so nothing stays on one part of the screen for long.
     @State private var spot = 0
+    private enum Hint { case full, short }
+    @State private var hint: Hint?
+    @State private var hints = 0
 
     private var deck: any Deck { model.deck }
-    private var scene: VisualizerView.Scene { .init(rawValue: sceneIndex) ?? .halo }
+    private var scene: VisualizerView.Scene { .init(rawValue: sceneIndex) ?? .drift }
 
     var body: some View {
         ZStack {
@@ -40,6 +43,14 @@ struct VisualizerScreen: View {
                     }
                 }
                 .accessibilityLabel((deck.current.map { "\($0.title), \($0.artist). " } ?? "") + "Visualizer. Left and right change the picture.")
+            // Bottom right, where none of the pictures have words.
+            if let hint {
+                VisualizerHint(scene: scene, saysHow: hint == .full)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 80).padding(.bottom, 60)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .frame(width: 1920, height: 1080)
         .ignoresSafeArea()
@@ -56,9 +67,13 @@ struct VisualizerScreen: View {
                 withAnimation(reducesMotion ? .easeInOut(duration: 1) : .easeInOut(duration: 20)) { spot += 1 }
             }
         }
+        .task(id: hints) {
+            withAnimation(.easeOut(duration: 0.4)) { hint = hints == 0 ? .full : .short }
+            try? await Task.sleep(for: .seconds(hints == 0 ? 6 : 3))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { hint = nil } }
+        }
         // Moving pictures aren't idle, but a paused one is.
-        .onChange(of: deck.isPlaying, initial: true) { UIApplication.shared.isIdleTimerDisabled = deck.isPlaying }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .keepsAwake(deck.isPlaying)
     }
 
     private var center: SIMD2<Float> { SIMD2(Float(0.5 + offset.width / 1920), Float(0.5 + offset.height / 1080)) }
@@ -111,8 +126,10 @@ struct VisualizerScreen: View {
     }
 
     private func change(_ by: Int) {
-        let count = VisualizerView.Scene.allCases.count
-        withAnimation(.easeInOut(duration: 0.6)) { sceneIndex = (sceneIndex + by + count) % count }
+        let order = VisualizerView.Scene.order, next = order[((order.firstIndex(of: scene) ?? 0) + by + order.count) % order.count]
+        withAnimation(.easeInOut(duration: 0.6)) { sceneIndex = next.rawValue }
+        hints += 1
+        AccessibilityNotification.Announcement(next.name).post()
     }
 }
 
@@ -181,31 +198,5 @@ private struct Turning: ViewModifier {
                 self.since = nil
             }
         }
-    }
-}
-
-/// Opens the visualizer once nobody has touched the remote for a while.
-struct OpensVisualizer: ViewModifier {
-    let isScrubbing: Bool
-    @Environment(AppModel.self) private var model
-    @Environment(\.openPage) private var openPage
-    @AppStorage("visualizerWhenIdle") private var isOn = true
-    @State private var touched = 0
-
-    func body(content: Content) -> some View {
-        content
-            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in touched += 1 }
-            .task(id: signsOfLife) {
-                // Snow and the like carry on over the visualizer.
-                guard isOn, !isScrubbing, model.deck.isPlaying else { return }
-                try? await Task.sleep(for: .seconds(30))
-                if !Task.isCancelled { openPage(.visualizer) }
-            }
-    }
-
-    /// Presses don't always move the focus, but they change one of these.
-    private var signsOfLife: [AnyHashable] {
-        let deck = model.deck
-        return [touched, isOn, isScrubbing, deck.isPlaying, deck.isShuffled, deck.repeatMode, deck.current?.id]
     }
 }

@@ -26,6 +26,11 @@ final class SystemEngine: PlaybackEngine {
     /// Where to turn if the current item can't be fetched. Nil once it's been tried.
     private var fallback: URL?
     private var nextFallback: URL?
+    private var patience = 30.0
+    /// The last moment heard, which a failed item forgets.
+    private var lastTime = 0.0
+    private var watchdog: Task<Void, Never>?
+    private var retryingNext: Task<Void, Never>?
 
     init(output: AudioOutput, matchesSourceRate: @escaping () -> Bool) {
         self.output = output
@@ -46,9 +51,13 @@ final class SystemEngine: PlaybackEngine {
             MainActor.assumeIsolated {
                 guard let self, let ended, ended === self.currentItem else { return }
                 if let error = self.nextError {
+                    let missed = self.next
                     self.clearNext()
+                    self.currentItem = missed?.media
+                    self.source = nil
+                    self.lastTime = 0
                     self.onEvent?(.advanced)
-                    self.onEvent?(.failed(error))
+                    if let missed { self.report(error, on: missed.media, from: missed.item.streamURL) }
                 } else if self.next == nil {
                     self.onEvent?(.finished)
                 }
@@ -61,8 +70,10 @@ final class SystemEngine: PlaybackEngine {
     }
 
     var currentTime: Double {
+        guard let currentItem, currentItem.status == .readyToPlay, player.currentItem === currentItem else { return lastTime }
         let seconds = player.currentTime().seconds
-        return seconds.isFinite ? max(0, seconds) : 0
+        if seconds.isFinite { lastTime = max(0, seconds) }
+        return lastTime
     }
 
     func play(_ item: PlaybackItem, at seconds: Double, paused: Bool) {
@@ -76,6 +87,8 @@ final class SystemEngine: PlaybackEngine {
         source = nil
         wantsToPlay = !paused
         fallback = item.fallback?.url
+        patience = item.fileRequest.timeoutInterval
+        lastTime = seconds
         player.insert(media, after: nil)
         observe(media)
         if seconds > 0 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) }
@@ -105,12 +118,66 @@ final class SystemEngine: PlaybackEngine {
                     self.lineUp(item, from: fallback, fallback: nil)
                 } else {
                     self.nextError = media.error ?? PlaybackError.unreadable
+                    self.retryNext(item, media)
                 }
             }
         }
     }
 
+    /// There's a whole song's time to get it, if the server is only away.
+    private func retryNext(_ item: PlaybackItem, _ media: AVPlayerItem) {
+        retryingNext = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                let problem = await Trouble.check(item.streamURL)
+                guard let self, !Task.isCancelled, media === self.next?.media else { return }
+                if let problem {
+                    guard [.away, .hiccup].contains(Trouble(problem)) else { return }
+                    continue
+                }
+                guard Self.isFromNetwork(self.nextError) else { return }
+                self.clearNext()
+                return self.lineUp(item, from: item.streamURL, fallback: item.fallback?.url)
+            }
+        }
+    }
+
+    private static func isFromNetwork(_ error: Error?) -> Bool {
+        var error = error as NSError?
+        while let found = error {
+            if found.domain == NSURLErrorDomain { return true }
+            error = found.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    /// Finds out what's behind a failure before passing it on.
+    private func report(_ error: Error, on media: AVPlayerItem, from url: URL) {
+        watchdog?.cancel()
+        onEvent?(.state(.loading))
+        Task { [weak self] in
+            let problem = await Trouble.check(url)
+            guard let self, media === self.currentItem else { return }
+            self.currentItem = nil
+            self.itemObservation = nil
+            self.onEvent?(.failed(problem ?? (Self.isFromNetwork(error) ? URLError(.networkConnectionLost) : PlaybackError.unreadable)))
+        }
+    }
+
+    /// AVPlayer can wait for a silent server forever.
+    private func watchForSilence() {
+        watchdog?.cancel()
+        guard wantsToPlay, player.timeControlStatus != .playing, let media = currentItem else { return }
+        watchdog = Task { [weak self, patience] in
+            try? await Task.sleep(for: .seconds(patience))
+            guard let self, !Task.isCancelled, media === self.currentItem, self.wantsToPlay, self.player.timeControlStatus != .playing else { return }
+            self.failed(media)
+        }
+    }
+
     private func clearNext() {
+        retryingNext?.cancel()
+        retryingNext = nil
         next = nil
         nextObservation = nil
         nextFallback = nil
@@ -135,9 +202,11 @@ final class SystemEngine: PlaybackEngine {
 
     func stop() {
         clearNext()
+        watchdog?.cancel()
         currentItem = nil
         itemObservation = nil
         source = nil
+        lastTime = 0
         wantsToPlay = false
         player.pause()
         player.removeAllItems()
@@ -145,8 +214,12 @@ final class SystemEngine: PlaybackEngine {
 
     private func currentItemChanged() {
         guard let next, player.currentItem === next.media else { return }
+        // A song that broke off is dropped by the queue. It isn't over.
+        if let broken = currentItem, broken.status == .failed { return failed(broken) }
         currentItem = next.media
         fallback = nextFallback
+        patience = next.item.fileRequest.timeoutInterval
+        lastTime = 0
         if matchesSourceRate(), let rate = next.item.sampleRate { output.request(rate: rate) }
         clearNext()
         source = nil
@@ -169,7 +242,13 @@ final class SystemEngine: PlaybackEngine {
 
     private func failed(_ media: AVPlayerItem) {
         guard let url = fallback else {
-            onEvent?(.failed(media.error ?? PlaybackError.unreadable))
+            let address = (media.asset as? AVURLAsset)?.url
+            let error = media.error ?? URLError(.timedOut)
+            _ = currentTime
+            clearNext()
+            itemObservation = nil
+            player.removeAllItems()
+            if let address { report(error, on: media, from: address) } else { onEvent?(.failed(error)) }
             return
         }
         fallback = nil
@@ -203,5 +282,6 @@ final class SystemEngine: PlaybackEngine {
         } else {
             onEvent?(.state(player.timeControlStatus == .playing ? .playing : .loading))
         }
+        watchForSilence()
     }
 }

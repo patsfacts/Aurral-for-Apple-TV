@@ -33,13 +33,15 @@ struct OpensVisualizer: ViewModifier {
 
     func body(content: Content) -> some View {
         let isPlaying = model.deck.isPlaying
+        // Otherwise it would cover up why there's no sound.
+        let opens = isPlaying && !model.player.isReconnecting
         content
             .background { RemotePresses { touched += 1 } }
             // A swipe moves the focus without a press.
             .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in touched += 1 }
             // The next song starting is no sign of anybody, so it isn't here.
-            .task(id: [touched, seconds, isScrubbing ? 1 : 0, isPlaying ? 1 : 0]) {
-                guard seconds > 0, !isScrubbing, isPlaying else { return }
+            .task(id: [touched, seconds, isScrubbing ? 1 : 0, opens ? 1 : 0]) {
+                guard seconds > 0, !isScrubbing, opens else { return }
                 try? await Task.sleep(for: .seconds(seconds))
                 if !Task.isCancelled { openPage(.visualizer) }
             }

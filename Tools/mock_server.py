@@ -4,7 +4,7 @@
 Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo.
 Serves made-up albums of quiet test tones. Needs macOS's afconvert.
 """
-import base64, hashlib, json, math, os, random, re, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
+import base64, hashlib, json, math, os, random, re, socket, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -548,6 +548,7 @@ GENRES = [("indie rock", 41), ("dream pop", 28), ("jazz", 19), ("ambient", 14), 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    mode = "ok"
 
     def log_message(self, form, *args):
         print(re.sub(r"token=[^& ]+", "token=…", form % args), flush=True)
@@ -862,6 +863,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Authorization") or "token" in query:
                 LEAKS.append(path)
             return self.file(audio(4, 0, "m4a"), "audio/mp4")
+        if path == "/mock/door":
+            return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"))})
         if path == "/health/bootstrap":
             return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False,
                                     "appVersion": "mock", "api": {"version": 2, "features": []}})
@@ -977,10 +980,72 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(last - first + 1))
         self.end_headers()
+        body = data[first:last + 1]
+        if self.mode == "cut":
+            body, self.close_connection = body[:len(body) // 2], True
         try:
-            self.wfile.write(data[first:last + 1])
+            self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+
+class Door(ThreadingHTTPServer):
+    """Another way in, on a port of its own, that can be made to misbehave:
+
+        /api/mock/door                       opens one, and says which port
+        /api/mock/door?port=N&mode=MODE      changes it
+
+    Modes: ok, gone (nothing listens), dropped (connects, then hangs up), cut
+    (half of each file), broken (files answer 500, the rest works), silent
+    (never answers), or a status such as 503 for everything."""
+    doors = {}
+    allow_reuse_address = True
+
+    @classmethod
+    def use(cls, port, mode):
+        door = cls.doors.get(port)
+        if door and mode == "gone":
+            del cls.doors[port]
+            door.shutdown()
+            door.server_close()
+            for connection in list(door.open):
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            return port
+        if not door:
+            door = cls(("127.0.0.1", port), DoorHandler)
+            door.open = set()
+            port = door.server_address[1]
+            cls.doors[port] = door
+            threading.Thread(target=door.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        door.mode = mode
+        return cls.use(port, mode) if mode == "gone" else port
+
+
+class DoorHandler(Handler):
+    def setup(self):
+        super().setup()
+        self.server.open.add(self.connection)
+
+    def finish(self):
+        self.server.open.discard(self.connection)
+        super().finish()
+
+    def do_GET(self):
+        self.mode = self.server.mode
+        if self.mode == "dropped":
+            self.close_connection = True
+            return self.connection.shutdown(socket.SHUT_RDWR)
+        if self.mode == "silent":
+            self.close_connection = True
+            return time.sleep(60)
+        if self.mode.isdigit():
+            return self.reply(int(self.mode), {"error": "Not now"})
+        if self.mode == "broken" and "/stream/" in self.path:
+            return self.reply(500, {"error": "Stream failed"})
+        super().do_GET()
 
 
 print(f"Mock Aurral on http://localhost:{PORT}  (demo / demo)", flush=True)

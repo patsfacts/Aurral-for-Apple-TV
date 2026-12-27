@@ -43,7 +43,7 @@ public final class Player {
 
     /// Stops when this track ends, with the next one ready.
     public var stopsAfterTrack = false {
-        didSet { if state != .idle, stopsAfterTrack != oldValue { engine?.setNext(upcoming) } }
+        didSet { if engineIsActive, stopsAfterTrack != oldValue { engine?.setNext(upcoming) } }
     }
     private var upcoming: PlaybackItem? { stopsAfterTrack ? nil : queue.following }
 
@@ -56,6 +56,35 @@ public final class Player {
     @ObservationIgnored public var onPlayed: ((PlaybackItem) -> Void)?
     /// Fewer than ten songs are left, so a longer list can add more.
     @ObservationIgnored public var onRunningLow: (() -> Void)?
+
+    /// The server no longer accepts this session.
+    @ObservationIgnored public var onSignedOut: (() -> Void)?
+    /// Whether the server answers at all. Tells a song that won't play from a
+    /// server that's still starting.
+    @ObservationIgnored public var isServerUp: (() async -> Bool)?
+
+    /// Waiting for the server before trying the same song again.
+    public private(set) var isReconnecting = false
+
+    /// A song that broke off, and where, until it plays again.
+    private struct Setback {
+        var position: Double
+        /// Where it first broke off. Getting well past there means it's over.
+        let origin: Double
+        var tries = 0
+        /// How many of those the server was there for.
+        var hiccups = 0
+        let since = ContinuousClock.now
+        /// Being tried again, rather than waiting.
+        var isTrying = false
+    }
+    @ObservationIgnored private var setback: Setback?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var wantsPause = false
+    /// How long to wait for the server before leaving it to the listener, and
+    /// between tries. Changed for tests.
+    @ObservationIgnored var patience = Duration.seconds(300)
+    @ObservationIgnored var retryDelays = [1.0, 2, 4, 8]
 
     /// For tests, which shouldn't be heard.
     @ObservationIgnored var isMuted = false
@@ -77,7 +106,7 @@ public final class Player {
         settings = defaults.data(forKey: "audioSettings").flatMap { try? JSONDecoder().decode(AudioSettings.self, from: $0) } ?? AudioSettings()
         output.onInterrupted = { [weak self] in
             guard let self, isPlaying else { return }
-            engine?.pause()
+            pause()
             pausedByInterruption = true
         }
         output.onShouldResume = { [weak self] in
@@ -97,7 +126,11 @@ public final class Player {
     }
     /// Exact to the moment, where `position` is refreshed four times a second.
     /// Not observable, so ask for it on a timer.
-    public var currentTime: Double { state == .idle ? 0 : engine?.currentTime ?? position }
+    public var currentTime: Double { state == .idle ? 0 : waitingPosition ?? engine?.currentTime ?? position }
+    /// Where to carry on from, while nothing is loaded.
+    private var waitingPosition: Double? { setback.flatMap { $0.isTrying ? nil : $0.position } }
+    /// The engine has something to follow on from.
+    private var engineIsActive: Bool { state != .idle && waitingPosition == nil }
 
     // MARK: Commands
 
@@ -113,7 +146,7 @@ public final class Player {
         guard !items.isEmpty, current != nil else { return }
         let following = queue.following?.id
         queue.append(items)
-        if state != .idle, queue.following?.id != following { engine?.setNext(upcoming) }
+        if engineIsActive, queue.following?.id != following { engine?.setNext(upcoming) }
     }
 
     /// Forgets songs that were added to keep the music going.
@@ -132,7 +165,7 @@ public final class Player {
     /// Changes the queue, and tells the engine only if that affects what's next.
     @discardableResult private func edit<Result>(_ change: (inout PlayQueue) -> Result) -> Result {
         let following = queue.following?.id
-        defer { if state != .idle, queue.following?.id != following { engine?.setNext(upcoming) } }
+        defer { if engineIsActive, queue.following?.id != following { engine?.setNext(upcoming) } }
         return change(&queue)
     }
 
@@ -148,6 +181,8 @@ public final class Player {
 
     public func pause() {
         pausedByInterruption = false
+        wantsPause = true
+        guard waitingPosition == nil else { return waitForListener() }
         engine?.pause()
     }
 
@@ -156,6 +191,8 @@ public final class Player {
         pausedByInterruption = false
         // After the queue has ended there's nothing loaded to resume.
         guard state != .idle else { return playCurrent() }
+        wantsPause = false
+        if let waitingPosition { return playCurrent(at: waitingPosition, isNew: false) }
         // The session may have been taken away while paused.
         try? output.activate()
         engine?.resume()
@@ -181,7 +218,7 @@ public final class Player {
         guard current != nil, state != .idle else { return }
         let target = min(max(0, seconds), max(0, duration - 0.5))
         position = target
-        engine?.seek(to: target)
+        if waitingPosition != nil { setback?.position = target } else { engine?.seek(to: target) }
         updateNowPlaying()
     }
 
@@ -195,11 +232,12 @@ public final class Player {
         case .all: .one
         case .one: .off
         }
-        if state != .idle { engine?.setNext(upcoming) }
+        if engineIsActive { engine?.setNext(upcoming) }
     }
 
     public func stop() {
         engine?.stop()
+        errorMessage = nil
         queue = PlayQueue()
         endReached()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -224,7 +262,7 @@ public final class Player {
 
     private func rebuildEngine() {
         let wasIdle = state == .idle, wasPaused = state == .paused
-        let moment = engine?.currentTime ?? 0
+        let moment = currentTime
         engine?.onEvent = nil
         engine?.stop()
         engine = nil
@@ -234,16 +272,21 @@ public final class Player {
 
     // MARK: Engine
 
-    private func playCurrent(at seconds: Double = 0, paused: Bool = false, isNew: Bool = true) {
+    private func playCurrent(at seconds: Double = 0, paused: Bool = false, isNew: Bool = true, isRetry: Bool = false) {
         guard let item = current else { return }
         if isNew { startedSong() }
-        errorMessage = nil
+        if isRetry { setback?.isTrying = true } else {
+            forgetSetback()
+            errorMessage = nil
+        }
+        wantsPause = paused
         position = seconds
         source = nil
         do {
             try output.activate()
         } catch {
             errorMessage = "Apple TV’s audio isn’t available right now."
+            if isRetry { waitForListener(errorMessage) }
             return
         }
         let engine = engine ?? makeEngine()
@@ -272,9 +315,14 @@ public final class Player {
             state = new
             if new == .paused { hasAnnounced = false }
             if new == .playing { failures = 0 }
+            if new != .loading, isReconnecting {
+                isReconnecting = false
+                errorMessage = nil
+            }
         case .advanced:
             guard queue.advance() else { return }
             position = 0
+            forgetSetback()
             startedSong()
             engine?.setNext(upcoming)
         case .finished:
@@ -283,21 +331,86 @@ public final class Player {
                 stopsAfterTrack = false
                 _ = queue.skipForward()
             }
-        case .failed(let error):
-            failures += 1
-            let failed = current
-            let message = failed?.isPreview == true ? "No preview found for \(failed?.title ?? "this track")"
-                : (error as? PlaybackError)?.errorDescription ?? "This track couldn’t be played."
-            // Skip a bad file, but don't race through a queue that can't play.
-            if failures < min(3, queue.items.count), queue.skipForward() {
-                playCurrent()
-            } else {
-                endReached()
-            }
-            errorMessage = message
+        case .failed(let error): failed(error)
         }
         refresh()
         updateNowPlaying()
+    }
+
+    private func failed(_ error: Error) {
+        switch Trouble(error) {
+        case .away: comeBack(isAway: true)
+        case .hiccup: comeBack(isAway: false)
+        case .signedOut:
+            setback = Setback(position: position, origin: position)
+            waitForListener((error as? PlaybackError)?.errorDescription)
+            onSignedOut?()
+        case .song: skip(error)
+        }
+    }
+
+    // MARK: When the server is away
+
+    /// Keeps the song and the place in it, and tries again in a moment.
+    private func comeBack(isAway: Bool) {
+        var setback = setback ?? Setback(position: position, origin: position)
+        setback.position = position
+        setback.isTrying = false
+        setback.tries += 1
+        if !isAway { setback.hiccups += 1 }
+        self.setback = setback
+        guard !wantsPause else { return waitForListener("Can’t reach the server. Press Play to try again.") }
+        state = .loading
+        isReconnecting = true
+        errorMessage = "Can’t reach the server. Trying again…"
+        retry?.cancel()
+        retry = Task { [weak self, tries = setback.tries, retryDelays] in
+            try? await Task.sleep(for: .seconds(retryDelays[min(tries, retryDelays.count) - 1]))
+            guard let self, !Task.isCancelled else { return }
+            if !isAway, setback.hiccups > 3 {
+                // The server is fine but this song isn't.
+                let isUp = await isServerUp?() ?? true
+                guard !Task.isCancelled else { return }
+                if isUp { return skip(PlaybackError.unreadable) }
+            }
+            guard ContinuousClock.now - setback.since < patience || tries == 1 else {
+                return waitForListener("Can’t reach the server. Press Play to try again.")
+            }
+            playCurrent(at: self.setback?.position ?? 0, isNew: false, isRetry: true)
+        }
+    }
+
+    /// Paused in place, with nothing loaded. Play tries again.
+    private func waitForListener(_ message: String? = nil) {
+        retry?.cancel()
+        isReconnecting = false
+        setback?.isTrying = false
+        errorMessage = message
+        state = .paused
+        hasAnnounced = false
+        updateNowPlaying()
+    }
+
+    private func forgetSetback() {
+        retry?.cancel()
+        retry = nil
+        setback = nil
+        if isReconnecting { errorMessage = nil }
+        isReconnecting = false
+    }
+
+    /// Skips a bad file, but doesn't race through a queue that can't play.
+    private func skip(_ error: Error) {
+        failures += 1
+        let failed = current
+        let message = failed?.isPreview == true ? "No preview found for \(failed?.title ?? "this track")"
+            : (error as? PlaybackError)?.errorDescription ?? "This track couldn’t be played."
+        if failures < min(3, queue.items.count), queue.skipForward() {
+            playCurrent()
+        } else {
+            endReached()
+        }
+        errorMessage = message
     }
 
     private func startedSong() {
@@ -317,6 +430,7 @@ public final class Player {
     }
 
     private func endReached() {
+        forgetSetback()
         engine?.stop()
         ticker?.cancel()
         state = .idle
@@ -336,8 +450,11 @@ public final class Player {
 
     private func refresh() {
         if let engine, state != .idle {
-            position = engine.currentTime
-            if state == .playing { listen() }
+            position = currentTime
+            if state == .playing {
+                listen()
+                if let setback, position > setback.origin + 5 || position < setback.origin { forgetSetback() }
+            }
             if source != engine.source { source = engine.source }
             let gain = (engine as? CustomEngine)?.levelingGain
             if gain != levelingGain { levelingGain = gain }

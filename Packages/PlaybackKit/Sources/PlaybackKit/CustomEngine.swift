@@ -91,15 +91,21 @@ final class CustomEngine: PlaybackEngine {
         }
         pump?.expectMore(true)
         loadingNext = Task { [files] in
-            do {
-                let file = try await files.file(for: item)
-                guard !Task.isCancelled, next?.id == item.id else { return }
-                nextFile = file
-                joinNext()
-            } catch {
-                // Playing it will fail again, and report the error then.
-                guard !Task.isCancelled, next?.id == item.id else { return }
-                pump?.expectMore(false)
+            while !Task.isCancelled, next?.id == item.id {
+                do {
+                    let file = try await files.file(for: item)
+                    guard !Task.isCancelled, next?.id == item.id else { return }
+                    nextFile = file
+                    return joinNext()
+                } catch {
+                    // Playing it will fail again, and report the error then.
+                    guard !Task.isCancelled, next?.id == item.id, [.away, .hiccup].contains(Trouble(error)) else {
+                        if !Task.isCancelled, next?.id == item.id { pump?.expectMore(false) }
+                        return
+                    }
+                    // There's a whole song's time to get it, so the join can still be seamless.
+                    try? await Task.sleep(for: .seconds(4))
+                }
             }
         }
     }
@@ -110,7 +116,7 @@ final class CustomEngine: PlaybackEngine {
         isPaused = true
         node.pause()
         engine.pause()
-        if pump != nil { onEvent?(.state(.paused)) }
+        if current != nil { onEvent?(.state(.paused)) }
     }
 
     func resume() {

@@ -57,6 +57,12 @@ struct VisualizerScreen: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if let error = deck.errorMessage, model.player.isReconnecting || !deck.isPlaying {
+                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 26)).foregroundStyle(.orange)
+                    .padding(80).offset(offset).allowsHitTesting(false).transition(.opacity)
+            }
+        }
         .ignoresSafeArea()
         .task(id: deck.current?.artworkPath) {
             guard let path = deck.current?.artworkPath else { return }

@@ -54,6 +54,13 @@ final class AppModel {
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
         player.onListening = { [weak self] item in self?.song(for: item).map { if !$0.isPreview { self?.plays.listening(to: $0) } } }
         player.onPlayed = { [weak self] item in self?.song(for: item).map { self?.plays.played($0) } }
+        // Asking who's signed in goes to sign-in if the session really has ended.
+        player.onSignedOut = { [weak self] in Task { _ = try? await self?.load { try await $0.abilities() } } }
+        player.isServerUp = { [weak self] in
+            guard let client = self?.client else { return true }
+            do { _ = try await client.connect() } catch AurralError.unreachable, AurralError.server { return false } catch { return true }
+            return true
+        }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
         sessionChanged()
     }

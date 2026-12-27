@@ -139,7 +139,8 @@ public struct AurralClient: Sendable {
         if let format, Self.undecodable.contains(format) {
             return (request(streamPath, query: ["format": "flac"], timeout: 120), "flac")
         }
-        return (request(streamPath, timeout: 60), format ?? "audio")
+        // A preview may have to be found first.
+        return (request(streamPath, timeout: streamPath.hasPrefix("/library/") ? 30 : 60), format ?? "audio")
     }
 
     /// For AVPlayer, which takes a URL rather than a request, so the token goes

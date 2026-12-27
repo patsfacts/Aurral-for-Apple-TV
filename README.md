@@ -6,7 +6,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 > **Unofficial project.** It isn't made or endorsed by Aurral or [Aurral Pocket](https://github.com/dylfrancis/aurral-pocket).
 
 > [!NOTE]
-> **Early version.** There's no App Store or TestFlight build, so you install it from Xcode. It has been used on one Apple TV 4K (3rd generation). The 2nd generation should work but hasn't been tried.
+> **Early version.** There's no App Store or TestFlight build, so you install it from Xcode. It has been tested one Apple TV 4K (3rd generation). The 4th and 2nd generation should work but haven't been tried.
 
 <p align="center">
   <img src="docs/screenshots/now-playing.jpg" alt="Now Playing: the album cover, song title, progress bar and playback buttons" width="860">

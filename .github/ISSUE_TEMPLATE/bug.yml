@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in the Apple TV app doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out passwords and your server's public address, including in photos.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got. A photo of the TV helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Apple TV
+      options: [Apple TV 4K (3rd generation), Apple TV 4K (2nd generation), Simulator, Other or not sure]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: tvOS and Aurral versions
+      placeholder: tvOS 27.2, Aurral 3.5.2
+    validations:
+      required: true
+  - type: input
+    id: audio
+    attributes:
+      label: For sound problems, what is the Apple TV connected to?
+      placeholder: TV, then a soundbar over eARC
+  - type: input
+    id: format
+    attributes:
+      label: For sound problems, what does Signal path say?
+      placeholder: FLAC 24-bit, 96 kHz. Output 48 kHz

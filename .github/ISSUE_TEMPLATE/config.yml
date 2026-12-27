@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Problem with the Aurral server
+    url: https://github.com/lklynet/aurral/issues
+    about: Downloads, matching, and the desktop and web apps

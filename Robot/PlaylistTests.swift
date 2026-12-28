@@ -3,11 +3,12 @@ import XCTest
 /// Changes a playlist in every way the TV can.
 final class PlaylistTests: XCTestCase {
     /// Opens the menu that holding Select brings up, and picks from it.
-    @MainActor private func choose(_ action: String, on track: String, _ robot: RemoteControl) {
+    @MainActor private func choose(_ action: String, on track: String, waits: Bool = false, _ robot: RemoteControl) {
         guard let now = robot.wait(10, until: { $0.buttons.contains { $0.label.hasPrefix(track) } }), let row = now.buttons.first(where: { $0.label.hasPrefix(track) }),
               robot.go(to: row, depth: 1) != nil else { return robot.note("couldn’t reach \(track)") }
         robot.remote.press(.select, forDuration: 1.2)
-        sleep(1)
+        // The list loads again while something downloads, ten seconds or so after a change.
+        sleep(waits ? 16 : 1)
         pick(action, robot)
     }
 
@@ -36,15 +37,16 @@ final class PlaylistTests: XCTestCase {
         tracks.insert(tracks.remove(at: 0), at: 2)
         expect(tracks, "after moving down twice", robot)
 
+        // Right after a move, so the list loads again for the first time while this menu is open.
+        choose("Move to bottom", on: tracks[0], waits: true, robot)
+        tracks.append(tracks.remove(at: 0))
+        expect(tracks, "after moving to the bottom", robot)
+
         choose("Move", on: tracks[1], robot)
         robot.press(.up)
         robot.press(.menu)
         expect(tracks, "after cancelling a move", robot)
         if robot.look()?.status?.depth != 1 { robot.note("Back left the page instead of cancelling") }
-
-        choose("Move to bottom", on: tracks[0], robot)
-        tracks.append(tracks.remove(at: 0))
-        expect(tracks, "after moving to the bottom", robot)
 
         choose("Remove from playlist", on: "Still downloading", robot)
         tracks.removeAll { $0 == "Still downloading" }

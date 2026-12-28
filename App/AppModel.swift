@@ -84,6 +84,9 @@ final class AppModel {
 
     func signIn(address: String, username: String, password: String) async throws {
         guard let server = ServerAddress(address) else { throw AurralError.unreachable }
+        #if DEBUG
+        guard Robot.allows(server) else { throw AurralError.unreachable }
+        #endif
         let client = AurralClient(server: server)
         let about = try await client.connect()
         let session = try await client.signIn(username: username, password: password, to: about)

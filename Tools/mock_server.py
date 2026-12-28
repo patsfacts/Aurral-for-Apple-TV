@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 3901
+HOST = os.environ.get("HOST", "127.0.0.1")   # Another of this Mac's addresses lets a real Apple TV in.
+NOTES = os.environ.get("NOTES")  # Where soak.py keeps what the app says, and what it's told.
 TOKEN = "demo-session"
 ONLY = os.environ.get("ONLY_ALBUM")  # Deals shuffled songs from one album, to try the quiz with those.
 WORK = Path(tempfile.mkdtemp(prefix="aurral-mock-"))
@@ -577,6 +579,10 @@ class Handler(BaseHTTPRequestHandler):
                                         "user": {"id": 1, "username": "demo", "role": "user", "permissions": {}}})
             return self.reply(401, {"error": "Invalid username or password"})
         path = self.path.removeprefix("/api")
+        if NOTES and path.startswith("/mock/beats?launch="):
+            with open(Path(NOTES, f"app-{int(path.partition('=')[2])}.jsonl"), "ab") as notes:
+                notes.write(body)
+            return self.reply(200, {})
         if TOKEN != (self.headers.get("Authorization") or "").removeprefix("Bearer "):
             return self.reply(401, {"error": "Unauthorized"})
         body = json.loads(body or b"{}")
@@ -926,12 +932,15 @@ class Handler(BaseHTTPRequestHandler):
             if "Nobody" in query["track"]:
                 return self.reply(404, {"error": "Preview not found"})
             self.send_response(302)
-            self.send_header("Location", f"http://127.0.0.1:{PORT}/elsewhere/clip.m4a")
+            self.send_header("Location", f"http://{HOST}:{PORT}/elsewhere/clip.m4a")
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if path == "/mock/reset-playlists":
             PLAYLISTS[:] = [(i, n, u, list(t)) for i, n, u, t in FIRST_PLAYLISTS]
             return self.reply(200, {})
+        # For soak.py on a real Apple TV, which can't reach the Mac's files.
+        if path == "/mock/links" and NOTES:
+            return self.reply(200, Path(NOTES, f"links-{int(query['launch'])}.txt").read_bytes())
         if path == "/mock/heard":
             return self.reply(200, {"total": len(HEARD), "twice": len(HEARD) - len(set(HEARD)), "players": sum(1 for c in CONNECT.clients.values() if c["hello"])})
         if path == "/mock/connect":
@@ -1068,7 +1077,7 @@ class Door(ThreadingHTTPServer):
                     pass
             return port
         if not door:
-            door = cls(("127.0.0.1", port), DoorHandler)
+            door = cls((HOST, port), DoorHandler)
             door.open = set()
             port = door.server_address[1]
             cls.doors[port] = door
@@ -1115,5 +1124,5 @@ class DoorHandler(Handler):
         super().do_GET()
 
 
-print(f"Mock Aurral on http://localhost:{PORT}  (demo / demo)", flush=True)
-ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+print(f"Mock Aurral on http://{HOST}:{PORT}  (demo / demo)", flush=True)
+ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

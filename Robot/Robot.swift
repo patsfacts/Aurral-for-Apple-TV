@@ -68,7 +68,7 @@ final class RemoteControl {
     private(set) var problems: [String] = []
     private var link: String?
     static let environment = ProcessInfo.processInfo.environment
-    static var server: String { "http://127.0.0.1:\(environment["PORT"] ?? "3921")" }
+    static var server: String { "http://\(environment["HOST"] ?? "127.0.0.1"):\(environment["PORT"] ?? "3921")" }
 
     init(_ name: String) { self.name = name }
 
@@ -78,7 +78,19 @@ final class RemoteControl {
     func open(_ link: String?, _ more: [String] = []) {
         self.link = link
         app.launchArguments = ["-robotServer", Self.server] + (link.map { ["-link", $0] } ?? []) + more
+        let wasAsleep = Self.wake()
+        // A real Apple TV stops answering the robot when an app is opened over and over in quick succession.
+        if Self.environment["HOST"] != nil, app.state != .notRunning {
+            app.terminate()
+            sleep(7)
+        }
         app.launch()
+        // After waking, the TV asks who's watching, over the app. Back leaves that as it is.
+        if wasAsleep, wait(5, until: { $0.focus != nil }) == nil {
+            remote.press(.menu)
+            sleep(2)
+            app.activate()
+        }
         settle()
         // The app opens each part of a link three seconds after the last.
         if let parts = link?.components(separatedBy: "|"), parts.count > 1 {
@@ -86,6 +98,16 @@ final class RemoteControl {
             settle()
         }
     }
+
+    /// A real Apple TV that's asleep refuses to open apps. The first press only wakes it.
+    @discardableResult static func wake() -> Bool {
+        guard environment["ASLEEP"] != nil, !isAwake else { return false }
+        isAwake = true
+        XCUIRemote.shared.press(.home)
+        sleep(6)
+        return true
+    }
+    private static var isAwake = false
 
     func reset() async { _ = try? await URLSession.shared.data(for: { var r = URLRequest(url: URL(string: Self.server + "/api/mock/reset")!); r.httpMethod = "POST"; r.setValue("Bearer demo-session", forHTTPHeaderField: "Authorization"); return r }()) }
 
@@ -135,16 +157,23 @@ final class RemoteControl {
         guard !problems.contains(problem) else { return }
         problems.append(problem)
         print("ROBOT \(name): \(problem)")
-        if let folder = Self.environment["OUT"] {
-            let file = "\(name) \(problems.count)".replacingOccurrences(of: "/", with: "-")
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "\(file).png"))
-        }
+        keepPicture("\(name) \(problems.count)".replacingOccurrences(of: "/", with: "-"))
     }
 
     /// For looking at afterwards.
-    func picture(_ what: String) {
-        guard let folder = Self.environment["OUT"] else { return }
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "seen \(what).png"))
+    func picture(_ what: String) { keepPicture("seen \(what)") }
+
+    private func keepPicture(_ file: String) {
+        let picture = XCUIScreen.main.screenshot()
+        if let folder = Self.environment["OUT"] {
+            try? picture.pngRepresentation.write(to: URL(filePath: folder).appending(path: "\(file).png"))
+        } else {
+            // A real Apple TV can't write to the Mac, so it goes with the results.
+            let attachment = XCTAttachment(screenshot: picture)
+            attachment.name = file
+            attachment.lifetime = .keepAlways
+            XCTContext.runActivity(named: file) { $0.add(attachment) }
+        }
     }
 
     /// Whether the app is still there. Starts it again if not.

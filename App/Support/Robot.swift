@@ -4,13 +4,22 @@ import PlaybackKit
 import SwiftUI
 
 /// For the tests in `Robot/`, which work the app with the remote. Only in a
-/// simulator made for it, and only with the mock server on this Mac, so it can
-/// never press buttons on somebody's own library.
+/// simulator made for it or in the test copy for a real Apple TV, and only with
+/// a server on the Mac that runs the tests, so it can never press buttons on
+/// somebody's own library.
 enum Robot {
+    /// Set in the test copy only. See `Tools/robot.sh`.
+    private static let testHost = (Bundle.main.object(forInfoDictionaryKey: "RobotHost") as? String).flatMap { $0.isEmpty ? nil : $0 }
+    private static let isInSimulator = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.contains("Aurral Robot") == true
+
+    /// The test copy signs in to nothing else, whoever is holding the remote.
+    static func allows(_ server: ServerAddress) -> Bool { testHost == nil || server.url.host() == testHost }
+
     static let session: Session? = {
-        guard ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.contains("Aurral Robot") == true,
-              let text = UserDefaults.standard.string(forKey: "robotServer"), let server = ServerAddress(text),
-              server.url.host() == "127.0.0.1",
+        // The test copy starts signed out, whatever the last test did.
+        if testHost != nil { Keychain.clear() }
+        guard let text = UserDefaults.standard.string(forKey: "robotServer"), let server = ServerAddress(text),
+              testHost != nil ? allows(server) : isInSimulator && server.url.host() == "127.0.0.1",
               let user = try? JSONDecoder().decode(User.self, from: Data(#"{"id":1,"username":"demo"}"#.utf8)) else { return nil }
         // Each run starts with the settings of a new install.
         Bundle.main.bundleIdentifier.map(UserDefaults.standard.removePersistentDomain)
@@ -21,9 +30,7 @@ enum Robot {
     /// judge. Kept apart from the screens, so it goes on whatever they show.
     static func watch(_ model: AppModel) {
         model.player.isMuted = true
-        guard let path = UserDefaults.standard.string(forKey: "robotLog") else { return }
-        FileManager.default.createFile(atPath: path, contents: nil)
-        guard let log = FileHandle(forWritingAtPath: path) else { return }
+        guard let path = UserDefaults.standard.string(forKey: "robotLog"), let log = Notes(path) else { return }
         let started = Date.now, problem = UserDefaults.standard.string(forKey: "robotPlant")
         Task {
             while true {
@@ -34,7 +41,7 @@ enum Robot {
                     "engine": player.engineKind.rawValue, "queue": player.queue.items.count, "memory": memory(), "used": used(), "files": files.count, "fileBytes": files.bytes,
                     "counted": model.plays.counted, "unsent": model.plays.waiting, "signedIn": model.session != nil, "elsewhere": model.connect.remote != nil,
                 ]
-                if let data = try? JSONSerialization.data(withJSONObject: line) { try? log.write(contentsOf: data + Data("\n".utf8)) }
+                if let data = try? JSONSerialization.data(withJSONObject: line) { log.add(data + Data("\n".utf8)) }
                 if let problem { plant(problem, after: Date.now.timeIntervalSince(started), model) }
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -47,10 +54,54 @@ enum Robot {
         guard session != nil, let path = UserDefaults.standard.string(forKey: "robotInbox") else { return }
         var done = 0
         while !Task.isCancelled {
-            let lines = ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n")
+            let lines = await read(path).split(separator: "\n")
             for line in lines.dropFirst(done) { URL(string: "aurral-tv://" + line).map(open) }
             done = max(done, lines.count)
             try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    /// A file on this Mac, or its address for a real Apple TV.
+    private static func read(_ path: String) async -> String {
+        guard path.hasPrefix("http"), let url = URL(string: path) else { return (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        guard let (data, answer) = try? await web.data(from: url), (answer as? HTTPURLResponse)?.statusCode == 200 else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static let web: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.timeoutIntervalForRequest = 5
+        return URLSession(configuration: settings)
+    }()
+
+    /// Goes to a file, or to the Mac from a real Apple TV. What can't be sent
+    /// right away goes along with the next.
+    private final class Notes {
+        private let file: FileHandle?, url: URL?
+        private var waiting = Data(), isSending = false
+
+        init?(_ path: String) {
+            url = path.hasPrefix("http") ? URL(string: path) : nil
+            if url == nil { FileManager.default.createFile(atPath: path, contents: nil) }
+            file = url == nil ? FileHandle(forWritingAtPath: path) : nil
+            if url == nil, file == nil { return nil }
+        }
+
+        func add(_ line: Data) {
+            guard let url else {
+                try? file?.write(contentsOf: line)
+                return
+            }
+            waiting.append(line)
+            guard !isSending else { return }
+            isSending = true
+            let sent = waiting
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            Task {
+                if let (_, answer) = try? await web.upload(for: request, from: sent), (answer as? HTTPURLResponse)?.statusCode == 200 { waiting = Data(waiting.dropFirst(sent.count)) }
+                isSending = false
+            }
         }
     }
 

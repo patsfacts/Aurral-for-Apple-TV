@@ -5,10 +5,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 ## Known problems
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
-- **It needs a recent Aurral server.** Some of what the app asks for, including Activity, isn't in Aurral 3.4.1. The oldest version that works hasn't been worked out.
+- **It needs Aurral 3.5.0 or later.** That's the first version with everything the app asks for, going by Aurral's source code. On 3.3 and 3.4, Activity and some of Discover and Favorites would fail, and before 3.3.0 music can't play. The app doesn't say so yet, and it hasn't been tried against those versions.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 28, 2026
+
+### Tests on a real Apple TV: `save/40-real-tv`
+
+**New:** the robot and the overnight test can run on a real Apple TV, with `TV="Living Room" Tools/robot.sh` and `Tools/soak.py 8 --tv "Living Room"`. They install a separate app, "Aurral Test", which has its own settings and only talks to the pretend server on the Mac, so your own app and library aren't touched. At random, they press buttons only while that app is in front.
+
+**Fixed, found on the first run:** moving a playlist track to the top or bottom could leave a second copy of it behind, and removing one could do nothing. It happened when the playlist refreshed while the track's menu was open, which it does every ten seconds or so while something in it is downloading.
 
 ### The first night: `save/39-first-night`
 

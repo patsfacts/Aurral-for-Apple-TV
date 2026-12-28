@@ -33,7 +33,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 ## What you need
 
 - An Apple TV 4K (2nd generation or later) with tvOS 27
-- An Aurral server the Apple TV can reach. The app was built against Aurral 3.4.
+- An Aurral server the Apple TV can reach. Use Aurral 3.5.0 or later. Older versions lack some of what the app asks for, such as Activity, and versions before 3.3.0 can't play music in it.
 - A Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - An Apple developer account, for signing
 
@@ -108,6 +108,16 @@ Another test listens for as many hours as you give it, with random button presse
 
 ```bash
 Tools/soak.py 8
+```
+
+Both can also run on a real Apple TV that's paired with Xcode and on the same network as the Mac. They install a separate app, "Aurral Test", so yours isn't touched, and they take over the TV while they run:
+
+```bash
+TV="Living Room" Tools/robot.sh
+```
+
+```bash
+Tools/soak.py 8 --tv "Living Room"
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.

@@ -4,6 +4,8 @@
     Tools/soak.py 8              eight hours
     Tools/soak.py 0.1 --seed 7   six minutes, with the same choices as another run with 7
 
+    Tools/soak.py 8 --tv "Living Room"   on that real Apple TV, with a test copy of the app
+
 Uses a simulator named "Aurral Robot" and the mock server only. The app is
 muted. The report ends up in build/soak, with every choice and problem in it.
 """
@@ -18,19 +20,21 @@ options.add_argument("--plant", help="cause a problem on purpose: leak, crash, f
 options.add_argument("--quiet-only", action="store_true", help="only listening, with nothing done to the app")
 options.add_argument("--robot", type=int, default=1, help="which simulator, so several can run at once")
 options.add_argument("--built", action="store_true", help="use what was built last time")
+options.add_argument("--tv", help="a real Apple TV, by name, instead of a simulator. See tv_copy.sh")
 options = options.parse_args()
 SERVER = 3929 + 2 * options.robot
 DOOR = SERVER + 1
 
 if not Path(subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip(), "Platforms/AppleTVSimulator.platform").exists():
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
-OUT = ROOT / "build/soak" / (time.strftime("%Y-%m-%d %H.%M") + (f" {options.plant}" if options.plant else "") + (f" robot {options.robot}" if options.robot > 1 else ""))
+OUT = ROOT / "build/soak" / (time.strftime("%Y-%m-%d %H.%M") + (f" {options.plant}" if options.plant else "") + (f" robot {options.robot}" if options.robot > 1 else "") + (" tv" if options.tv else ""))
 OUT.mkdir(parents=True, exist_ok=True)
 LOG = OUT / "app.jsonl"
 dice = random.Random(options.seed)
 started = time.time()
 END = started + options.hours * 3600
 events, problems, helpers = [], [], []
+HOST = "127.0.0.1"
 
 
 def clock(t=None):
@@ -46,6 +50,97 @@ def simctl(*command, **more):
     return run("xcrun", "simctl", *command, **more)
 
 
+class Simulator:
+    """Where the app runs. The real one below does the same in other ways."""
+
+    def __init__(self, id):
+        self.id = id
+
+    def picture(self, path):
+        simctl("io", self.id, "screenshot", str(path))
+
+    def launch(self, number, *extra):
+        self.stop()
+        time.sleep(1)
+        said = simctl("launch", self.id, BUNDLE, "-robotServer", f"http://{HOST}:{DOOR}", "-robotInbox", str(OUT / f"links-{number}.txt"), "-robotLog", str(OUT / f"app-{number}.jsonl"), *extra).stdout
+        self.pid = int(re.search(r": (\d+)", said)[1])
+
+    def alive(self):
+        try:
+            os.kill(self.pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def stop(self):
+        simctl("terminate", self.id, BUNDLE)
+
+    def crash_report(self, since):
+        # The system takes a moment to write it.
+        for _ in range(20):
+            crashes = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/AurralTV*")), key=os.path.getmtime)
+            if crashes and os.path.getmtime(crashes[-1]) > since:
+                shutil.copy(crashes[-1], OUT)
+                return Path(crashes[-1]).name
+            time.sleep(1)
+
+    def leaks(self):
+        return run("leaks", str(self.pid)).stdout
+
+    def put_away(self):
+        self.stop()
+        simctl("shutdown", self.id)
+
+
+class AppleTV(Simulator):
+    """A real one, on the home network. The app sends its notes to the mock server, and asks it for links."""
+
+    def control(self, *command, seconds=40):
+        try:
+            return run("xcrun", "devicectl", "device", *command, "--device", self.id, timeout=seconds).stdout
+        except subprocess.TimeoutExpired:
+            return ""
+
+    def picture(self, path):
+        pass    # devicectl can't photograph this Apple TV, and asking takes the robot, which is slow.
+
+    def launch(self, number, *extra):
+        self.stop()
+        address = f"http://{HOST}:{SERVER}/api/mock"
+        # Stays for as long as the app runs, which says when it ends.
+        self.app = subprocess.Popen(["xcrun", "devicectl", "device", "process", "launch", "--device", self.id, "--terminate-existing", "--console", BUNDLE, "--",
+                                     "-robotServer", f"http://{HOST}:{DOOR}", "-robotInbox", f"{address}/links?token=demo-session&launch={number}", "-robotLog", f"{address}/beats?launch={number}", *extra],
+                                    stdout=open(OUT / f"console-{number}.txt", "w"), stderr=subprocess.STDOUT)
+        helpers.append(self.app)
+
+    def alive(self):
+        if self.app.poll() is None:
+            return True
+        # Losing sight of the Apple TV ends that too, so make sure.
+        said = self.control("info", "processes")
+        return not said or self.path in said
+
+    def stop(self):
+        if app := getattr(self, "app", None):
+            app.terminate()
+
+    def crash_report(self, since):
+        for _ in range(6):
+            found = re.findall(r"^\S*AurralTV\S*\.ips", self.control("info", "files", "--domain-type", "systemCrashLogs"), re.M)
+            fresh = [f for f in found if f not in self.old_crashes]
+            if fresh:
+                self.old_crashes += fresh
+                self.control("copy", "from", "--domain-type", "systemCrashLogs", "--source", fresh[-1], "--destination", str(OUT / Path(fresh[-1]).name))
+                return Path(fresh[-1]).name
+            time.sleep(5)
+
+    def leaks(self):
+        return ""
+
+    def put_away(self):
+        self.stop()
+
+
 def note(text):
     events.append((time.time(), text))
     print(clock(), text, flush=True)
@@ -55,13 +150,13 @@ def problem(text, always=False):
     if not always and any(p[1] == text and time.time() - p[0] < 120 for p in problems):
         return
     picture = f"problem {len(problems) + 1}.png"
-    simctl("io", DEVICE, "screenshot", str(OUT / picture))
+    DEVICE.picture(OUT / picture)
     problems.append((time.time(), text, picture))
     print(clock(), "PROBLEM", text, flush=True)
 
 
 def ask(path, **query):
-    url = f"http://127.0.0.1:{SERVER}/api{path}?" + urllib.parse.urlencode({"token": "demo-session", **query})
+    url = f"http://{HOST}:{SERVER}/api{path}?" + urllib.parse.urlencode({"token": "demo-session", **query})
     with urllib.request.urlopen(url, timeout=20) as answer:
         return json.load(answer)
 
@@ -70,7 +165,7 @@ class App:
     """The app in the simulator, and what it has said about itself."""
 
     def __init__(self):
-        self.pid, self.place, self.beats, self.launches = None, 0, [], 0
+        self.beats, self.launches = [], 0
         self.commanded = 0          # When something was last asked of it.
         self.server_back = 0        # When the server was last all right again.
         self.server_ok = True
@@ -81,14 +176,11 @@ class App:
         self.crossfade = 0
 
     def launch(self):
-        simctl("terminate", DEVICE, BUNDLE)
-        time.sleep(1)
         extra = ["-robotPlant", options.plant] if options.plant else []
         # Links go through a file of its own each time, so old ones aren't followed again.
         self.inbox = OUT / f"links-{self.launches}.txt"
         self.inbox.touch()
-        said = simctl("launch", DEVICE, BUNDLE, "-robotServer", f"http://127.0.0.1:{DOOR}", "-robotInbox", str(self.inbox), "-robotLog", str(LOG.with_name(f"app-{self.launches}.jsonl")), *extra).stdout
-        self.pid = int(re.search(r": (\d+)", said)[1])
+        DEVICE.launch(self.launches, *extra)
         self.log = open(self.wait_for_log())
         self.launches += 1
         self.commanded = time.time()
@@ -103,13 +195,6 @@ class App:
                 return path
             time.sleep(0.5)
         sys.exit("The app never started its log. Is it the Debug build?")
-
-    def alive(self):
-        try:
-            os.kill(self.pid, 0)
-            return True
-        except OSError:
-            return False
 
     def link(self, link):
         self.commanded = time.time()
@@ -137,20 +222,15 @@ class App:
                 break
             beat = json.loads(line) | {"launch": self.launches}
             before = self.now if self.now.get("launch") == self.launches else {}
+            # Sent again when the answer to the first time got lost.
+            if before and beat["t"] <= before["t"]:
+                continue
             self.beats.append(beat)
             self.last_beat = time.time()
             self.judge(beat, before)
-        if not self.alive():
-            report = None
-            # The system takes a moment to write it.
-            for _ in range(20):
-                crashes = sorted(glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/AurralTV*")), key=os.path.getmtime)
-                if crashes and os.path.getmtime(crashes[-1]) > self.started:
-                    report = crashes[-1]
-                    shutil.copy(report, OUT)
-                    break
-                time.sleep(1)
-            problem("the app crashed" + (f" ({Path(report).name})" if report else ", and left no report"), always=True)
+        if not DEVICE.alive():
+            report = DEVICE.crash_report(self.started)
+            problem("the app crashed" + (f" ({report})" if report else ", and left no report"), always=True)
             self.recover()
         elif time.time() - self.last_beat > 25:
             problem("the app froze for more than 25 seconds")
@@ -233,8 +313,10 @@ class App:
 
     def look_for_leaks(self):
         """The app's own objects that nothing can reach any more. A few of the system's always are."""
-        said = run("leaks", str(self.pid)).stdout
+        said = DEVICE.leaks()
         (OUT / "leaks.txt").write_text(said)
+        if options.tv:
+            return note("leaked objects can only be looked for in a simulator")
         if "leaks for" not in said:
             return note("couldn’t look for leaks")
         ours = re.findall(r"ROOT (?:LEAK|CYCLE): <((?:AurralTV|AurralKit|PlaybackKit)\.[^ ]+)", said)
@@ -325,8 +407,8 @@ def presses_buttons():
     note(f"presses buttons at random for {seconds} seconds")
     # Any button could pause or stop it.
     app.expects_music = False
-    environment = os.environ | {"TEST_RUNNER_BUNDLE": BUNDLE, "TEST_RUNNER_SECONDS": str(seconds), "TEST_RUNNER_SEED": str(dice.randrange(1 << 30))}
-    pressing = subprocess.Popen(["xcodebuild", "test-without-building", "-xctestrun", str(PRESSES), "-destination", f"id={DEVICE}", "-only-testing:Robot/SoakTests"],
+    environment = os.environ | ({"TEST_RUNNER_HOST": HOST} if options.tv else {}) | {"TEST_RUNNER_BUNDLE": BUNDLE, "TEST_RUNNER_SECONDS": str(seconds), "TEST_RUNNER_SEED": str(dice.randrange(1 << 30))}
+    pressing = subprocess.Popen(["xcodebuild", "test-without-building", "-xctestrun", str(PRESSES), "-destination", f"id={DEVICE.id}", "-only-testing:Robot/SoakTests"],
                                 env=environment, stdout=open(OUT / "presses.log", "a"), stderr=subprocess.STDOUT)
     helpers.append(pressing)
     give_up = time.time() + seconds + 180
@@ -365,7 +447,7 @@ def loses_its_session():
 # Setting up.
 
 def set_up():
-    global DEVICE, BUNDLE, PRESSES
+    global DEVICE, BUNDLE, PRESSES, HOST
     free = shutil.disk_usage(ROOT).free / 1e9
     if free < 15:
         sys.exit(f"Only {free:.0f} GB is free on this Mac. Free up some space first, or the results won’t mean much.")
@@ -374,14 +456,21 @@ def set_up():
             sys.exit(f"Port {port} is in use. Is another soak running?")
     # Keeps the Mac awake until this ends.
     helpers.append(subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())]))
-    if not options.built:
+    if options.tv:
+        # Always built, as this Mac's address is in it.
+        print("Building…", flush=True)
+        built = run(str(ROOT / "Tools/tv_copy.sh"))
+        if built.returncode:
+            sys.exit(built.stderr)
+        HOST = built.stdout.strip()
+    elif not options.built:
         print("Building…", flush=True)
         run("xcodegen", "generate", cwd=ROOT)
         built = run("xcodebuild", "build-for-testing", "-project", "AurralTV.xcodeproj", "-scheme", "Robot", "-destination", "generic/platform=tvOS Simulator", "-derivedDataPath", "build", "ARCHS=arm64", cwd=ROOT)
         if built.returncode:
             sys.exit("\n".join(sorted({l for l in built.stdout.splitlines() if "error:" in l})))
-    products = ROOT / "build/Build/Products"
-    app_file = products / "Debug-appletvsimulator/AurralTV.app"
+    products = ROOT / ("build/tv/Build/Products" if options.tv else "build/Build/Products")
+    app_file = products / ("Debug-appletvos/AurralTV.app" if options.tv else "Debug-appletvsimulator/AurralTV.app")
     BUNDLE = plistlib.load(open(app_file / "Info.plist", "rb"))["CFBundleIdentifier"]
     # Pressing buttons mustn't install the app again, which would stop it.
     plan = plistlib.load(open(max(products.glob("Robot_*.xctestrun"), key=os.path.getmtime), "rb"))
@@ -389,17 +478,20 @@ def set_up():
     plan["Robot"]["DependentProductPaths"] = [p for p in plan["Robot"]["DependentProductPaths"] if "Robot" in p]
     PRESSES = products / f"Presses-{options.robot}.xctestrun"
     plistlib.dump(plan, open(PRESSES, "wb"))
-    name = f"Aurral Robot {options.robot}"
-    devices = [d for group in json.loads(simctl("list", "devices", "-j").stdout)["devices"].values() for d in group if d["name"] == name and d["isAvailable"]]
-    if devices:
-        DEVICE = devices[0]["udid"]
+    if options.tv:
+        find_tv(app_file)
     else:
-        runtime = [r["identifier"] for r in json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"] if "tvOS" in r["identifier"] and r["isAvailable"]][-1]
-        DEVICE = simctl("create", name, "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p", runtime).stdout.strip()
-    simctl("bootstatus", DEVICE, "-b")
-    simctl("terminate", DEVICE, BUNDLE)
-    simctl("install", DEVICE, str(app_file))
-    server = subprocess.Popen([sys.executable, str(ROOT / "Tools/mock_server.py"), str(SERVER)], env=os.environ | {"SONG_SECONDS": "75"}, stdout=open(OUT / "server.log", "w"), stderr=subprocess.STDOUT)
+        name = f"Aurral Robot {options.robot}"
+        devices = [d for group in json.loads(simctl("list", "devices", "-j").stdout)["devices"].values() for d in group if d["name"] == name and d["isAvailable"]]
+        if devices:
+            DEVICE = Simulator(devices[0]["udid"])
+        else:
+            runtime = [r["identifier"] for r in json.loads(simctl("list", "runtimes", "-j").stdout)["runtimes"] if "tvOS" in r["identifier"] and r["isAvailable"]][-1]
+            DEVICE = Simulator(simctl("create", name, "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p", runtime).stdout.strip())
+        simctl("bootstatus", DEVICE.id, "-b")
+        DEVICE.stop()
+        simctl("install", DEVICE.id, str(app_file))
+    server = subprocess.Popen([sys.executable, str(ROOT / "Tools/mock_server.py"), str(SERVER)], env=os.environ | {"SONG_SECONDS": "75", "HOST": HOST, "NOTES": str(OUT)}, stdout=open(OUT / "server.log", "w"), stderr=subprocess.STDOUT)
     helpers.append(server)
     for _ in range(40):
         try:
@@ -407,6 +499,24 @@ def set_up():
             break
         except OSError:
             time.sleep(0.25)
+
+
+def find_tv(app_file):
+    global DEVICE
+    listed = OUT / "devices.json"
+    run("xcrun", "devicectl", "list", "devices", "--json-output", str(listed))
+    found = [d for d in json.loads(listed.read_text())["result"]["devices"] if d["deviceProperties"].get("name") == options.tv]
+    listed.unlink()
+    if not found:
+        sys.exit(f"There’s no Apple TV named {options.tv}.")
+    DEVICE = AppleTV(found[0]["hardwareProperties"]["udid"])
+    if "backlight is on" not in DEVICE.control("info", "displays"):
+        sys.exit(f"{options.tv} is asleep. Wake it with its remote, then start this again.")
+    if "installed" not in DEVICE.control("install", "app", str(app_file), seconds=180).lower():
+        sys.exit(f"Couldn’t install the test copy on {options.tv}.")
+    apps = DEVICE.control("info", "apps", "--bundle-id", BUNDLE, "--columns", "url")
+    DEVICE.path = re.search(r"Application/([0-9A-F-]{36})", apps)[1]
+    DEVICE.old_crashes = re.findall(r"^\S*AurralTV\S*\.ips", DEVICE.control("info", "files", "--domain-type", "systemCrashLogs"), re.M)
 
 
 def memory_by_time():
@@ -473,7 +583,7 @@ td:first-child{{color:var(--soft);white-space:nowrap}}.bad{{color:var(--bad)}}im
 <h2>What happened</h2><table>{''.join(f'<tr><td>{a}</td><td>{text(str(b))}</td></tr>' for a, b in facts)}</table>
 <h2>Memory over time</h2>{chart(points)}"""
     if problems:
-        page += "<h2>Problems</h2>" + "".join(f'<p class="bad">{clock(t)} &nbsp;{text(what)}</p><img src="{picture}" alt="The screen at that moment">' for t, what, picture in problems)
+        page += "<h2>Problems</h2>" + "".join(f'<p class="bad">{clock(t)} &nbsp;{text(what)}</p>{f'<img src="{picture}" alt="The screen at that moment">' if (OUT / picture).exists() else ''}' for t, what, picture in problems)
     page += "<h2>Everything that was done</h2><table>" + "".join(f"<tr><td>{clock(t)}</td><td>{text(what)}</td></tr>" for t, what in events) + "</table>"
     (OUT / "report.html").write_text(page)
     print(f"\n{verdict}")
@@ -507,8 +617,7 @@ def clean_up():
     for helper in helpers:
         if helper.poll() is None:
             helper.terminate()
-    simctl("terminate", DEVICE, BUNDLE)
-    simctl("shutdown", DEVICE)
+    DEVICE.put_away()
 
 
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
@@ -533,7 +642,7 @@ try:
     app.watch(12)
     HEARD, SETTLED = ask("/mock/heard"), len(app.beats)
     finished = time.time()
-    if app.alive():
+    if DEVICE.alive():
         app.look_for_leaks()
     if options.hours >= 0.5 and not options.plant:
         loses_its_session()

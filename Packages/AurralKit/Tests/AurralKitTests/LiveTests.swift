@@ -112,7 +112,8 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(after.map(\.title) == [before[1], before[3], before[4], before[5]].map(\.title))
         after.swapAt(0, 3)
         try await client.reorder(playlist, to: after)
-        #expect(try await client.songs(in: playlist).map(\.title) == after.map(\.title))
+        // Each is still known by the same id, or a menu that's open while the list loads again would act on nothing.
+        #expect(try await client.songs(in: playlist).map(\.id) == after.map(\.id))
         // Queued before it was taken off, so its playlist address no longer works.
         let copy = try #require(client.libraryCopy(of: before[0]))
         let gone = try await URLSession.shared.data(for: client.file(#require(before[0].streamPath), format: before[0].format).request).1 as? HTTPURLResponse

@@ -39,7 +39,8 @@ targets:
         UIBackgroundModes: [audio]
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
-            CFBundleURLSchemes: [aurral-tv]
+            CFBundleURLSchemes: [$(APP_LINK_SCHEME)]
+        RobotHost: $(ROBOT_HOST)
         NSLocalNetworkUsageDescription: Used to reach the Aurral server on your home network.
         # People run Aurral at any address, often without HTTPS.
         NSAppTransportSecurity:

@@ -9,6 +9,7 @@ final class SignInTests: XCTestCase {
         for (how, expected) in [("", "That username or password isn’t right."), ("googleLoginEnabled=1", "set a password in Aurral"), ("oidcEnabled=1&oidcOnly=1", "only allows single sign-on")] {
             try await pretend(how)
             app.launchArguments = ["-lastServer", RemoteControl.server, "-lastUsername", "demo"]
+            RemoteControl.wake()
             app.launch()
             let password = app.secureTextFields.firstMatch
             guard password.waitForExistence(timeout: 10) else { robot.note("no password field"); break }

@@ -1,6 +1,10 @@
 // The app's identity, in one place so it's easy to change.
 APP_DISPLAY_NAME = Aurral
 APP_IDENTIFIER = xyz.patmcd.aurral-tv
+APP_LINK_SCHEME = aurral-tv
+// Only for the test copy that Tools/robot.sh puts on a real Apple TV: the one
+// address it may talk to.
+ROBOT_HOST =
 PRODUCT_BUNDLE_IDENTIFIER = $(APP_IDENTIFIER)
 MARKETING_VERSION = 0.1
 CURRENT_PROJECT_VERSION = 1

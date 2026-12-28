@@ -25,7 +25,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>aurral-tv</string>
+				<string>$(APP_LINK_SCHEME)</string>
 			</array>
 		</dict>
 	</array>
@@ -38,6 +38,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Used to reach the Aurral server on your home network.</string>
+	<key>RobotHost</key>
+	<string>$(ROBOT_HOST)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

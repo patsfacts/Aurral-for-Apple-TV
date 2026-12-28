@@ -289,7 +289,7 @@ extension AurralClient {
     /// Every song in order, including ones that aren't downloaded yet.
     public func songs(in playlist: Playlist) async throws -> [Song] {
         let jobs: [PlaylistJobWire] = try await send("/playlists/jobs/\(playlist.id)")
-        return jobs.enumerated().map { $1.song(at: $0, recordsHistory: playlist.recordsHistory) }
+        return jobs.map { $0.song(recordsHistory: playlist.recordsHistory) }
     }
 
     public func search(_ text: String) async throws -> SearchResults {
@@ -368,7 +368,7 @@ struct QueueTrackWire: Decodable {
 
 private extension Song {
     /// What the server calls this place in a playlist. See `PlaylistJobWire.song`.
-    var playlistEntry: String { String(id.drop { $0 != "-" }.dropFirst()) }
+    var playlistEntry: String { id }
 }
 
 private struct PlaylistTrackBody: Encodable {
@@ -432,8 +432,9 @@ struct PlaylistJobWire: Decodable {
     let libraryTrackId: FlexibleID?
     let libraryAlbumId: FlexibleID?
 
-    func song(at index: Int, recordsHistory: Bool) -> Song {
-        Song(id: "\(index)-\(id)", title: trackName ?? "Untitled", artist: artistName ?? "", album: albumName ?? "",
+    /// Its id mustn't say where it is, as that changes when others move.
+    func song(recordsHistory: Bool) -> Song {
+        Song(id: id, title: trackName ?? "Untitled", artist: artistName ?? "", album: albumName ?? "",
              duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
              // Other states have no whole file yet.
              streamPath: status == "done" ? "/playlists/stream/\(id)" : nil,

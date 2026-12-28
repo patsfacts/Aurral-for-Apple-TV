@@ -7,6 +7,7 @@ final class SoakTests: XCTestCase {
         guard let bundle = environment["BUNDLE"] else { return }
         let app = XCUIApplication(bundleIdentifier: bundle), end = Date.now + (Double(environment["SECONDS"] ?? "") ?? 60)
         var dice = Dice(state: UInt64(environment["SEED"] ?? "") ?? 1), presses = 0
+        let isRealTV = environment["HOST"] != nil
         app.activate()
         while Date.now < end {
             let button: XCUIRemote.Button = switch Int.random(in: 0..<100, using: &dice) {
@@ -17,6 +18,13 @@ final class SoakTests: XCTestCase {
             case ..<88: .select
             default: .menu
             }
+            // Around the app on a real Apple TV are somebody's other apps and profiles.
+            if isRealTV, !isSafe(button, in: app) {
+                presses += 1
+                app.activate()
+                usleep(500_000)
+                continue
+            }
             // Now and then a long press, for the menus.
             XCUIRemote.shared.press(button, forDuration: button == .select && Int.random(in: 0..<8, using: &dice) == 0 ? 1.1 : 0.05)
             presses += 1
@@ -25,6 +33,14 @@ final class SoakTests: XCTestCase {
             if app.state != .runningForeground { app.activate() }
         }
         print("SOAK pressed \(presses)")
+    }
+
+    /// Only while something in the app has the focus, and never Back where it leaves the app.
+    @MainActor private func isSafe(_ button: XCUIRemote.Button, in app: XCUIApplication) -> Bool {
+        guard app.state == .runningForeground, let root = try? app.snapshot() else { return false }
+        let look = RemoteControl.Look(root)
+        guard look.focus != nil else { return false }
+        return button != .menu || look.status.map { $0.depth > 0 } ?? true
     }
 }
 

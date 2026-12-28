@@ -5,12 +5,13 @@
 #   Tools/robot.sh all             the same, and every button on every page
 #   Tools/robot.sh WalkTests/testAlbum PlayTests ...
 #
-# Problems are listed at the end, with a picture of each in build/robot.
+# Problems are listed at the end, with a picture of each in build/robot or build/robot-tv.
 # ROBOTS=2 uses two simulators at once instead of three.
+# TV="Living Room" uses that real Apple TV instead, with a test copy of the app. See tv_copy.sh.
 set -u
 cd ${0:A:h}/..
 [ -d "${DEVELOPER_DIR:-$(xcode-select -p)}/Platforms/AppleTVSimulator.platform" ] || export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-OUT=$PWD/build/robot; rm -rf $OUT; mkdir -p $OUT
+OUT=$PWD/build/robot${TV:+-tv}; rm -rf $OUT; mkdir -p $OUT
 QUICK=(OpenTests/testOpensEveryPage OpenTests/testTheMenuReachesEveryPage PlayTests/testPlaysFromEachPage PlayTests/testWorksThePlayer PlayTests/testSearchesAndOpensAResult SignInTests/testExplainsAWrongPassword PlaylistTests/testEditsAPlaylist)
 case ${1:-quick} in
   quick) TESTS=($QUICK);;
@@ -18,6 +19,26 @@ case ${1:-quick} in
   *) TESTS=($@);;
 esac
 N=${ROBOTS:-3}; (( N > ${#TESTS} )) && N=${#TESTS}
+
+report() {
+  echo; grep -hoE "^ROBOT .*" $OUT/run-*.log | sort -u
+  grep -hE "^Test Case .*(passed|failed)" $OUT/run-*.log | sed -E "s/Test Case '-\[Robot\.([A-Za-z]+) ([A-Za-z]+)\]'/\1\/\2/" | sort
+  [ $(grep -hcE "^Test Case .* (passed|failed)" $OUT/run-*.log | paste -sd+ - | bc) -ge ${#TESTS} ] || { echo "Some tests never finished. See ${OUT:t}/run-*.log"; return 1; }
+  ! grep -qE "^Test Case .*failed" $OUT/run-*.log
+}
+
+if [ -n "${TV:-}" ]; then
+  HOST=$(Tools/tv_copy.sh) || exit 1
+  PORT=3920
+  lsof -nP -iTCP:$PORT -sTCP:LISTEN > /dev/null && { echo "Port $PORT is in use"; exit 1; }
+  HOST=$HOST python3 Tools/mock_server.py $PORT > $OUT/server-1.log 2>&1 & SERVER=$!
+  trap 'kill $SERVER 2>/dev/null' EXIT INT TERM
+  xcrun devicectl device info displays --device "$TV" 2>/dev/null | grep -q "backlight is on" || export TEST_RUNNER_ASLEEP=1
+  TEST_RUNNER_HOST=$HOST TEST_RUNNER_PORT=$PORT caffeinate -is xcodebuild test-without-building -xctestrun $(ls -t build/tv/Build/Products/Robot*.xctestrun | head -1) \
+    -destination "platform=tvOS,name=$TV" -resultBundlePath $OUT/result.xcresult -only-testing:Robot/${^TESTS} > $OUT/run-1.log 2>&1
+  xcrun xcresulttool export attachments --path $OUT/result.xcresult --output-path $OUT/pictures > /dev/null 2>&1
+  report; exit
+fi
 
 xcodegen generate > /dev/null || exit 1
 xcodebuild build-for-testing -project AurralTV.xcodeproj -scheme Robot -destination 'generic/platform=tvOS Simulator' -derivedDataPath build ARCHS=arm64 > $OUT/build.log 2>&1 \
@@ -40,7 +61,4 @@ for i in {1..$N}; do
   ) & RUNS+=($!)
 done
 wait $RUNS
-echo; grep -hoE "^ROBOT .*" $OUT/run-*.log | sort -u
-grep -hE "^Test Case .*(passed|failed)" $OUT/run-*.log | sed -E "s/Test Case '-\[Robot\.([A-Za-z]+) ([A-Za-z]+)\]'/\1\/\2/" | sort
-[ $(grep -hcE "^Test Case .* (passed|failed)" $OUT/run-*.log | paste -sd+ - | bc) -ge ${#TESTS} ] || echo "Some tests never finished. See build/robot/run-*.log"
-! grep -qE "^Test Case .*failed" $OUT/run-*.log
+report

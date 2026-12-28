@@ -224,11 +224,10 @@ struct PlaylistScreen: View {
     }
 
     private func send(_ song: Song, toTop: Bool) {
-        guard let before = moving?.before ?? songs else { return }
+        guard let before = moving?.before ?? songs, let at = songs?.firstIndex(where: { $0.id == song.id }) else { return }
         moving = nil
         withAnimation(.smooth(duration: 0.3)) {
-            songs?.removeAll { $0.id == song.id }
-            songs?.insert(song, at: toTop ? 0 : before.count - 1)
+            if let moved = songs?.remove(at: at) { songs?.insert(moved, at: toTop ? 0 : before.count - 1) }
         }
         focus(on: song.id)
         saveOrder(insteadOf: before)
@@ -240,7 +239,7 @@ struct PlaylistScreen: View {
     }
 
     private func remove(_ song: Song) {
-        guard let before = moving?.before ?? songs, let at = songs?.firstIndex(of: song) else { return }
+        guard let before = moving?.before ?? songs, let at = songs?.firstIndex(where: { $0.id == song.id }) else { return }
         moving = nil
         withAnimation(.smooth(duration: 0.3)) { _ = songs?.remove(at: at) }
         // The one that takes its place, or the last.

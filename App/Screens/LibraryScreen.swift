@@ -32,10 +32,11 @@ struct LibraryScreen: View {
         }
         .task(id: [attempt, model.activity.arrivals]) { await load() }
         // On its own, so it's tried again if this page was left too soon. Reads
-        // the whole library, so only when there's something new.
-        .task(id: [home == nil ? 0 : 1, model.activity.arrivals]) {
+        // the whole library, so only when there's something new, and not while
+        // another tab needs the server.
+        .task(id: [home == nil || tab != .overview ? 0 : 1, model.activity.arrivals]) {
             let arrivals = model.activity.arrivals
-            guard home != nil, decadesAt != arrivals, let found = try? await model.load({ try await $0.decades() }) else { return }
+            guard home != nil, tab == .overview, decadesAt != arrivals, let found = try? await model.load({ try await $0.decades() }) else { return }
             decades = found
             anniversaries = found.anniversaries()
             decadesAt = arrivals

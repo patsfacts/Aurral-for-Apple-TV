@@ -217,7 +217,7 @@ private struct ReleasesPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
     @State private var isUpcoming = false
-    @State private var list = PagedList<CatalogAlbum>()
+    @State private var list = PagedList<CatalogAlbum>(ahead: 72)
     @State private var attempt = 0
 
     var body: some View {

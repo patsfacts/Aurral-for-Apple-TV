@@ -34,6 +34,8 @@ WORDS = ("Amber Breeze Cinder Dawn Ember Fathom Glass Harbor Island Juniper Kest
          "Northern Orchard Paper Quarry River Saffron Thunder Umber Velvet Willow Xenon Yonder Zephyr").split()
 ARTISTS = sorted({a[1] for a in ALBUMS})
 SIGN_IN = {}
+DELAY = [0]            # Seconds for each page of the library, one after another, as Aurral reads its database.
+QUEUED = threading.Lock()
 VERSION = ["mock"]   # /api/mock/version?is=3.4.1 makes it look like an older server.
 HEARD = []       # The same, with when.
 PLAYS = []       # Track ids, newest last.
@@ -662,6 +664,7 @@ class Handler(BaseHTTPRequestHandler):
             ADDED.clear(), FOLLOWED.clear(), SAVED.clear(), REVIEWED.clear()
             PAUSED["since"] = None
             CONNECT.reset()
+            DELAY[0] = 0
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -918,6 +921,11 @@ class Handler(BaseHTTPRequestHandler):
             SIGN_IN.clear()
             SIGN_IN.update({name: True for name in query if name != "token"})
             return self.reply(200, SIGN_IN)
+        # A big library on a slow server, such as ?albums=4000&delay=1. Gone again after /mock/reset.
+        if path == "/mock/library":
+            ALBUMS.extend((f"Album {n:05}", f"Band {n % 30 + 1:02}", "2001", [(44100, 16, 30, "flac")]) for n in range(1, int(query.get("albums", 0)) + 1))
+            DELAY[0] = float(query.get("delay", 0))
+            return self.reply(200, {"albums": len(ALBUMS)})
         if path == "/mock/version":
             VERSION[0] = query.get("is", "mock")
             return self.reply(200, {})
@@ -1011,6 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"error": "Not found"})
 
     def library(self, query):
+        with QUEUED: time.sleep(DELAY[0])
         kind, page, size = query["kind"], int(query.get("page", 1)), min(100, int(query["pageSize"]))
         order = query.get("sort"), query.get("direction")
         if kind == "albums":

@@ -45,19 +45,18 @@ extension Album {
 }
 
 extension AurralClient {
-    /// The server can't list a decade, so this reads every album's year, a few
-    /// pages at a time.
+    /// The server can't list a decade, so this reads every album's year. One
+    /// page at a time: the server does too, and somebody may be waiting for
+    /// something else.
     public func decades() async throws -> [Decade] {
-        let size = 100, first = try await albums(sort: .released, pageSize: size)
-        var pages = [1: first.items]
-        let last = min(100, (first.total + size - 1) / size)
-        for start in stride(from: 2, through: max(1, last), by: 4) {
-            try await withThrowingTaskGroup(of: (Int, [Album]).self) { group in
-                for page in start...min(start + 3, last) { group.addTask { (page, try await albums(sort: .released, page: page, pageSize: size).items) } }
-                for try await (page, albums) in group { pages[page] = albums }
-            }
+        var found: [Album] = [], page = 1
+        while page <= 100 {
+            let result = try await albums(sort: .released, page: page, pageSize: 100)
+            found += result.items
+            guard result.hasMore else { break }
+            page += 1
         }
-        return Decade.all(pages.values.flatMap { $0 })
+        return Decade.all(found)
     }
 
     /// Songs from a few of these albums, mixed up.

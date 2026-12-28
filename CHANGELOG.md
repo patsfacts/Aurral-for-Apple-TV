@@ -10,6 +10,14 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 28, 2026
 
+### Long lists: `save/43-long-lists`
+
+**Fixed:** scrolling Albums, Artists, Tracks or a genre in a large library kept stopping at the end of what had loaded. The app now loads about 300 items ahead of you, where it used to wait until 24 were left. With 4,000 albums on a server that takes a second to answer, holding Down for 15 seconds used to reach album 169, and now gets past 1,000, as far as with a fast server.
+
+The Library page also got in the way: it read every album, four pages at a time, to fill its Decades shelf, even while you scrolled another tab. It now asks for one page at a time, and stops when you leave Overview. In a large library, Decades can take longer to appear.
+
+**In the tests:** starting the robot while it's already running no longer deletes the first run's results.
+
 ### Older servers: `save/42-older-servers`
 
 **New:** on a server older than Aurral 3.5.0, Activity and Explore say they need a newer version, and which one the server has, instead of showing an error or an empty page. "Check again" notices an update without reopening the app. Settings, under Account, lists what's missing.

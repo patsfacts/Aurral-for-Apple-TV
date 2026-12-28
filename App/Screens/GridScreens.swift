@@ -7,7 +7,7 @@ struct AlbumsScreen: View {
 
     var body: some View {
         LibraryGrid(title: "Albums", symbol: "square.stack", sort: $sort, sorts: LibrarySort.allCases, page: Page.album) { sort, page in
-            let result = try await model.load { try await $0.albums(sort: sort, page: page) }
+            let result = try await model.load { try await $0.albums(sort: sort, page: page, pageSize: 100) }
             return (result.items, result.hasMore)
         } card: {
             Card($0, width: SixAcross.main.width)
@@ -21,7 +21,7 @@ struct ArtistsScreen: View {
 
     var body: some View {
         LibraryGrid(title: "Artists", symbol: "music.microphone", sort: $sort, sorts: [.name, .newest, .played, .plays, .released], page: Page.artist) { sort, page in
-            let result = try await model.load { try await $0.artists(sort: sort, page: page) }
+            let result = try await model.load { try await $0.artists(sort: sort, page: page, pageSize: 100) }
             return (result.items, result.hasMore)
         } card: {
             Card($0, width: SixAcross.main.width)
@@ -37,7 +37,7 @@ struct GenreScreen: View {
 
     var body: some View {
         LibraryGrid(title: genre.name.sentenceCased, symbol: "guitars", sort: $sort, sorts: LibrarySort.allCases, page: Page.album) { sort, page in
-            let result = try await model.load { try await $0.albums(sort: sort, page: page, genre: genre.name) }
+            let result = try await model.load { try await $0.albums(sort: sort, page: page, pageSize: 100, genre: genre.name) }
             return (result.items, result.hasMore)
         } card: {
             Card($0, width: SixAcross.full.width)

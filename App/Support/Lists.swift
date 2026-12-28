@@ -29,7 +29,9 @@ struct OpenPage: Equatable {
     }
 }
 
-/// A long list, fetched a page at a time.
+/// A long list, fetched a page at a time and well ahead of the listener:
+/// holding Down passes 75 covers a second, and a slow server needs a second for
+/// each page.
 @Observable
 final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
     typealias Fetch = (_ page: Int, _ loaded: Int) async throws -> (items: [Item], hasMore: Bool)
@@ -42,6 +44,12 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private var fetch: Fetch?
+    /// Where each item is, and the furthest one that has been on screen.
+    @ObservationIgnored private var places: [Item.ID: Int] = [:]
+    @ObservationIgnored private var furthest = 0
+    private let ahead: Int
+
+    init(ahead: Int = 300) { self.ahead = ahead }
 
     /// False when that's already what's here. `fetch` is kept for the next
     /// page, so it mustn't hold the view: that has this list, and neither
@@ -51,6 +59,8 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
         self.request = request
         self.fetch = fetch
         items = []
+        places = [:]
+        furthest = 0
         isComplete = false
         isLoading = false
         page = 1
@@ -67,8 +77,12 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
             let result = try await fetch(page, items.count)
             guard request == self.request else { return }
             // The library can change between pages and repeat an item.
-            let known = Set(items.map(\.id))
-            items += result.items.filter { !known.contains($0.id) }
+            var new: [Item] = []
+            for item in result.items where places[item.id] == nil {
+                places[item.id] = items.count + new.count
+                new.append(item)
+            }
+            items += new
             isComplete = !result.hasMore
             page += 1
         } catch is CancellationError {
@@ -78,11 +92,16 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
             self.error = error.explanation
         }
         isLoading = false
+        // The listener may have come closer to the end in the meantime.
+        if error == nil, self.request != nil, furthest > 0, items.count - furthest < ahead { await loadMore() }
     }
 
     /// Call as each item appears.
     func reached(_ item: Item) {
-        if items.suffix(24).first?.id == item.id || items.last?.id == item.id { Task { await loadMore() } }
+        guard let place = places[item.id] else { return }
+        furthest = max(furthest, place)
+        // After a failure, only once it's really needed.
+        if !isLoading, !isComplete, items.count - furthest < (error == nil ? ahead : 24) { Task { await loadMore() } }
     }
 
     func forget() { request = nil }

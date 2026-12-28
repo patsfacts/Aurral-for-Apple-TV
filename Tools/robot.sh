@@ -6,19 +6,23 @@
 #   Tools/robot.sh WalkTests/testAlbum PlayTests ...
 #
 # Problems are listed at the end, with a picture of each in build/robot or build/robot-tv.
-# ROBOTS=2 uses two simulators at once instead of three.
+# ROBOTS=2 uses two simulators at once instead of three. FIRST=4 starts with the fourth, for when the others are busy.
 # TV="Living Room" uses that real Apple TV instead, with a test copy of the app. See tv_copy.sh.
 set -u
 cd ${0:A:h}/..
 [ -d "${DEVELOPER_DIR:-$(xcode-select -p)}/Platforms/AppleTVSimulator.platform" ] || export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-OUT=$PWD/build/robot${TV:+-tv}; rm -rf $OUT; mkdir -p $OUT
-QUICK=(OpenTests/testOpensEveryPage OpenTests/testTheMenuReachesEveryPage OpenTests/testExplainsAnOldServer PlayTests/testPlaysFromEachPage PlayTests/testWorksThePlayer PlayTests/testSearchesAndOpensAResult SignInTests/testExplainsAWrongPassword PlaylistTests/testEditsAPlaylist)
+OUT=$PWD/build/robot${TV:+-tv}; FIRST=${FIRST:-1}
+QUICK=(OpenTests/testOpensEveryPage OpenTests/testTheMenuReachesEveryPage OpenTests/testExplainsAnOldServer PlayTests/testPlaysFromEachPage PlayTests/testWorksThePlayer PlayTests/testSearchesAndOpensAResult SignInTests/testExplainsAWrongPassword PlaylistTests/testEditsAPlaylist ScrollTests/testScrollingOutrunsNothing)
 case ${1:-quick} in
   quick) TESTS=($QUICK);;
   all) TESTS=($QUICK $(grep -o 'func test[A-Za-z]*' Robot/WalkTests.swift | sed 's/func /WalkTests\//'));;
   *) TESTS=($@);;
 esac
 N=${ROBOTS:-3}; (( N > ${#TESTS} )) && N=${#TESTS}
+# Before anything is deleted or built, as another run may be using it.
+[ -n "${TV:-}" ] && PORTS=(3920) || PORTS=({$((3920 + FIRST))..$((3919 + FIRST + N))})
+for PORT in $PORTS; do lsof -nP -iTCP:$PORT -sTCP:LISTEN > /dev/null && { echo "Port $PORT is in use. Is the robot already running?"; exit 1; }; done
+rm -rf $OUT; mkdir -p $OUT
 
 report() {
   echo; grep -hoE "^ROBOT .*" $OUT/run-*.log | sort -u
@@ -30,7 +34,6 @@ report() {
 if [ -n "${TV:-}" ]; then
   HOST=$(Tools/tv_copy.sh) || exit 1
   PORT=3920
-  lsof -nP -iTCP:$PORT -sTCP:LISTEN > /dev/null && { echo "Port $PORT is in use"; exit 1; }
   HOST=$HOST python3 Tools/mock_server.py $PORT > $OUT/server-1.log 2>&1 & SERVER=$!
   trap 'kill $SERVER 2>/dev/null' EXIT INT TERM
   xcrun devicectl device info displays --device "$TV" 2>/dev/null | grep -q "backlight is on" || export TEST_RUNNER_ASLEEP=1
@@ -48,11 +51,10 @@ RUNTIME=$(xcrun simctl list runtimes | grep -o 'com.apple.*tvOS[^ ]*' | tail -1)
 
 RUNS=(); STARTED=(); trap 'kill $STARTED 2>/dev/null' EXIT INT TERM
 for i in {1..$N}; do
-  NAME="Aurral Robot $i"
+  NAME="Aurral Robot $((FIRST + i - 1))"
   ID=$(xcrun simctl list devices | grep -F "    $NAME (" | grep -oE '[0-9A-F-]{36}' | head -1)
   [ -n "$ID" ] || ID=$(xcrun simctl create "$NAME" com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p $RUNTIME) || exit 1
-  PORT=$((3920 + i))
-  lsof -nP -iTCP:$PORT -sTCP:LISTEN > /dev/null && { echo "Port $PORT is in use"; exit 1; }
+  PORT=$((3919 + FIRST + i))
   python3 Tools/mock_server.py $PORT > $OUT/server-$i.log 2>&1 & STARTED+=($!)
   MINE=(); for ((t = i; t <= ${#TESTS}; t += N)); do MINE+=(-only-testing:Robot/${TESTS[$t]}); done
   (

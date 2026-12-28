@@ -17,7 +17,8 @@ from pathlib import Path
 VERSIONS = {"3.3.0": 3951, "3.4.1": 3952, "3.5.2": 3953, "nightly": 3954}
 IMAGE = "ghcr.io/lklynet/aurral:"
 ROOT = Path(__file__).resolve().parent.parent
-MUSIC = ROOT / "build/real-servers/music"
+# Docker has to be able to read it, which on a Mac usually means in your home folder.
+MUSIC = Path(os.environ.get("MUSIC", ROOT / "build/real-servers/music"))
 # Title, artist, year, genre, how it's encoded, file type, songs.
 ALBUMS = [("Sixteen Bit", "The Test Tones", 2021, "Electronic", ["-ar", "44100", "-sample_fmt", "s16"], "flac", 5),
           ("Twenty-Four Bit", "The Test Tones", 2023, "Electronic", ["-ar", "96000", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"], "flac", 4),
@@ -101,6 +102,8 @@ def set_up(version, port):
         if found >= wanted:
             break
         time.sleep(1)
+    if not found:
+        sys.exit(f"{version} found no music in {MUSIC}. Can Docker read that folder?")
     print(f"{version}: http://127.0.0.1:{port}, says it’s {about.get('appVersion')}, {found} of {wanted} songs", flush=True)
 
 

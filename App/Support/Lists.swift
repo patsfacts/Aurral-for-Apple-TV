@@ -241,6 +241,41 @@ struct Shelf<Item: Identifiable, Label: View>: View {
 }
 
 /// A song with its cover, for lists that mix albums.
+/// The end of a track's row. A length means it's yours. A preview may stop after
+/// 30 seconds, so its row doesn't promise the whole song's.
+struct RowEnd: View {
+    let duration: Double?
+    let isPreview: Bool
+    var isDownloading = false
+    /// In place of the length, for one that can't be played.
+    var trouble: String?
+
+    init(duration: Double?, isPreview: Bool, isDownloading: Bool = false) {
+        self.duration = duration
+        self.isPreview = isPreview
+        self.isDownloading = isDownloading
+    }
+
+    init(song: Song) {
+        self.init(duration: song.duration, isPreview: song.isPreview, isDownloading: song.missing == .downloading)
+        if !song.isPlayable { trouble = song.missing == .downloading ? "Downloading" : song.missing == .queued ? "Queued" : "Not downloaded" }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if isDownloading { ProgressView().controlSize(.small).accessibilityHidden(true) }
+            if let trouble {
+                Text(trouble).font(.system(size: 25)).opacity(0.65)
+            } else if isPreview {
+                if !isDownloading { Image(systemName: "waveform").font(.system(size: 23, weight: .semibold)).opacity(0.72).accessibilityHidden(true) }
+                Text("Preview").font(.system(size: 25, weight: .semibold)).opacity(0.72).accessibilityLabel(isDownloading ? "Preview, downloading" : "Preview")
+            } else if let duration {
+                Text(duration.clock).font(.system(size: 25)).monospacedDigit().opacity(0.65)
+            }
+        }
+    }
+}
+
 struct SongRow: View {
     let song: Song
     var showsAlbum = false
@@ -267,11 +302,11 @@ struct SongRow: View {
                 Image(systemName: "arrow.up.arrow.down").font(.system(size: 28, weight: .semibold))
                     .frame(width: isMoving ? 36 : 0).opacity(isMoving ? 1 : 0).padding(.trailing, isMoving ? 0 : -20).accessibilityHidden(true)
                 if model.isCurrent(song) { PlayingBars(isPlaying: model.deck.isPlaying).font(.system(size: 26)) }
-                Text(song.isPlayable ? song.duration?.clock ?? "" : "Not downloaded").font(.system(size: 25)).monospacedDigit().opacity(0.65)
+                RowEnd(song: song)
             }
             .fixedSize()
             // The same with or without the bars, so columns line up.
-            .frame(minWidth: 150, alignment: .trailing)
+            .frame(minWidth: 190, alignment: .trailing)
         }
         .frame(height: 96)
     }

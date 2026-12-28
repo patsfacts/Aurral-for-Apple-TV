@@ -28,6 +28,10 @@ private let servers = (ProcessInfo.processInfo.environment["REAL_SERVERS"] ?? ""
         await notes.check("home") { try await !client.home().newest.isEmpty }
         await notes.check("albums") { try await client.albums(sort: .name).items.count == 29 }
         await notes.check("artists") { try await client.artists(sort: .name).items.count == 10 }
+        await notes.check("artist by id") {
+            guard let artist = try await client.artists(sort: .name).items.last else { return false }
+            return try await client.artist(id: artist.id)?.name == artist.name
+        }
         await notes.check("decades") { try await client.decades().count >= 5 }
         await notes.check("song count") { try await client.songCount() == 93 }
         await notes.check("songs") { try await client.songs(SongQuery(sort: .name)).songs.count == 93 }

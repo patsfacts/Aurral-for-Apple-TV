@@ -397,7 +397,7 @@ public struct RadioSeed: Hashable, Sendable {
 extension AurralClient {
     /// Thirty seconds of a song, from Deezer.
     public func clip(of song: Song) -> (request: URLRequest, url: URL)? {
-        guard song.streamPath?.hasPrefix("/previews?") == true else { return nil }
+        guard song.missing == .saved || song.streamPath?.hasPrefix("/previews?") == true else { return nil }
         var fields = ["artist": song.artist, "track": song.title]
         if let duration = song.duration, duration >= 0.001 { fields["durationMs"] = String(Int(duration * 1000)) }
         let path = "/deezer/preview?" + fields.sorted { $0.key < $1.key }.map { "\($0)=\(encoded($1))" }.joined(separator: "&")

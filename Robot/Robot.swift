@@ -43,18 +43,19 @@ final class RemoteControl {
                 // A row says "Playing" in place of its number while it plays.
                 return text.replacing(#/^(\d+|Playing), /#, with: "").replacing(", Playing", with: "")
             }
-            func visit(_ element: any XCUIElementSnapshot) {
+            func visit(_ element: any XCUIElementSnapshot, inRow: Bool = false) {
                 if element.identifier == "robot" { return status = Status(element.label) }
                 let item = Item(label: label(element), frame: element.frame, type: element.elementType, isEnabled: element.isEnabled)
                 if element.hasFocus, element.elementType != .application, element.elementType != .window { focus = item }
                 switch element.elementType {
                 case .button, .cell: if !item.label.isEmpty, CGRect(x: 0, y: 0, width: 1920, height: 1080).contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) { buttons.append(item) }
                 case .staticText: texts.append(element.label)
-                case .activityIndicator: isBusy = true
+                // In a row it's a track that's downloading, which can take hours.
+                case .activityIndicator: if !inRow { isBusy = true }
                 case .alert, .sheet, .dialog: hasDialog = true
                 default: break
                 }
-                element.children.forEach(visit)
+                element.children.forEach { visit($0, inRow: inRow || element.elementType == .button || element.elementType == .cell) }
             }
             visit(root)
         }
@@ -235,7 +236,7 @@ final class RemoteControl {
                 log("lost: \(look().map { "\($0.status.map { "\($0)" } ?? "no status"), focus \($0.focus?.label ?? "none"), \($0.buttons.count) buttons" } ?? "no look")")
                 if !back(to: depth, route) { return }
                 stalls += 1
-                if stalls > 2, page == "guess" { break }
+                if stalls > 2, ["guess", "about"].contains(page) { break }
                 if stalls > 2 { return note("nothing has the focus on \(route)") }
                 press(.down)
                 continue

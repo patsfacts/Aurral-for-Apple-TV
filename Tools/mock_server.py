@@ -42,7 +42,9 @@ PLAYS = []       # Track ids, newest last.
 STARRED = {"album:album-key:2", "song:song-key:1-2"}
 PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-3", "1-2"]),
              ("focus", "Focus", 1766400000000, [f"{n}-0" for n in range(5, 45)])]
-FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"])]
+FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"]), ("finds", "Fresh finds", ["12-0", "13-0", "14-0", "15-0", "16-0"])]
+FETCHED = {}             # When the missing tracks of a Flow were asked for.
+NO_SOURCE = [False]      # /api/mock/source?is=none refuses downloads.
 
 
 FIRST_PLAYLISTS = [(i, n, u, list(t)) for i, n, u, t in PLAYLISTS]
@@ -356,6 +358,14 @@ LYRICS = {
 }
 
 
+def flow_state(flow, n):
+    """Fresh finds has two tracks that were never downloaded, until they're asked for."""
+    if flow != "finds" or n not in (2, 4): return "done"
+    if flow not in FETCHED: return "saved"
+    gone = time.time() - FETCHED[flow] - 1 - (4 if n == 4 else 0)
+    return "saved" if time.time() - FETCHED[flow] < 1 else "pending" if gone < 0 else "downloading" if gone < 4 else "done"
+
+
 def playlist_entries(tracks):
     """What each place in a playlist is called. It stays the same when others move."""
     return [f"job-{tracks[:n].count(track)}-{track or 'wanted'}" for n, track in enumerate(tracks)]
@@ -665,6 +675,8 @@ class Handler(BaseHTTPRequestHandler):
             PAUSED["since"] = None
             CONNECT.reset()
             DELAY[0] = 0
+            FETCHED.clear()
+            NO_SOURCE[0] = False
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -723,6 +735,10 @@ class Handler(BaseHTTPRequestHandler):
             for album, job in ADDED.items():
                 if job["cancelled"]: start_download(album)
             return 200, {"retried": 1, "skipped": 0}
+        if match := re.fullmatch(r"/playlists/flows/([\w-]+)/download", path):
+            if NO_SOURCE[0]: return 409, {"error": "Set up a download source in Settings first.", "message": "Set up a download source in Settings first."}
+            FETCHED.setdefault(match[1], time.time())
+            return 200, {"success": True, "flowId": match[1], "queued": True, "operationId": 1}
         if match := re.fullmatch(r"/playlists/jobs/(\d+)-(\d+)/(cancel|retry|approve|deny)", path):
             album = next(m for m, job in ADDED.items() if job["index"] == int(match[1]))
             print(match[3], SONGS[int(match[2])], flush=True)
@@ -756,6 +772,8 @@ class Handler(BaseHTTPRequestHandler):
                     rows.append({"key": key, "title": jobs[0]["albumName"], "remaining": left, "added": sum(j["status"] == "completed" for j in jobs), "playlistId": None,
                                  "subtitle": jobs[0]["artistName"] + (" · Followed artist" if jobs[0]["cause"]["kind"] == "monitoring" else ""),
                                  "artistName": jobs[0]["artistName"], "albumMbid": jobs[0]["albumMbid"]})
+            left = sum(flow_state("finds", n) in ("pending", "downloading") for n in (2, 4))
+            if left: rows.append({"key": "playlist:finds", "title": "Fresh finds", "subtitle": "Flow", "remaining": left, "added": 2 - left, "playlistId": "finds", "artistName": None, "albumMbid": None})
             return 200, {"total": len(rows), "items": rows[:25]}
         if path == "/requests/items":
             jobs, view, start = track_jobs(), query["view"], int(query.get("offset", 0))
@@ -878,7 +896,7 @@ class Handler(BaseHTTPRequestHandler):
         used = {i for ids in rails.values() for i in ids}
         self.reply(200, {"rails": rails, "artists": [], "albums": [r for r in rows if r["id"] in used], "genres": [{"name": g, "artists": 9, "albums": n, "tracks": n * 10} for g, n in GENRES], "total": len(rows)})
 
-    def playlist_jobs(self, tracks):
+    def playlist_jobs(self, tracks, flow=None):
         jobs, entries = [], playlist_entries(tracks)
         for n, track in enumerate(tracks):
             q = track and queue_track(track)
@@ -888,6 +906,7 @@ class Handler(BaseHTTPRequestHandler):
             if q:
                 job |= {"streamFormat": q["streamFormat"], "durationMs": q["durationMs"],
                         "libraryTrackId": track, "libraryAlbumId": q["libraryAlbumId"]}
+            if q and (state := flow_state(flow, n)) != "done": job |= {"status": state, "streamFormat": None, "libraryTrackId": None, "libraryAlbumId": None}
             jobs.append(job)
         self.reply(200, jobs)
 
@@ -926,6 +945,9 @@ class Handler(BaseHTTPRequestHandler):
             ALBUMS.extend((f"Album {n:05}", f"Band {n % 30 + 1:02}", "2001", [(44100, 16, 30, "flac")]) for n in range(1, int(query.get("albums", 0)) + 1))
             DELAY[0] = float(query.get("delay", 0))
             return self.reply(200, {"albums": len(ALBUMS)})
+        if path == "/mock/source":
+            NO_SOURCE[0] = query.get("is") == "none"
+            return self.reply(200, {})
         if path == "/mock/version":
             VERSION[0] = query.get("is", "mock")
             return self.reply(200, {})
@@ -999,12 +1021,19 @@ class Handler(BaseHTTPRequestHandler):
                 "flowStats": {i: {"total": len(t), "done": len(t)} for i, _, t in FLOWS}})
         if match := re.fullmatch(r"/playlists/jobs/(.+)", path):
             tracks = {i: t for i, _, _, t in PLAYLISTS} | {i: t for i, _, t in FLOWS}
-            return self.playlist_jobs(tracks[match[1]]) if match[1] in tracks else self.reply(404, {"error": "Playlist not found"})
+            return self.playlist_jobs(tracks[match[1]], match[1]) if match[1] in tracks else self.reply(404, {"error": "Playlist not found"})
         if match := re.fullmatch(r"/playlists/artwork/(.+)", path):
             return self.reply(200, cover(zlib.crc32(match[1].encode()) % len(ALBUMS)), "image/png")
         if match := re.fullmatch(r"/playlists/stream/job-\d+-(\d+)-(\d+)", path):
             if not any(path.removeprefix("/playlists/stream/") in playlist_entries(p[-1]) for p in PLAYLISTS + FLOWS):
                 return self.reply(404, {"error": "Track not found"})
+            finds = playlist_entries(FLOWS[1][2])
+            if (entry := path.removeprefix("/playlists/stream/")) in finds and (state := flow_state("finds", finds.index(entry))) != "done":
+                if state != "saved": return self.reply(404, {"error": "Track not ready"})
+                self.send_response(302)
+                self.send_header("Location", f"http://{HOST}:{PORT}/elsewhere/clip.m4a")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             album, index = int(match[1]) - 1, int(match[2])
             kind = query.get("format") or ALBUMS[album][3][index][3]
             return self.file(audio(album, index, kind), {"flac": "audio/flac"}.get(kind, "audio/mp4"))
@@ -1030,7 +1059,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows = rows[:dict(GENRES).get(genre, 0)]
             rows = ordered(rows, *order, lambda r: r["title"], lambda r: r["albumArtist"], album_plays)
         elif kind == "artists":
-            rows = ordered([artist_row(i) for i in range(len(ARTISTS))], *order, lambda r: r["name"], lambda r: r["name"], lambda r: (0, 0))
+            rows = ordered([artist_row(i) for i in range(len(ARTISTS)) if query.get("artistId", str(i + 1)) == str(i + 1)], *order, lambda r: r["name"], lambda r: r["name"], lambda r: (0, 0))
         elif "albumId" not in query:
             rows = all_songs()
         else:

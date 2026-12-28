@@ -18,6 +18,7 @@ struct SettingsScreen: View {
                 SettingsSection("Playback", note: "These change the sound, so they’re off until you turn them on. Signal path shows what’s in use.") { SoundControls() }
                 SettingsSection("Queue") {
                     SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
+                    SettingRow(title: "Skip previews", detail: "In albums and playlists where you have some of the tracks", value: model.skipsPreviews ? "On" : "Off") { model.skipsPreviews.toggle() }
                 }
                 SettingsSection("Now Playing") {
                     SettingRow(title: "Screensaver", detail: "Opens a visualizer when Now Playing is left alone", value: (screensaver > 0 ? "After " : "") + Screensaver.label(screensaver)) { choosesScreensaver = true }

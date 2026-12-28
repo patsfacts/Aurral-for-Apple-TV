@@ -10,7 +10,7 @@ final class WalkTests: XCTestCase {
         robot.finish()
     }
 
-    @MainActor func testDiscover() async { await walk("discover", into: ["browse", "catalogArtist"]) }
+    @MainActor func testDiscover() async { await walk("discover", into: ["browse", "catalogArtist"], skipping: ["Nobody Can Find This One"]) }
     @MainActor func testExplore() async { await walk("explore", into: ["topic"]) }
     @MainActor func testReleases() async { await walk("releases", into: ["catalogAlbum"]) }
     @MainActor func testTrending() async { await walk("trending") }

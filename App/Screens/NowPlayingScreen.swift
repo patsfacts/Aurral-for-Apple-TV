@@ -369,7 +369,7 @@ private struct UpNextPanel: View {
                 Text(item.artist).font(.system(size: 24)).opacity(0.6).lineLimit(1)
             }
             Spacer()
-            if let duration = item.duration { Text(duration.clock).font(.system(size: 25)).opacity(0.6).monospacedDigit() }
+            RowEnd(duration: item.duration, isPreview: item.isPreview)
         }
         .frame(height: 96)
     }

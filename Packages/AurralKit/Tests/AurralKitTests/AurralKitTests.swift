@@ -55,6 +55,19 @@ import Testing
     }
 }
 
+@Suite struct PreviewTests {
+    private func list(_ kinds: String) -> [Song] {
+        kinds.enumerated().map { Song(id: "\($0)", title: "\($0)", artist: "A", album: "", duration: nil, format: nil, streamPath: $1 == "p" ? "/previews?x=\($0)" : $1 == "o" ? "/library/stream/1/\($0)" : nil, artworkPath: nil) }
+    }
+
+    /// o is owned, p a preview and x can't be played. `start` is what was picked, if anything.
+    @Test(arguments: [("opopo", nil, "024", 0), ("popo", nil, "13", 0), ("opopo", 1, "0124", 1), ("opopo", 2, "024", 1), ("oppo", 2, "023", 1), ("oopp", 3, "013", 2), ("ppp", nil, "012", 0), ("ppp", 1, "012", 1), ("xpx", nil, "012", 0), ("oxp", nil, "01", 0)])
+    func skipsPreviewsAmongWholeSongs(kinds: String, start: Int?, kept: String, first: Int) {
+        let result = list(kinds).skippingPreviews(from: start)
+        #expect(result.list.map(\.id).joined() == kept && result.start == first)
+    }
+}
+
 @Suite struct LibraryTests {
     @Test func favoriteIDsMatchTheServers() {
         #expect(favoriteID("album", "name:björk|homogenic (live)") == "album:name:bj%C3%B6rk%7Chomogenic%20(live)")

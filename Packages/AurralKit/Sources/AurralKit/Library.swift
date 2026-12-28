@@ -25,6 +25,15 @@ public struct Artist: Identifiable, Hashable, Sendable {
 
 /// A song as it's listed and queued, wherever it comes from.
 public struct Song: Identifiable, Hashable, Sendable {
+    /// Why a playlist's track has no file of its own yet.
+    public enum Missing: Sendable {
+        /// Picked, but never downloaded. A preview plays in its place.
+        case saved
+        case queued, downloading
+        /// It failed, was cancelled or needs a look in Activity.
+        case failed
+    }
+
     /// Unique within its list. A playlist can hold the same song twice.
     public let id: String
     public let title: String
@@ -46,14 +55,15 @@ public struct Song: Identifiable, Hashable, Sendable {
     public let trackMBID: String?
     /// False for a playlist its owner keeps out of listening history.
     public let recordsHistory: Bool
+    public let missing: Missing?
 
     public var isPlayable: Bool { streamPath != nil }
     /// Not in the library, so what plays is found elsewhere and may be a clip.
-    public var isPreview: Bool { streamPath.map { $0.hasPrefix("/previews?") || $0.hasPrefix("/playlists/staging-stream/") } ?? false }
+    public var isPreview: Bool { missing == .saved || streamPath.map { $0.hasPrefix("/previews?") || $0.hasPrefix("/playlists/staging-stream/") } ?? false }
 
     public init(id: String, title: String, artist: String, album: String, duration: Double?, format: String?, sampleRate: Double? = nil,
                 streamPath: String?, artworkPath: String?, trackID: String? = nil, albumID: String? = nil,
-                artistID: String? = nil, artistMBID: String? = nil, albumMBID: String? = nil, trackMBID: String? = nil, recordsHistory: Bool = true) {
+                artistID: String? = nil, artistMBID: String? = nil, albumMBID: String? = nil, trackMBID: String? = nil, recordsHistory: Bool = true, missing: Missing? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -70,6 +80,17 @@ public struct Song: Identifiable, Hashable, Sendable {
         self.albumMBID = albumMBID
         self.trackMBID = trackMBID
         self.recordsHistory = recordsHistory
+        self.missing = missing
+    }
+}
+
+extension [Song] {
+    /// Without its previews, and where `start` is now. A list with nothing else
+    /// stays as it is, and so does the song at `start`.
+    public func skippingPreviews(from start: Int? = nil) -> (list: [Song], start: Int) {
+        guard contains(where: { $0.isPlayable && !$0.isPreview }) else { return (self, start ?? 0) }
+        let kept = enumerated().filter { !$0.element.isPreview || $0.offset == start }
+        return (kept.map(\.element), kept.firstIndex { $0.offset >= start ?? 0 } ?? 0)
     }
 }
 
@@ -213,6 +234,11 @@ extension AurralClient {
                            genres: (wire.genres ?? []).filter { $0.tracks > 0 && !$0.name.isEmpty }.sorted { ($1.tracks, $0.name) < ($0.tracks, $1.name) })
     }
 
+    /// An artist who's only known by id, such as from an album.
+    public func artist(id: String) async throws -> Artist? {
+        try await libraryPage("artists", sort: .name, page: 1, pageSize: 1, artistID: id).artists?.first?.artist
+    }
+
     public func artists(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, favoritesOnly: Bool = false) async throws -> Page<Artist> {
         let wire = try await libraryPage("artists", sort: sort, page: page, pageSize: pageSize, favoritesOnly: favoritesOnly)
         let artists = (wire.artists ?? []).map(\.artist)
@@ -276,6 +302,11 @@ extension AurralClient {
 
     public func reorder(_ playlist: Playlist, to songs: [Song]) async throws {
         try await post("/playlists/static-playlists/\(playlist.id)/track-order", ["jobIds": songs.map(\.playlistEntry)], method: "PUT")
+    }
+
+    /// Everything a Flow picked and never downloaded. Starts real downloads.
+    public func downloadMissing(in flow: Playlist) async throws {
+        try await post("/playlists/flows/\(encoded(flow.id))/download", [String: String]())
     }
 
     public func rename(_ playlist: Playlist, to name: String) async throws {
@@ -442,12 +473,22 @@ struct PlaylistJobWire: Decodable {
     /// Its id mustn't say where it is, as that changes when others move.
     func song(recordsHistory: Bool) -> Song {
         Song(id: id, title: trackName ?? "Untitled", artist: artistName ?? "", album: albumName ?? "",
-             duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
-             // Other states have no whole file yet.
-             streamPath: status == "done" ? "/playlists/stream/\(id)" : nil,
+             duration: durationMs.map { $0 / 1000 }, format: missing == nil ? streamFormat?.lowercased() : nil,
+             // Aurral sends a preview for one that was never downloaded, and nothing while it is.
+             streamPath: missing == nil || missing == .saved ? "/playlists/stream/\(id)" : nil,
              artworkPath: artworkUrl ?? libraryAlbumId.map { "/api/library/albums/\($0.value)/cover" },
              trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
-             artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordsHistory)
+             artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordsHistory, missing: missing)
+    }
+
+    private var missing: Song.Missing? {
+        switch status {
+        case "done": nil
+        case "saved": .saved
+        case "pending": .queued
+        case "downloading": .downloading
+        default: .failed
+        }
     }
 }
 

@@ -74,14 +74,7 @@ struct CatalogAlbumScreen: View {
                 }
                 .frame(width: 44)
                 Text(track.song.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if status?.state != .complete {
-                    if track.isOwned {
-                        Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).opacity(0.7).accessibilityLabel("Downloaded")
-                    } else if track.isDownloading {
-                        ProgressView().controlSize(.small).accessibilityLabel("Downloading")
-                    }
-                }
-                if let duration = track.song.duration { Text(duration.clock).font(.system(size: 25)).opacity(0.6).monospacedDigit() }
+                RowEnd(duration: track.song.duration, isPreview: track.song.isPreview, isDownloading: !track.isOwned && track.isDownloading)
             }
             .font(.system(size: 29, weight: .medium))
             .frame(height: 80)
@@ -187,7 +180,7 @@ struct CatalogAlbumScreen: View {
         guard let tracks, tracks.indices.contains(index) else { return }
         // Play and Shuffle start over, but choosing the song that's on opens it.
         if index > 0 || !playIsFocused, !shuffled, model.isCurrent(tracks[index].song) { return openPage(.player) }
-        model.play(tracks.map(\.song), from: index, shuffled: shuffled)
+        model.play(tracks.map(\.song), from: index > 0 || !playIsFocused && !shuffled ? index : nil, shuffled: shuffled)
         openPage(.player)
     }
 

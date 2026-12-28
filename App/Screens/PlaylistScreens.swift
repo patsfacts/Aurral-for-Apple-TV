@@ -112,6 +112,11 @@ struct PlaylistScreen: View {
     @State private var lastEdit = Date.distantPast
     @State private var edits = false
     @State private var failure: String?
+    /// How many of a Flow's tracks were asked for while this page is open.
+    @State private var asked: Int?
+    @State private var isRequesting = false
+    @State private var confirmsDownload = false
+    @State private var refusal: String?
     @FocusState private var playIsFocused: Bool
     @FocusState private var editIsFocused: Bool
     @FocusState private var row: Song.ID?
@@ -127,6 +132,13 @@ struct PlaylistScreen: View {
             .onChange(of: row) { if let moving, row != moving.id { row = moving.id } }
             .modifier(dialogs)
             .failureAlert("Couldn’t change this playlist", $failure)
+            .failureAlert("Couldn’t download these tracks", $refusal)
+            .confirmationDialog("Download \(count(.saved).tracks)?", isPresented: $confirmsDownload, titleVisibility: .visible) {
+                Button("Download") { download() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("They’ll play here as they arrive.")
+            }
             .task(id: attempt) { await load() }
             .task {
                 guard !playlist.isFlow, let found = try? await model.playlists() else { return }
@@ -135,7 +147,7 @@ struct PlaylistScreen: View {
     }
 
     private var page: some View {
-        CollectionPage(title: model.name(of: playlist), summary: summary, artworkPath: playlist.artworkPath) {
+        CollectionPage(title: model.name(of: playlist), summary: summary, note: isFlow ? note : nil, artworkPath: playlist.artworkPath) {
             buttons.disabled(moving != nil)
         } list: {
             if let songs, !songs.isEmpty {
@@ -155,10 +167,11 @@ struct PlaylistScreen: View {
 
     @ViewBuilder private var buttons: some View {
         Group {
-            Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+            PlayOrPreview(songs: songs, focus: $playIsFocused) { play(shuffled: $0) }
             PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
         }
         .disabled(songs?.contains(where: \.isPlayable) != true)
+        if isFlow { downloadButton }
         if canEdit { PillButton("Edit", systemImage: "ellipsis") { edits = true }.focused($editIsFocused) }
     }
 
@@ -180,6 +193,67 @@ struct PlaylistScreen: View {
 
     private var dialogs: PlaylistDialogs {
         PlaylistDialogs(name: model.name(of: playlist), isManaged: listed.map(model.manages) ?? false, edits: $edits, rename: rename, delete: delete) { insist { editIsFocused = true } }
+    }
+
+    // MARK: A Flow's missing tracks
+
+    private var isFlow: Bool { listed?.isFlow ?? playlist.isFlow }
+    private func count(_ states: Song.Missing...) -> Int { songs?.count { $0.missing.map(states.contains) == true } ?? 0 }
+    /// Just after asking, the server still says they were never downloaded.
+    private var onTheWay: Int { count(.queued, .downloading) + (asked == nil ? 0 : count(.saved)) }
+
+    private var note: String {
+        if onTheWay > 0 { return "\(onTheWay.tracks) left" }
+        if asked != nil, count(.failed) > 0 { return "\(count(.failed).tracks) couldn’t be downloaded" }
+        return count(.saved) > 0 ? "\(count(.saved).tracks) not downloaded" : " "
+    }
+
+    /// One button all along, whatever it says, or the focus would jump each time
+    /// that changes. For the same reason it stays until the page closes.
+    @ViewBuilder private var downloadButton: some View {
+        if let words = downloadWords {
+            PillButton(words.title, systemImage: words.symbol) {
+                if isRequesting { return }
+                if onTheWay > 0 || asked != nil && count(.failed) > 0 { openActivity() } else if asked == nil { confirmsDownload = true }
+            }
+            .accessibilityLabel(words.spoken ?? words.title)
+        }
+    }
+
+    private var downloadWords: (title: String, symbol: String, spoken: String?)? {
+        if isRequesting { return ("Requesting…", "clock", nil) }
+        if let asked, onTheWay > 0 {
+            let done = max(0, asked - onTheWay)
+            return ("\(done) of \(asked)", "arrow.down.circle", "Downloading, \(done) of \(asked)")
+        }
+        if onTheWay > 0 { return ("Activity", "arrow.down.circle", nil) }
+        if asked != nil { return count(.failed) > 0 ? ("Activity", "exclamationmark.circle", nil) : ("Downloaded", "checkmark", "All tracks downloaded") }
+        return count(.saved) > 0 && model.abilities.addsAlbums ? ("Download \(count(.saved).tracks)", "arrow.down.circle", nil) : nil
+    }
+
+    private func download() {
+        let wanted = count(.saved)
+        guard !isRequesting, wanted > 0 else { return }
+        isRequesting = true
+        Task {
+            defer { isRequesting = false }
+            do {
+                try await model.load { try await $0.downloadMissing(in: playlist) }
+                asked = wanted
+                attempt += 1
+                Task { await model.activity.refresh() }
+            } catch is CancellationError {
+            } catch {
+                refusal = error.explanation
+            }
+        }
+    }
+
+    private func openActivity() {
+        Task {
+            let group = try? await model.load { try await $0.downloads() }.first { $0.playlistID == playlist.id }
+            openPage(group.map(Page.downloads) ?? .activity)
+        }
     }
 
     private var summary: String {
@@ -290,7 +364,7 @@ struct PlaylistScreen: View {
     /// Keeps up while songs are still downloading, for as long as the page shows.
     private func load() async {
         error = nil
-        while songs?.allSatisfy(\.isPlayable) != true {
+        while songs == nil || onTheWay > 0 {
             do {
                 let asked = Date.now
                 let found = try await model.load { try await $0.songs(in: playlist) }
@@ -298,9 +372,9 @@ struct PlaylistScreen: View {
                     let couldPlay = songs?.contains(where: \.isPlayable) == true
                     if found != songs { songs = found }
                     if !couldPlay { playIsFocused = true }
-                    if found.allSatisfy(\.isPlayable) { return }
+                    if onTheWay == 0 { return }
                 }
-                try await Task.sleep(for: .seconds(10))
+                try await Task.sleep(for: .seconds(asked == nil ? 10 : 3))
             } catch is CancellationError {
                 return
             } catch {

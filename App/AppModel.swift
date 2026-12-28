@@ -53,6 +53,11 @@ final class AppModel {
         }
     }
 
+    /// Leaves previews out of a list that also has whole songs.
+    var skipsPreviews = UserDefaults.standard.bool(forKey: "skipsPreviews") {
+        didSet { UserDefaults.standard.set(skipsPreviews, forKey: "skipsPreviews") }
+    }
+
     init() {
         #if DEBUG
         let robot = Robot.session
@@ -261,8 +266,10 @@ final class AppModel {
     }
 
     /// Plays what's playable, starting with `start` or the first song after it.
-    /// On whichever device is being controlled.
-    func play(_ list: [Song], from start: Int = 0, shuffled: Bool = false, then source: SongSource? = nil) {
+    /// On whichever device is being controlled. `start` is a song somebody
+    /// picked, which plays even when it's a preview and those are skipped.
+    func play(_ list: [Song], from start: Int? = nil, shuffled: Bool = false, then source: SongSource? = nil) {
+        let (list, start) = skipsPreviews ? list.skippingPreviews(from: start) : (list, start ?? 0)
         guard let remote = connect.remote else { return playHere(list, from: start, shuffled: shuffled, then: source) }
         let tracks = ConnectTrack.message(list, from: start)
         let chosen = list.indices.contains(start) ? list[start].trackID ?? list[start].id : nil
@@ -290,9 +297,10 @@ final class AppModel {
     }
 
     /// Straight after what's playing, or right away if nothing is.
-    func playNext(_ list: [Song]) { add(list, "queue_next", here: playNextHere) }
+    /// A mix of whole songs and previews adds only the songs, as in Aurral's own app.
+    func playNext(_ list: [Song]) { add(list.skippingPreviews().list, "queue_next", here: playNextHere) }
 
-    func addToQueue(_ list: [Song]) { add(list, "add_to_queue", here: addToQueueHere) }
+    func addToQueue(_ list: [Song]) { add(list.skippingPreviews().list, "add_to_queue", here: addToQueueHere) }
 
     private func add(_ list: [Song], _ command: String, here: ([Song]) -> Void) {
         guard let remote = connect.remote else { return here(list) }

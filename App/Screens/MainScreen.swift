@@ -16,6 +16,8 @@ enum Page: Hashable {
     case review
     case equalizer
     case downloads(ActivityGroup)
+    /// Over another page, where the main one can't be.
+    case activity
     case devices
     case addToPlaylist([Song])
     case genre(LibraryGenre)
@@ -62,6 +64,12 @@ struct MainScreen: View {
                 case .review: ReviewScreen()
                 case .equalizer: EqualizerScreen()
                 case .downloads(let group): DownloadsScreen(group: group).playingButton(isAlone: true)
+                case .activity:
+                    ActivityScreen {
+                        navigator.path = []
+                        go(to: .discover)
+                    }
+                    .playingButton(isAlone: true)
                 case .devices: DevicesScreen()
                 case .addToPlaylist(let songs): AddToPlaylistScreen(songs: songs)
                 case .genre(let genre): GenreScreen(genre: genre).playingButton(isAlone: true)

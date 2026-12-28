@@ -10,6 +10,20 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 28, 2026
 
+### Previews, catalogs and Flows: `save/45-previews`
+
+**New:**
+
+- Tracks you don't have say "Preview" at the end of their row, in albums, playlists, Flows and Up next. A length there now always means the track is yours, so the checkmarks on partly downloaded albums are gone.
+- Tracks a Flow picked but never downloaded can be played, as previews. They used to look as if they couldn't.
+- **Skip previews**, in Settings under Queue, leaves previews out when you play an album or playlist where you have some of the tracks. One you pick yourself still plays. It's off until you turn it on.
+- A Flow with tracks that aren't downloaded has a button to download them. It asks first, then counts them as they arrive.
+- An artist in your Library has a Catalog button that leads to everything they've made, and the line under their name says how much that is.
+
+**Changed:** Play next and Add to queue leave out previews when the list also has whole songs, as in Aurral's own app.
+
+**Fixed:** opening an artist from an album or a song left out their picture, heart and shows.
+
 ### Menus and shortcuts: `save/44-menus`
 
 **New:**
@@ -19,6 +33,10 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - Choosing the section you're already in, from the main menu, goes to its start: Overview in Library, For you in Discover, All in Favorites, and the top of the other pages. Closing the menu with Right still leaves you where you were.
 
 Go to artist is missing where Aurral doesn't say who the artist is, such as on albums in search results.
+
+### Ready for TestFlight
+
+**New:** the privacy details and encryption answer that Apple asks for, and `Tools/testflight.sh`, which makes a build to upload. It uploads nothing itself.
 
 ### Long lists: `save/43-long-lists`
 

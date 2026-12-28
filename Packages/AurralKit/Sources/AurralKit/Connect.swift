@@ -157,7 +157,8 @@ public struct ConnectTrack: Codable, Hashable, Sendable {
         return Song(id: entryId, title: title, artist: artist, album: album, duration: duration, format: streamFormat?.lowercased(),
                     streamPath: path, artworkPath: artwork.map { $0.hasPrefix("/") && !$0.hasPrefix("//") ? "/api" + Self.withoutAPI($0) : $0 },
                     trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
-                    artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordHistory ?? false)
+                    artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordHistory ?? false,
+                    missing: isPreview == true && path?.hasPrefix("/playlists/stream/") == true ? .saved : nil)
     }
 
     private static func withoutAPI(_ path: String) -> String { path.hasPrefix("/api/") ? String(path.dropFirst(4)) : path }

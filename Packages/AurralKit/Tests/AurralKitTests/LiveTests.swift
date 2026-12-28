@@ -145,12 +145,39 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         let client = try await signedIn()
         try await client.reset()
         let playlists = try await client.playlists()
-        #expect(playlists.map(\.name) == ["Road trip", "Focus", "Weekly discovery"])
-        #expect(playlists.map(\.isFlow) == [false, false, true] && playlists[2].songCount == 3)
+        #expect(playlists.map(\.name) == ["Road trip", "Focus", "Weekly discovery", "Fresh finds"])
+        #expect(playlists.map(\.isFlow) == [false, false, true, true] && playlists[2].songCount == 3)
         let songs = try await client.songs(in: playlists[0])
         #expect(songs.map(\.isPlayable) == [true, true, false, true, true, true])
         #expect(songs[0].trackID == "1-0" && songs[0].recordsHistory)
         #expect(try await client.songs(in: playlists[2]).allSatisfy { !$0.recordsHistory })
+    }
+
+    /// Picked by a Flow but never downloaded: a preview until it's asked for, then nothing until it arrives.
+    @Test func previewsAndDownloadsWhatAFlowIsMissing() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        let flow = try #require(try await client.playlists().first { $0.id == "finds" })
+        let songs = try await client.songs(in: flow)
+        #expect(songs.map(\.missing) == [nil, nil, .saved, nil, .saved] && songs.map(\.isPreview) == [false, false, true, false, true])
+        #expect(songs[2].isPlayable && songs[2].format == nil && client.clip(of: songs[2]) != nil && client.libraryCopy(of: songs[2]) == nil)
+        // Another device has to know that it's a preview too.
+        #expect(ConnectTrack(songs[2], entryID: "1")?.song.isPreview == true && ConnectTrack(songs[0], entryID: "2")?.song.isPreview == false)
+        try await client.downloadMissing(in: flow)
+        for _ in 0..<40 where try await client.songs(in: flow)[2].missing == .saved { try await Task.sleep(for: .milliseconds(100)) }
+        let after = try await client.songs(in: flow)
+        #expect(after[2].missing == .downloading || after[2].missing == .queued)
+        #expect(!after[2].isPlayable && after[4].missing == .queued)
+        #expect(try await client.downloads().contains { $0.playlistID == "finds" })
+        try await client.reset()
+        _ = try await URLSession.shared.data(from: URL(string: "\(mock!.url)/api/mock/source?is=none")!)
+        await #expect(throws: AurralError.server(status: 409, message: "Set up a download source in Settings first.")) { try await client.downloadMissing(in: flow) }
+        try await client.reset()
+    }
+
+    @Test func findsAnArtistByTheirID() async throws {
+        let client = try await signedIn(), artist = try #require(try await client.artist(id: "2"))
+        #expect(artist.id == "2" && artist.mbid != nil && artist.imagePath != nil && artist.favoriteID != nil)
     }
 
     @Test func searchesEverything() async throws {

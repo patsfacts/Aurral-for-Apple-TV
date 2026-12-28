@@ -33,6 +33,32 @@ final class MenuTests: XCTestCase {
         robot.finish()
     }
 
+    /// As in every other app, Back always leads out in the end: to the top of the
+    /// page, to the menu, and then to the Home Screen.
+    @MainActor func testBackLeavesTheApp() {
+        let robot = RemoteControl("leaving")
+        for (link, isDeep) in ["discover", "search", "favorites", "albums", "flows", "playlists", "activity", "settings"].map({ ($0, false) }) + [("albums", true)] {
+            robot.open(link)
+            if isDeep {
+                robot.press(.down, 5)
+                robot.settle(4)
+            }
+            var steps: [String] = [], hasLeft = false
+            while !hasLeft, steps.count < 5 {
+                let now = robot.look()
+                steps.append("\(now?.status?.isMenuOpen == true ? "menu" : "page"): \(now?.focus?.label ?? "nothing")")
+                robot.press(.menu)
+                // Its state is out of date until something waits for it.
+                hasLeft = robot.app.wait(for: .runningBackground, timeout: 2)
+            }
+            let what = "\(link)\(isDeep ? ", further down" : ""): \(steps.joined(separator: " > "))"
+            print("ROBOT-LOG leaving: \(what)")
+            if !hasLeft { robot.note("Back doesn’t leave the app from \(what)") }
+            else if steps.last?.hasPrefix("menu") != true { robot.note("Back left the app without stopping at the menu from \(what)") }
+        }
+        robot.finish()
+    }
+
     @MainActor private func hold(_ action: String, onAlbumAt link: String, _ robot: RemoteControl) -> String? {
         robot.open(link, ["-albumSort", "name"])
         for _ in 0..<4 where (robot.settle(4)?.focus?.frame.height ?? 0) < 230 { robot.press(.down) }

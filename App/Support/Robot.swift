@@ -21,9 +21,11 @@ enum Robot {
         guard let text = UserDefaults.standard.string(forKey: "robotServer"), let server = ServerAddress(text),
               testHost != nil ? allows(server) : isInSimulator && server.url.host() == "127.0.0.1",
               let user = try? JSONDecoder().decode(User.self, from: Data(#"{"id":1,"username":"demo"}"#.utf8)) else { return nil }
+        // Only the servers from Tools/real_servers.py have another.
+        let token = UserDefaults.standard.string(forKey: "robotToken") ?? "demo-session"
         // Each run starts with the settings of a new install.
         Bundle.main.bundleIdentifier.map(UserDefaults.standard.removePersistentDomain)
-        return Session(server: server, token: "demo-session", user: user)
+        return Session(server: server, token: token, user: user)
     }()
 
     /// Notes how the app is doing every two seconds, for `Tools/soak.py` to

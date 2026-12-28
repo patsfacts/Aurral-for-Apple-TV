@@ -33,7 +33,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 ## What you need
 
 - An Apple TV 4K (2nd generation or later) with tvOS 27
-- An Aurral server the Apple TV can reach. Use Aurral 3.5.0 or later. Older versions lack some of what the app asks for, such as Activity, and versions before 3.3.0 can't play music in it.
+- An Aurral server the Apple TV can reach. Use Aurral 3.5.0 or later. With 3.3 and 3.4, music plays, but Activity, Explore and a song's heart don't work. Versions before 3.3.0 lack a request the app needs to list songs.
 - A Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - An Apple developer account, for signing
 
@@ -118,6 +118,20 @@ TV="Living Room" Tools/robot.sh
 
 ```bash
 Tools/soak.py 8 --tv "Living Room"
+```
+
+To try the app against real Aurral servers of several versions, including the nightly, you need Docker. This downloads about 1 GB the first time, gives each server made-up music, and keeps them all off the internet:
+
+```bash
+Tools/real_servers.py up
+```
+
+```bash
+Tools/real_servers.py test
+```
+
+```bash
+Tools/real_servers.py down
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.

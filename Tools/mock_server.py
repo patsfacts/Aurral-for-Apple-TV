@@ -329,7 +329,7 @@ def track_row(album, i):
     files = [] if spec is None else [{
         "albumId": album + 1, "available": True, "format": spec[3], "durationMs": spec[2] * 1000,
         "quality": {"sampleRate": spec[0], "bitsPerSample": spec[1]}}]
-    return {"id": f"{album + 1}-{i}", "title": song_title(album, i), "artistName": ALBUMS[album][1],
+    return {"id": f"{album + 1}-{i}", "title": song_title(album, i), "artistName": ALBUMS[album][1], "metadata": {"genres": ["Rock"]},
             "mbid": mbid(ALBUMS[album][1], ALBUMS[album][0], song_title(album, i)), "albums": [{"albumId": album + 1, "discNumber": 1, "trackNumber": i + 1}], "files": files}
 
 

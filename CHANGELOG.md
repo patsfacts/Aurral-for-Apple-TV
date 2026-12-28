@@ -5,10 +5,21 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 ## Known problems
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
-- **It needs Aurral 3.5.0 or later.** That's the first version with everything the app asks for, going by Aurral's source code. On 3.3 and 3.4, Activity and some of Discover and Favorites would fail, and before 3.3.0 music can't play. The app doesn't say so yet, and it hasn't been tried against those versions.
+- **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work. The app doesn't explain that yet: Explore just says there's nothing there.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 28, 2026
+
+### Real Aurral servers: `save/41-real-servers`
+
+**New:** `Tools/real_servers.py` runs Aurral 3.3.0, 3.4.1, 3.5.2 and the nightly on the Mac, with made-up music and no internet, and tries the app against each. With 3.5.2 and the nightly, everything it tries works, except what needs the internet.
+
+**Fixed, both hidden by the pretend server:**
+
+- Albums that MusicBrainz doesn't know never showed up under Recently played or Most played, although their plays were counted.
+- The app couldn't read an album's genres, so songs with ordinary names on Christmas albums didn't get their snow.
+
+**Not covered:** Discover, previews and adding music, which need the internet.
 
 ### Tests on a real Apple TV: `save/40-real-tv`
 

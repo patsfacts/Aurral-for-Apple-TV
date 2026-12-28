@@ -77,7 +77,7 @@ final class RemoteControl {
     /// `link` as in `AppLink`, without the scheme.
     func open(_ link: String?, _ more: [String] = []) {
         self.link = link
-        app.launchArguments = ["-robotServer", Self.server] + (link.map { ["-link", $0] } ?? []) + more
+        app.launchArguments = ["-robotServer", Self.server] + (Self.environment["TOKEN"].map { ["-robotToken", $0] } ?? []) + (link.map { ["-link", $0] } ?? []) + more
         let wasAsleep = Self.wake()
         // A real Apple TV stops answering the robot when an app is opened over and over in quick succession.
         if Self.environment["HOST"] != nil, app.state != .notRunning {

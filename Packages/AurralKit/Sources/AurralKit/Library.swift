@@ -159,6 +159,8 @@ public struct PlayReport: Codable, Equatable, Sendable {
     public let title: String
     public let artist: String
     public let album: String?
+    /// The library's own. Without it, an album that MusicBrainz doesn't know never counts as played.
+    public let albumId: String?
     public let artistMbid: String?
     public let albumMbid: String?
     public let trackMbid: String?
@@ -173,6 +175,7 @@ public struct PlayReport: Codable, Equatable, Sendable {
         title = song.title
         artist = song.artist
         album = song.album.isEmpty ? nil : song.album
+        albumId = song.albumID
         artistMbid = song.artistMBID
         albumMbid = song.albumMBID
         trackMbid = song.trackMBID

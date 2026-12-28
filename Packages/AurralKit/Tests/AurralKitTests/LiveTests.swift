@@ -46,6 +46,7 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         let tracks = try await signedIn().tracks(albumID: "4")
         #expect(tracks.map(\.isPlayable) == [true, false, true])
         #expect(tracks.map(\.number) == [1, 2, 3])
+        #expect(try await signedIn().genres(albumID: "4") == ["Rock"])
     }
 
     @Test func readsLyricsOfEveryKind() async throws {

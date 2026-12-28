@@ -59,9 +59,9 @@ import Testing
     }
 
     @Test func aPlayReportSaysWhenItHappened() throws {
-        let song = Song(id: "0-job", title: "T", artist: "A", album: "", duration: 12.5, format: nil, streamPath: "/x", artworkPath: nil, trackID: "7")
+        let song = Song(id: "0-job", title: "T", artist: "A", album: "", duration: 12.5, format: nil, streamPath: "/x", artworkPath: nil, trackID: "7", albumID: "3")
         let play = PlayReport(song, playedAt: Date(timeIntervalSince1970: 100))
-        #expect(play.trackId == "7" && play.playedAt == 100_000 && play.durationMs == 12500 && play.album == nil && play.streamPath == nil)
+        #expect(play.trackId == "7" && play.albumId == "3" && play.playedAt == 100_000 && play.durationMs == 12500 && play.album == nil && play.streamPath == nil)
         #expect(PlayReport(song, playedAt: nil).streamPath == "/x")
     }
 }

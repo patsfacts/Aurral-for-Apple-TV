@@ -53,9 +53,10 @@ extension AurralClient {
     /// Every genre on an album or its songs, for spotting Christmas records.
     public func genres(albumID: String) async throws -> [String] {
         struct Row: Decodable {
-            let genres: [JSONValue]?
+            struct Metadata: Decodable { let genres: [JSONValue]? }
+            let metadata: Metadata?
             var names: [String] {
-                (genres ?? []).compactMap {
+                (metadata?.genres ?? []).compactMap {
                     switch $0 {
                     case .string(let name): name
                     case .object(let fields): if case .string(let name)? = fields["name"] { name } else { nil }

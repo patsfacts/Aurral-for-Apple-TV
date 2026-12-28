@@ -79,8 +79,8 @@ final class AppModel {
     func signIn(address: String, username: String, password: String) async throws {
         guard let server = ServerAddress(address) else { throw AurralError.unreachable }
         let client = AurralClient(server: server)
-        _ = try await client.connect()
-        let session = try await client.signIn(username: username, password: password)
+        let about = try await client.connect()
+        let session = try await client.signIn(username: username, password: password, to: about)
         Keychain.save(session)
         UserDefaults.standard.set(server.url.absoluteString, forKey: "lastServer")
         UserDefaults.standard.set(username, forKey: "lastUsername")

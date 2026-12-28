@@ -57,7 +57,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
    ```
 
 3. Choose your Apple TV as the destination and press Run.
-4. Sign in with your server's address and your Aurral username and password.
+4. Sign in with your server's address and your Aurral username and password. If you usually sign in to Aurral another way, set a password there first, under Settings, Profile.
 
 **Adding music starts real downloads** on your server, just as it does in Aurral's other apps.
 

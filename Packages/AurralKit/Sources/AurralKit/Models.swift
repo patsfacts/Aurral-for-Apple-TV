@@ -9,6 +9,13 @@ public struct Bootstrap: Decodable, Sendable {
     public let appVersion: String?
     public let onboardingRequired: Bool?
     public let api: API?
+    let oidcEnabled: Bool?
+    let oidcOnly: Bool?
+    let googleLoginEnabled: Bool?
+    let hubSignInEnabled: Bool?
+
+    /// People can sign in to this server without a password of its own.
+    var hasOtherSignIn: Bool { [oidcEnabled, googleLoginEnabled, hubSignInEnabled].contains(true) }
 }
 
 public struct User: Codable, Hashable, Sendable {

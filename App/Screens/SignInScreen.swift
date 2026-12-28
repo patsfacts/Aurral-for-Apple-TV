@@ -73,7 +73,7 @@ struct SignInScreen: View {
                 // Put the listener back on the field that's most likely wrong,
                 // once the keyboard has closed: focus set before that is lost.
                 try? await Task.sleep(for: .milliseconds(600))
-                focus = error as? AurralError == .wrongCredentials ? .password : .address
+                focus = [.wrongCredentials, .wrongCredentialsOrNone].contains(error as? AurralError) ? .password : .address
             }
             isBusy = false
         }

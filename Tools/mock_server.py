@@ -31,6 +31,7 @@ ALBUMS += [("Seasons", "The Forecasters", "2020", [(44100, 16, 120, "flac")] * l
 WORDS = ("Amber Breeze Cinder Dawn Ember Fathom Glass Harbor Island Juniper Kestrel Lantern Meadow "
          "Northern Orchard Paper Quarry River Saffron Thunder Umber Velvet Willow Xenon Yonder Zephyr").split()
 ARTISTS = sorted({a[1] for a in ALBUMS})
+SIGN_IN = {}
 PLAYS = []       # Track ids, newest last.
 STARRED = {"album:album-key:2", "song:song-key:1-2"}
 PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-3", "1-2"]),
@@ -865,8 +866,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.file(audio(4, 0, "m4a"), "audio/mp4")
         if path == "/mock/door":
             return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"))})
+        # How people sign in, such as ?googleLoginEnabled=1. Nothing means only a password.
+        if path == "/mock/sign-in":
+            SIGN_IN.clear()
+            SIGN_IN.update({name: True for name in query if name != "token"})
+            return self.reply(200, SIGN_IN)
         if path == "/health/bootstrap":
-            return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False,
+            return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False, **SIGN_IN,
                                     "appVersion": "mock", "api": {"version": 2, "features": []}})
         if TOKEN not in (query.get("token"), (self.headers.get("Authorization") or "").removeprefix("Bearer ")):
             return self.reply(401, {"error": "Unauthorized"})

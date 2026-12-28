@@ -6,6 +6,9 @@ public enum AurralError: Error, Equatable, LocalizedError {
     case unsupportedVersion(Int?)
     case notSetUp
     case wrongCredentials
+    /// The same, on a server where the listener may never have had a password.
+    case wrongCredentialsOrNone
+    case passwordsAreOff
     case sessionExpired
     case server(status: Int, message: String?)
 
@@ -16,6 +19,8 @@ public enum AurralError: Error, Equatable, LocalizedError {
         case .unsupportedVersion: "This app needs a newer version of Aurral on your server."
         case .notSetUp: "This server hasn’t been set up yet. Finish setup in a browser first."
         case .wrongCredentials: "That username or password isn’t right."
+        case .wrongCredentialsOrNone: "That username or password isn’t right. If you usually sign in another way, first set a password in Aurral on the web, under Settings, Profile."
+        case .passwordsAreOff: "This server only allows single sign-on, which this app can’t do yet."
         case .sessionExpired: "You’ve been signed out. Sign in again."
         case .server(let status, let message): message ?? "The server had a problem (\(status))."
         }
@@ -54,7 +59,9 @@ public struct AurralClient: Sendable {
         return bootstrap
     }
 
-    public func signIn(username: String, password: String) async throws -> Session {
+    /// `about` is what `connect` returned, which says how people sign in there.
+    public func signIn(username: String, password: String, to about: Bootstrap? = nil) async throws -> Session {
+        if about?.oidcOnly == true { throw AurralError.passwordsAreOff }
         struct Response: Decodable {
             let token: String
             let user: User
@@ -65,7 +72,7 @@ public struct AurralClient: Sendable {
             return Session(server: server, token: response.token, user: response.user)
         } catch AurralError.sessionExpired {
             // A 401 here is about the password, not a session.
-            throw AurralError.wrongCredentials
+            throw about?.hasOtherSignIn == true ? AurralError.wrongCredentialsOrNone : AurralError.wrongCredentials
         }
     }
 

@@ -4,12 +4,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## Known problems
 
-- **Signing in needs a username and password.** Accounts that only use Aurral, Google or single sign-on can't sign in yet.
+- **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
 - **It needs a recent Aurral server.** Some of what the app asks for, including Activity, isn't in Aurral 3.4.1. The oldest version that works hasn't been worked out.
 - **Playlists can be made and added to, but not changed.** There's no way to remove, reorder, rename or delete yet.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 27, 2026
+
+### Help with signing in: `save/36-sign-in-help`
+
+**Changed:** when a password is refused on a server where people can also sign in another way, the app says how to set a password. On a server that only allows single sign-on, it says that it can't sign in there yet.
 
 ### Testing with the remote: `save/35-robot`
 

@@ -262,6 +262,16 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         await #expect(throws: AurralError.sessionExpired) { try await client.tracks(albumID: "1") }
         await #expect(throws: AurralError.unreachable) { try await AurralClient(server: ServerAddress("localhost:1")!).connect() }
     }
+
+    @Test(arguments: [("", AurralError.wrongCredentials), ("googleLoginEnabled=1", .wrongCredentialsOrNone), ("hubSignInEnabled=1", .wrongCredentialsOrNone),
+                      ("oidcEnabled=1", .wrongCredentialsOrNone), ("oidcEnabled=1&oidcOnly=1", .passwordsAreOff)])
+    func saysHowElsePeopleSignIn(server: String, expected: AurralError) async throws {
+        func pretend(_ how: String) async throws { _ = try await URLSession.shared.data(from: URL(string: "\(mock!.url)/api/mock/sign-in?\(how)")!) }
+        try await pretend(server)
+        let client = AurralClient(server: mock!), about = try await client.connect()
+        await #expect(throws: expected) { try await client.signIn(username: "demo", password: "nope", to: about) }
+        try await pretend("")
+    }
 }
 
 private extension AurralClient {

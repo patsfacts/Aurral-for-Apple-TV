@@ -10,6 +10,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 28, 2026
 
+### Testing in one command
+
+**New:** `Tools/check.py` looks at what changed, says which tests that needs, and runs them. [TESTING.md](TESTING.md) explains how much to test for a small change and for a release, and when to test everything again.
+
+**Fixed:** the playback unit tests sometimes failed for no reason, because dozens of songs played at once. Now it's ten at most. The app itself hasn't changed.
+
 ### Previews, catalogs and Flows: `save/45-previews`
 
 **New:**

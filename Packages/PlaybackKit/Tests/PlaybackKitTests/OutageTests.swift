@@ -49,7 +49,7 @@ private struct Door {
     }
 }
 
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(1)))
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
 struct OutageTests {
     @Test(arguments: EngineKind.allCases, ["gone", "dropped", "503", "cut"])
     func waitsForTheServerAndPlaysTheSameSong(kind: EngineKind, trouble: String) async throws {

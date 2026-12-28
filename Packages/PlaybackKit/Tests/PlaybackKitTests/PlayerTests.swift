@@ -37,7 +37,7 @@ private let mixed = [item("3/3-0", title: "44", seconds: 8), item("3/3-1", title
     }
 }
 
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(1)))
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
 struct PlayerTests {
     @Test(arguments: EngineKind.allCases)
     func playsInRealTimeAndReadsTheSource(kind: EngineKind) async throws {

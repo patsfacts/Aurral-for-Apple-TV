@@ -24,6 +24,9 @@ final class AppModel {
     private(set) var isWrappedHidden = false
     /// Artists added since the app opened, and what that set downloading.
     var followed: [String: DownloadPlan] = [:]
+    /// Changes made here, which the server's lists can take a moment to show.
+    private var renamedPlaylists: [Playlist.ID: String] = [:]
+    private var deletedPlaylists: Set<Playlist.ID> = []
     @ObservationIgnored let plays = PlayReporter()
     @ObservationIgnored private(set) lazy var connect = Connect(model: self)
     /// What the player's screens show: this Apple TV, or the device it controls.
@@ -112,6 +115,8 @@ final class AppModel {
         plays.use(client, session: session)
         abilities = Abilities()
         followed = [:]
+        renamedPlaylists = [:]
+        deletedPlaylists = []
         wrapped = nil
         refreshAbilities()
         lookForWrapped()
@@ -152,6 +157,35 @@ final class AppModel {
             throw AurralError.sessionExpired
         }
     }
+
+    // MARK: Playlists
+
+    func name(of playlist: Playlist) -> String { renamedPlaylists[playlist.id] ?? playlist.name }
+
+    /// With what was changed here a moment ago.
+    func upToDate(_ playlists: [Playlist]) -> [Playlist] {
+        playlists.filter { !deletedPlaylists.contains($0.id) }.map { $0.named(name(of: $0)) }
+    }
+
+    func playlists() async throws -> [Playlist] {
+        let found = try await load { try await $0.playlists() }
+        // Once the server says the same, its own name counts again.
+        for playlist in found where renamedPlaylists[playlist.id] == playlist.name { renamedPlaylists[playlist.id] = nil }
+        return found
+    }
+
+    func rename(_ playlist: Playlist, to name: String) async throws {
+        try await load { try await $0.rename(playlist, to: name) }
+        renamedPlaylists[playlist.id] = name
+    }
+
+    func delete(_ playlist: Playlist) async throws {
+        try await load { try await $0.delete(playlist) }
+        deletedPlaylists.insert(playlist.id)
+    }
+
+    /// Whether this account may rename and delete it, as well as change its tracks.
+    func manages(_ playlist: Playlist) -> Bool { abilities.isAdmin || (playlist.ownerID != nil && playlist.ownerID == session?.user.id) }
 
     // MARK: Songs
 
@@ -356,7 +390,7 @@ final class AppModel {
             mediaKey: path, title: song.title, artist: song.artist, album: song.album, albumID: song.albumID ?? "",
             artworkPath: song.artworkPath, duration: song.duration, sampleRate: song.sampleRate,
             fileExtension: file.fileExtension, fileRequest: file.request, streamURL: client.playerURL(path, format: song.format),
-            fallback: client.clip(of: song).map { .init(request: $0.request, url: $0.url) }, isPreview: song.isPreview, isAutoplay: isAutoplay
+            fallback: (client.clip(of: song) ?? client.libraryCopy(of: song)).map { .init(request: $0.request, url: $0.url) }, isPreview: song.isPreview, isAutoplay: isAutoplay
         )
     }
 }

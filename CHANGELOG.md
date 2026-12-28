@@ -6,10 +6,21 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
 - **It needs a recent Aurral server.** Some of what the app asks for, including Activity, isn't in Aurral 3.4.1. The oldest version that works hasn't been worked out.
-- **Playlists can be made and added to, but not changed.** There's no way to remove, reorder, rename or delete yet.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 27, 2026
+
+### Editing playlists: `save/37-edit-playlists`
+
+**New:**
+
+- Hold Select on a track in a playlist to move it, send it to the top or bottom, or remove it. While moving, Up and Down move the track, Select places it, and Back cancels.
+- The "…" button on a playlist renames or deletes it. Deleting asks first, and the music stays in your library.
+- Tracks that never finished downloading can be removed too.
+
+Playlists that sync with somewhere else can't be edited, and only whoever made a playlist, or an admin, can rename or delete it. Aurral has the same rules.
+
+**Fixed before it could happen:** songs already queued from a playlist keep playing after they're removed from it.
 
 ### Help with signing in: `save/36-sign-in-help`
 

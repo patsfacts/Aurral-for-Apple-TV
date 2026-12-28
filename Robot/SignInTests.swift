@@ -20,9 +20,7 @@ final class SignInTests: XCTestCase {
             for _ in 0..<5 where !done.hasFocus { robot.press(.down) }
             robot.press(.select)
             if robot.wait(10, until: { $0.texts.contains { $0.contains(expected) } }) == nil { robot.note("doesn’t say “\(expected)”") }
-            if let folder = RemoteControl.environment["OUT"] {
-                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "seen \(how.prefix(12)).png"))
-            }
+            robot.picture("sign in \(how.prefix(12))")
         }
         try await pretend("")
         robot.finish()

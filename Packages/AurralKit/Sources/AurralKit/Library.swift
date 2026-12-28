@@ -115,9 +115,12 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let recordsHistory: Bool
     /// Kept the same as a playlist elsewhere, so tracks can't be added by hand.
     public let isSynced: Bool
+    /// Who made it. Only they, or an admin, can rename or delete it.
+    public let ownerID: Int?
 
-    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true, isSynced: Bool = false) {
+    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true, isSynced: Bool = false, ownerID: Int? = nil) {
         self.isSynced = isSynced
+        self.ownerID = ownerID
         self.id = id
         self.name = name
         self.isFlow = isFlow
@@ -125,6 +128,13 @@ public struct Playlist: Identifiable, Hashable, Sendable {
         artworkPath = "/api/playlists/artwork/\(id)" + (artworkRevision.map { "?v=\($0)" } ?? "")
         self.updated = updated
         self.recordsHistory = recordsHistory
+        self.artworkRevision = artworkRevision
+    }
+
+    private let artworkRevision: Int?
+
+    public func named(_ name: String) -> Playlist {
+        Playlist(id: id, name: name, isFlow: isFlow, songCount: songCount, artworkRevision: artworkRevision, updated: updated, recordsHistory: recordsHistory, isSynced: isSynced, ownerID: ownerID)
     }
 }
 
@@ -253,6 +263,24 @@ extension AurralClient {
         try await post("/playlists/static-playlists/\(playlist.id)/tracks", Body(tracks: songs.compactMap(PlaylistTrackBody.init)))
     }
 
+    /// The file stays in the library.
+    public func remove(_ song: Song, from playlist: Playlist) async throws {
+        try await post("/playlists/static-playlists/\(playlist.id)/tracks/\(encoded(song.playlistEntry))", [String: String](), method: "DELETE")
+    }
+
+    public func reorder(_ playlist: Playlist, to songs: [Song]) async throws {
+        try await post("/playlists/static-playlists/\(playlist.id)/track-order", ["jobIds": songs.map(\.playlistEntry)], method: "PUT")
+    }
+
+    public func rename(_ playlist: Playlist, to name: String) async throws {
+        try await post("/playlists/static-playlists/\(playlist.id)", ["name": name], method: "PUT")
+    }
+
+    /// Its music stays in the library.
+    public func delete(_ playlist: Playlist) async throws {
+        try await post("/playlists/static-playlists/\(playlist.id)", [String: String](), method: "DELETE")
+    }
+
     public func createPlaylist(named name: String, with songs: [Song]) async throws {
         struct Body: Encodable { let name: String; let tracks: [PlaylistTrackBody]; let downloadMissing = false }
         try await post("/playlists/static-playlists", Body(name: name, tracks: songs.compactMap(PlaylistTrackBody.init)))
@@ -338,6 +366,11 @@ struct QueueTrackWire: Decodable {
     }
 }
 
+private extension Song {
+    /// What the server calls this place in a playlist. See `PlaylistJobWire.song`.
+    var playlistEntry: String { String(id.drop { $0 != "-" }.dropFirst()) }
+}
+
 private struct PlaylistTrackBody: Encodable {
     let artistName: String, trackName: String, albumName: String?, artistMbid: String?, albumMbid: String?, trackMbid: String?
     let durationMs: Int?
@@ -367,6 +400,7 @@ struct PlaylistStatusWire: Decodable {
         let lastRunAt: Double?
         let artworkRevision: Int?
         let recordHistory: Bool?
+        let ownerUserId: Int?
         struct Source: Decodable { let syncEnabled: Bool? }
         let importSource: Source?
 
@@ -375,7 +409,7 @@ struct PlaylistStatusWire: Decodable {
 
         private func make(isFlow: Bool, songs: Int, date: Double?) -> Playlist {
             Playlist(id: id, name: name, isFlow: isFlow, songCount: songs, artworkRevision: artworkRevision,
-                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true, isSynced: importSource?.syncEnabled == true)
+                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true, isSynced: importSource?.syncEnabled == true, ownerID: ownerUserId)
         }
     }
     let staticPlaylists: [Item]

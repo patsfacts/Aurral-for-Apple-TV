@@ -19,7 +19,7 @@ struct PlaylistsScreen: View {
     @State private var opened: Playlist.ID?
     @FocusState private var focused: Playlist.ID?
 
-    private var shown: [Playlist] { sorted(playlists?.filter { $0.isFlow == showsFlows }) }
+    private var shown: [Playlist] { sorted(playlists.map(model.upToDate)?.filter { $0.isFlow == showsFlows }) }
 
     var body: some View {
         ScrollView {
@@ -86,7 +86,7 @@ struct PlaylistsScreen: View {
         error = nil
         let isFirst = playlists == nil
         do {
-            playlists = try await model.load { try await $0.playlists() }
+            playlists = try await model.playlists()
             if isFirst { focused = shown.first?.id }
         } catch is CancellationError {
         } catch {
@@ -100,24 +100,48 @@ struct PlaylistScreen: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
+    @Environment(\.dismiss) private var dismiss
     @State private var songs: [Song]?
     @State private var error: String?
     @State private var attempt = 0
+    /// As the server lists it, which says who may change what.
+    @State private var listed: Playlist?
+    /// The track being moved, and the order to go back to.
+    @State private var moving: (id: Song.ID, before: [Song])?
+    /// The server takes a moment, and its list would undo a change on screen.
+    @State private var lastEdit = Date.distantPast
+    @State private var edits = false
+    @State private var failure: String?
     @FocusState private var playIsFocused: Bool
+    @FocusState private var editIsFocused: Bool
+    @FocusState private var row: Song.ID?
+
+    private var canEdit: Bool { listed.map { !$0.isFlow && !$0.isSynced } == true && model.abilities.addsPlaylists }
 
     var body: some View {
-        CollectionPage(title: playlist.name, summary: summary, artworkPath: playlist.artworkPath) {
-            Group {
-                Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
-                PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+        page
+            .onExitCommand(perform: moving == nil ? nil : { cancelMove() })
+            .overlay(alignment: .bottom) { if moving != nil { hint } }
+            .animation(.smooth(duration: 0.25), value: moving?.id)
+            // Nothing else on the page can have the focus until it's placed.
+            .onChange(of: row) { if let moving, row != moving.id { row = moving.id } }
+            .modifier(dialogs)
+            .failureAlert("Couldn’t change this playlist", $failure)
+            .task(id: attempt) { await load() }
+            .task {
+                guard !playlist.isFlow, let found = try? await model.playlists() else { return }
+                listed = found.first { $0.id == playlist.id }
             }
-            .disabled(songs?.contains(where: \.isPlayable) != true)
+    }
+
+    private var page: some View {
+        CollectionPage(title: model.name(of: playlist), summary: summary, artworkPath: playlist.artworkPath) {
+            buttons.disabled(moving != nil)
         } list: {
             if let songs, !songs.isEmpty {
-                SongList {
-                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                        SongButton(song: song) { model.play(songs, from: index) }
-                    }
+                ScrollViewReader { list in
+                    SongList { ForEach(songs) { line($0) } }
+                        .onMoveCommand { step($0, list) }
                 }
             } else if songs != nil {
                 ContentUnavailableView("No tracks yet", systemImage: "music.note.list")
@@ -127,7 +151,35 @@ struct PlaylistScreen: View {
                 ProgressView()
             }
         }
-        .task(id: attempt) { await load() }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Group {
+            Button("Play", systemImage: "play.fill") { play() }.focused($playIsFocused)
+            PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+        }
+        .disabled(songs?.contains(where: \.isPlayable) != true)
+        if canEdit { PillButton("Edit", systemImage: "ellipsis") { edits = true }.focused($editIsFocused) }
+    }
+
+    private func line(_ song: Song) -> some View {
+        SongButton(song: song, edits: canEdit ? edits(for: song) : nil) {
+            if let songs { model.play(songs, from: songs.firstIndex(of: song) ?? 0) }
+        }
+        .focused($row, equals: song.id)
+        .disabled(moving != nil && moving?.id != song.id)
+        .id(song.id)
+    }
+
+    private var hint: some View {
+        Text("Up or down to move, Select to place it, Back to cancel")
+            .font(.system(size: 27, weight: .medium)).padding(.horizontal, 36).frame(height: 76)
+            .glassEffect(.regular, in: .capsule).padding(.bottom, 20)
+            .transition(.move(edge: .bottom).combined(with: .opacity)).allowsHitTesting(false)
+    }
+
+    private var dialogs: PlaylistDialogs {
+        PlaylistDialogs(name: model.name(of: playlist), isManaged: listed.map(model.manages) ?? false, edits: $edits, rename: rename, delete: delete) { insist { editIsFocused = true } }
     }
 
     private var summary: String {
@@ -141,16 +193,114 @@ struct PlaylistScreen: View {
         openPage(.player)
     }
 
+    // MARK: Changing it
+
+    private func edits(for song: Song) -> SongButton.Edits {
+        SongButton.Edits(isMoving: moving?.id == song.id, isFirst: songs?.first == song, isLast: songs?.last == song,
+                         move: { if let songs, moving == nil { moving = (song.id, songs) } }, place: place,
+                         toTop: { send(song, toTop: true) }, toBottom: { send(song, toTop: false) }, remove: { remove(song) })
+    }
+
+    private func step(_ direction: MoveCommandDirection, _ list: ScrollViewProxy) {
+        guard let moving, let at = songs?.firstIndex(where: { $0.id == moving.id }) else { return }
+        let to = switch direction { case .up: at - 1; case .down: at + 1; default: at }
+        guard to != at, songs?.indices.contains(to) == true else { return }
+        withAnimation(.smooth(duration: 0.2)) {
+            songs?.swapAt(at, to)
+            list.scrollTo(moving.id, anchor: .center)
+        }
+    }
+
+    private func place() {
+        guard let before = moving?.before else { return }
+        moving = nil
+        saveOrder(insteadOf: before)
+    }
+
+    private func cancelMove() {
+        guard let moving else { return }
+        withAnimation(.smooth(duration: 0.25)) { songs = moving.before }
+        self.moving = nil
+    }
+
+    private func send(_ song: Song, toTop: Bool) {
+        guard let before = moving?.before ?? songs else { return }
+        moving = nil
+        withAnimation(.smooth(duration: 0.3)) {
+            songs?.removeAll { $0.id == song.id }
+            songs?.insert(song, at: toTop ? 0 : before.count - 1)
+        }
+        focus(on: song.id)
+        saveOrder(insteadOf: before)
+    }
+
+    private func saveOrder(insteadOf before: [Song]) {
+        guard let songs, songs != before else { return }
+        change(insteadOf: before) { try await $0.reorder(playlist, to: songs) }
+    }
+
+    private func remove(_ song: Song) {
+        guard let before = moving?.before ?? songs, let at = songs?.firstIndex(of: song) else { return }
+        moving = nil
+        withAnimation(.smooth(duration: 0.3)) { _ = songs?.remove(at: at) }
+        // The one that takes its place, or the last.
+        if let next = songs?.dropFirst(at).first ?? songs?.last { focus(on: next.id) }
+        change(insteadOf: before) { try await $0.remove(song, from: playlist) }
+    }
+
+    private func change(insteadOf before: [Song], _ request: @escaping (AurralClient) async throws -> Void) {
+        lastEdit = .now
+        Task {
+            do {
+                try await model.load(request)
+            } catch {
+                songs = before
+                failure = error.explanation
+            }
+            lastEdit = .now
+        }
+    }
+
+    private func rename(to typed: String) {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != model.name(of: playlist) else { return }
+        Task { do { try await model.rename(playlist, to: name) } catch { failure = error.explanation } }
+    }
+
+    private func delete() {
+        Task {
+            do {
+                try await model.delete(playlist)
+                dismiss()
+            } catch { failure = error.explanation }
+        }
+    }
+
+    /// Asks until it's there: the menu that was open gives the focus back late.
+    private func focus(on id: Song.ID) { insist { row = id } }
+
+    private func insist(_ focus: @escaping () -> Void) {
+        Task {
+            for _ in 0..<15 {
+                focus()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
     /// Keeps up while songs are still downloading, for as long as the page shows.
     private func load() async {
         error = nil
         while songs?.allSatisfy(\.isPlayable) != true {
             do {
+                let asked = Date.now
                 let found = try await model.load { try await $0.songs(in: playlist) }
-                let couldPlay = songs?.contains(where: \.isPlayable) == true
-                if found != songs { songs = found }
-                if !couldPlay { playIsFocused = true }
-                if found.allSatisfy(\.isPlayable) { return }
+                if moving == nil, lastEdit.addingTimeInterval(5) < asked {
+                    let couldPlay = songs?.contains(where: \.isPlayable) == true
+                    if found != songs { songs = found }
+                    if !couldPlay { playIsFocused = true }
+                    if found.allSatisfy(\.isPlayable) { return }
+                }
                 try await Task.sleep(for: .seconds(10))
             } catch is CancellationError {
                 return
@@ -159,6 +309,49 @@ struct PlaylistScreen: View {
                 return
             }
         }
+    }
+}
+
+/// What the Edit button opens.
+private struct PlaylistDialogs: ViewModifier {
+    let name: String
+    /// Only whoever made it, or an admin, can rename and delete it.
+    let isManaged: Bool
+    @Binding var edits: Bool
+    let rename: (String) -> Void
+    let delete: () -> Void
+    /// Back to the button, or the focus would go to Play.
+    let closed: () -> Void
+    @State private var isNaming = false
+    @State private var newName = ""
+    @State private var confirmsDelete = false
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(name, isPresented: $edits, titleVisibility: .visible) {
+                if isManaged {
+                    Button("Rename") {
+                        newName = name
+                        isNaming = true
+                    }
+                    Button("Delete playlist", role: .destructive) { confirmsDelete = true }
+                }
+            } message: {
+                Text("To move or remove a track, hold Select on it.")
+            }
+            .onChange(of: isNaming) { if !isNaming { closed() } }
+            .onChange(of: confirmsDelete) { if !confirmsDelete { closed() } }
+            .alert("Rename playlist", isPresented: $isNaming) {
+                TextField("Name", text: $newName)
+                Button("Save") { rename(newName) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Delete “\(name)”?", isPresented: $confirmsDelete) {
+                Button("Delete playlist", role: .destructive, action: delete)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your music will stay in your Library.")
+            }
     }
 }
 
@@ -235,7 +428,7 @@ struct AddToPlaylistScreen: View {
     private func load() async {
         error = nil
         do {
-            playlists = try await model.load { try await $0.playlists() }.filter { !$0.isFlow && !$0.isSynced }
+            playlists = try await model.upToDate(model.playlists()).filter { !$0.isFlow && !$0.isSynced }
         } catch is CancellationError {
         } catch {
             self.error = error.explanation

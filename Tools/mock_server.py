@@ -350,6 +350,11 @@ LYRICS = {
 }
 
 
+def playlist_entries(tracks):
+    """What each place in a playlist is called. It stays the same when others move."""
+    return [f"job-{tracks[:n].count(track)}-{track or 'wanted'}" for n, track in enumerate(tracks)]
+
+
 def words(track):
     """Made-up words for some of the filler, timed to its half minute."""
     album = int(track.split("-")[0])
@@ -578,6 +583,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(*found)
         if path == "/library/tracks/queue":
             return self.queue(body)
+        if self.command == "PUT" and (match := re.fullmatch(r"/playlists/static-playlists/([\w-]+)(/track-order)?", path)):
+            return self.edit_playlist(match[1], match[2], body)
         if match := re.fullmatch(r"/playlists/static-playlists(?:/([\w-]+)/tracks)?", path):
             tracks = [t["libraryTrackId"] for t in body["tracks"]]
             if not match[1]: PLAYLISTS.append((f"made-{len(PLAYLISTS)}", body["name"], int(time.time() * 1000), tracks))
@@ -605,6 +612,36 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"success": True})
 
     do_PUT = do_POST
+
+    def do_DELETE(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if TOKEN != (self.headers.get("Authorization") or "").removeprefix("Bearer "):
+            return self.reply(401, {"error": "Unauthorized"})
+        match = re.fullmatch(r"/api/playlists/static-playlists/([\w-]+)(?:/tracks/([\w-]+))?", self.path)
+        found = match and next((p for p in PLAYLISTS if p[0] == match[1]), None)
+        if not found:
+            return self.reply(404, {"error": "Playlist not found"})
+        if not match[2]:
+            PLAYLISTS.remove(found)
+        elif match[2] in (entries := playlist_entries(found[3])):
+            del found[3][entries.index(match[2])]
+        else:
+            return self.reply(404, {"error": "Track not found"})
+        self.reply(200, {"success": True})
+
+    def edit_playlist(self, id, order, body):
+        at = next((n for n, p in enumerate(PLAYLISTS) if p[0] == id), None)
+        if at is None:
+            return self.reply(404, {"error": "Playlist not found"})
+        i, name, updated, tracks = PLAYLISTS[at]
+        if order:
+            entries = playlist_entries(tracks)
+            tracks[:] = [tracks[entries.index(e)] for e in body["jobIds"]]
+        else:
+            if not body["name"].strip():
+                return self.reply(400, {"error": "name is required"})
+            PLAYLISTS[at] = (i, body["name"], int(time.time() * 1000), tracks)
+        self.reply(200, {"success": True})
 
     def adding(self, path, body):
         """Everything that adds music. Nil when the path is something else."""
@@ -829,10 +866,10 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"rails": rails, "artists": [], "albums": [r for r in rows if r["id"] in used], "genres": [{"name": g, "artists": 9, "albums": n, "tracks": n * 10} for g, n in GENRES], "total": len(rows)})
 
     def playlist_jobs(self, tracks):
-        jobs = []
+        jobs, entries = [], playlist_entries(tracks)
         for n, track in enumerate(tracks):
             q = track and queue_track(track)
-            job = {"id": f"job-{n}-{track or 'wanted'}", "trackName": q["title"] if q else "Still downloading",
+            job = {"id": entries[n], "trackName": q["title"] if q else "Still downloading",
                    "artistName": q["artist"] if q else "Someone New", "albumName": q["album"] if q else None,
                    "status": "done" if q else "downloading", "artistMbid": None, "albumMbid": None, "trackMbid": None}
             if q:
@@ -928,7 +965,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.search(query["q"])
         if path == "/playlists/status":
             return self.reply(200, {
-                "staticPlaylists": [{"id": i, "name": n, "trackCount": len(t), "updatedAt": u, "recordHistory": True} for i, n, u, t in PLAYLISTS],
+                "staticPlaylists": [{"id": i, "name": n, "trackCount": len(t), "updatedAt": u, "recordHistory": True, "ownerUserId": 2 if i == "shared" else 1} for i, n, u, t in PLAYLISTS],
                 "flows": [{"id": i, "name": n, "enabled": True, "size": 30, "lastRunAt": 1766300000000, "recordHistory": False} for i, n, _ in FLOWS],
                 "flowStats": {i: {"total": len(t), "done": len(t)} for i, _, t in FLOWS}})
         if match := re.fullmatch(r"/playlists/jobs/(.+)", path):
@@ -937,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
         if match := re.fullmatch(r"/playlists/artwork/(.+)", path):
             return self.reply(200, cover(zlib.crc32(match[1].encode()) % len(ALBUMS)), "image/png")
         if match := re.fullmatch(r"/playlists/stream/job-\d+-(\d+)-(\d+)", path):
+            if not any(path.removeprefix("/playlists/stream/") in playlist_entries(p[-1]) for p in PLAYLISTS + FLOWS):
+                return self.reply(404, {"error": "Track not found"})
             album, index = int(match[1]) - 1, int(match[2])
             kind = query.get("format") or ALBUMS[album][3][index][3]
             return self.file(audio(album, index, kind), {"flac": "audio/flac"}.get(kind, "audio/mp4"))

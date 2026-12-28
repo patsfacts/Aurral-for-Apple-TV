@@ -192,6 +192,7 @@ struct Shelf<Item: Identifiable, Label: View>: View {
 struct SongRow: View {
     let song: Song
     var showsAlbum = false
+    var isMoving = false
     /// Under the title, instead of the artist.
     var subtitle: String?
 
@@ -210,6 +211,9 @@ struct SongRow: View {
                 Text(song.album).font(.system(size: 25)).opacity(0.65).lineLimit(1).frame(width: 480, alignment: .leading)
             }
             HStack(spacing: 20) {
+                // Always there: when it came and went, VoiceOver lost track of the row.
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 28, weight: .semibold))
+                    .frame(width: isMoving ? 36 : 0).opacity(isMoving ? 1 : 0).padding(.trailing, isMoving ? 0 : -20).accessibilityHidden(true)
                 if model.isCurrent(song) { PlayingBars(isPlaying: model.deck.isPlaying).font(.system(size: 26)) }
                 Text(song.isPlayable ? song.duration?.clock ?? "" : "Not downloaded").font(.system(size: 25)).monospacedDigit().opacity(0.65)
             }
@@ -223,9 +227,16 @@ struct SongRow: View {
 
 /// Picking a song plays on from there. Picking the one that's on opens the player.
 struct SongButton: View {
+    /// What can be done to a track in a playlist, from the menu a long press opens.
+    struct Edits {
+        let isMoving: Bool, isFirst: Bool, isLast: Bool
+        let move, place, toTop, toBottom, remove: () -> Void
+    }
+
     let song: Song
     var showsAlbum = false
     var subtitle: String?
+    var edits: Edits?
     let play: () -> Void
 
     @Environment(AppModel.self) private var model
@@ -233,14 +244,27 @@ struct SongButton: View {
 
     var body: some View {
         Button {
+            if let edits, edits.isMoving { return edits.place() }
+            guard song.isPlayable else { return }
             if !model.isCurrent(song) { play() }
             openPage(.player)
         } label: {
-            SongRow(song: song, showsAlbum: showsAlbum, subtitle: subtitle)
+            SongRow(song: song, showsAlbum: showsAlbum, isMoving: edits?.isMoving == true, subtitle: subtitle).opacity(song.isPlayable || edits == nil ? 1 : 0.5)
         }
         .buttonStyle(RowButtonStyle())
-        .disabled(!song.isPlayable)
-        .contextMenu { if song.isPlayable { QueueMenu(radio: RadioSeed([song]), first: song) { [song] } } }
+        // One that never arrived can still be taken off a playlist.
+        .disabled(!song.isPlayable && edits == nil)
+        .contextMenu {
+            if song.isPlayable { QueueMenu(radio: RadioSeed([song]), first: song) { [song] } }
+            if let edits { editing(edits) }
+        }
+    }
+
+    @ViewBuilder private func editing(_ edits: Edits) -> some View {
+        if !edits.isFirst || !edits.isLast { Button("Move", systemImage: "arrow.up.arrow.down", action: edits.move) }
+        if !edits.isFirst { Button("Move to top", systemImage: "arrow.up.to.line", action: edits.toTop) }
+        if !edits.isLast { Button("Move to bottom", systemImage: "arrow.down.to.line", action: edits.toBottom) }
+        Button("Remove from playlist", systemImage: "minus.circle", role: .destructive, action: edits.remove)
     }
 }
 

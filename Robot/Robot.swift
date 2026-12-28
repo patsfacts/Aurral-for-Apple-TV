@@ -141,6 +141,12 @@ final class RemoteControl {
         }
     }
 
+    /// For looking at afterwards.
+    func picture(_ what: String) {
+        guard let folder = Self.environment["OUT"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "seen \(what).png"))
+    }
+
     /// Whether the app is still there. Starts it again if not.
     func isAlive(after what: String) -> Bool {
         if app.state == .runningForeground { return true }
@@ -247,7 +253,11 @@ final class RemoteControl {
         var tried: [String: Set<Int>] = [:]
         let directions: [XCUIRemote.Button] = [.up, .down, .left, .right]
         for step in 0..<45 {
-            guard let now = settle(3), let focus = now.focus, now.status?.depth == depth else { return nil }
+            let seen = settle(3)
+            guard let now = seen, let focus = now.focus, now.status?.depth == depth else {
+                log("gave up on “\(target.label)”: \(seen?.status.map { "\($0)" } ?? "no status"), focus \(seen?.focus?.label ?? "none"), \(seen?.buttons.map(\.label) ?? [])")
+                return nil
+            }
             if now.status?.isMenuOpen == true { press(.right); continue }
             if focus.label == target.label {
                 if step > 12 { print("ROBOT-NOTE \(name): “\(target.label)” took \(step) presses to reach") }

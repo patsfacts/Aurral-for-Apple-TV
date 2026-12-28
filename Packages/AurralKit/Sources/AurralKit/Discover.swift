@@ -404,6 +404,14 @@ extension AurralClient {
         return (file(path, format: nil).request, playerURL(path, format: nil))
     }
 
+    /// A playlist's address for a song stops working once it's taken off, which
+    /// can be while it's queued. The library's own keeps working.
+    public func libraryCopy(of song: Song) -> (request: URLRequest, url: URL)? {
+        guard song.streamPath?.hasPrefix("/playlists/stream/") == true, let trackID = song.trackID, let albumID = song.albumID else { return nil }
+        let path = "/library/stream/\(encoded(albumID))/\(encoded(trackID))"
+        return (file(path, format: song.format).request, playerURL(path, format: song.format))
+    }
+
     /// Library songs that go well with the seed.
     public func radio(_ seed: RadioSeed, excluding: [String] = []) async throws -> [Song] {
         struct Artist: Encodable { let mbid: String?; let name: String }

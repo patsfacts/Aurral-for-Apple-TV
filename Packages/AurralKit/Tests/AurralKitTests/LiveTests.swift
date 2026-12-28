@@ -99,6 +99,33 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         try await client.reset()
     }
 
+    @Test func editsPlaylists() async throws {
+        let client = try await signedIn()
+        try await client.reset()
+        let playlist = try #require(try await client.playlists().first { $0.id == "mix" })
+        #expect(playlist.ownerID == 1)
+        let before = try await client.songs(in: playlist)
+        // The one still downloading can go too.
+        try await client.remove(before[2], from: playlist)
+        try await client.remove(before[0], from: playlist)
+        var after = try await client.songs(in: playlist)
+        #expect(after.map(\.title) == [before[1], before[3], before[4], before[5]].map(\.title))
+        after.swapAt(0, 3)
+        try await client.reorder(playlist, to: after)
+        #expect(try await client.songs(in: playlist).map(\.title) == after.map(\.title))
+        // Queued before it was taken off, so its playlist address no longer works.
+        let copy = try #require(client.libraryCopy(of: before[0]))
+        let gone = try await URLSession.shared.data(for: client.file(#require(before[0].streamPath), format: before[0].format).request).1 as? HTTPURLResponse
+        let found = try await URLSession.shared.data(for: copy.request).1 as? HTTPURLResponse
+        #expect(gone?.statusCode == 404 && found?.statusCode == 200)
+        try await client.rename(playlist, to: "Long drive")
+        #expect(try await client.playlists().contains { $0.id == "mix" && $0.name == "Long drive" })
+        try await client.delete(playlist)
+        #expect(try await !client.playlists().contains { $0.id == "mix" })
+        await #expect(throws: AurralError.server(status: 404, message: "Playlist not found")) { try await client.rename(playlist, to: "Gone") }
+        try await client.reset()
+    }
+
     @Test func readsWrapped() async throws {
         let recap = try #require(try await signedIn().wrapped()?.summary)
         #expect(recap.topSongs.count == 5 && recap.covers(4).count == 4 && recap.soundtrack(for: "song") == recap.topSongs.first)

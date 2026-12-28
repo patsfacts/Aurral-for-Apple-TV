@@ -21,7 +21,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 
 ## Features
 
-- **Library:** albums, artists, tracks, genres, decades, playlists, Flows and favorites, with search.
+- **Library:** albums, artists, tracks, genres, decades, playlists, Flows and favorites, with search. Playlists can be edited too.
 - **Discover:** recommendations, new releases and trending music. Preview something, then add it to your library.
 - **Activity:** follow downloads, and review the tracks Aurral isn't sure about.
 - **Lyrics:** full screen and in time with the song. Pick a line to play from there.

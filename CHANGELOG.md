@@ -1,0 +1,64 @@
+# What's changed
+
+Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes back to that point.
+
+## Known problems
+
+- **Signing in needs a username and password.** Accounts that only use Aurral, Google or single sign-on can't sign in yet.
+- **It needs a recent Aurral server.** Some of what the app asks for, including Activity, isn't in Aurral 3.4.1. The oldest version that works hasn't been worked out.
+- **Playlists can be made and added to, but not changed.** There's no way to remove, reorder, rename or delete yet.
+- **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
+
+## December 27, 2026
+
+### Testing with the remote: `save/35-robot`
+
+**New:** a robot that works the app with the remote in the simulator and reports what's broken. Run it with `Tools/robot.sh`.
+
+**Fixed, all found by the robot:**
+
+- Up next: after picking a song nothing was selected, so most of the remote did nothing.
+- Favorites: with only a few favorites, Play and Shuffle couldn't be reached.
+- Devices: the page could open with nothing selected, and "Move there" did the same.
+- Back from the button at the top right could go to the top of the page instead of to that button.
+- VoiceOver could call the Credits button "Two People".
+
+**Changed:** if a page loses its selection, it gets it back within about a second.
+
+### When the server goes away: `save/34-outages`
+
+**Fixed:**
+
+- A short outage made the player skip songs and then stop. It now keeps its place, says it can't reach the server, and carries on when the server is back. After five minutes it pauses and leaves it to you.
+- When a session ended, the player skipped through the queue. It now goes to sign-in.
+- The screensaver could cover up the message about the server.
+
+## December 24, 2026
+
+The first versions, from the newest to the oldest.
+
+**Fixed**
+
+- Opening a search result crashed the app (`save/29-search-crash`).
+- Now Playing couldn't be reached after the menu changed, and VoiceOver now reads the menu's names (`save/28-search-voiceover`).
+- Snow on rounded corners, when the visualizer opens, and songs from other devices (`save/22-tv-test`).
+- Twelve problems found in a code review (`save/15-reviewed`).
+
+**Look and navigation**
+
+- A strip of icons for the main menu, tabs across the top, and buttons that widen to show their names (`save/24` to `save/30`).
+- A Screensaver setting, and a calm visualizer to start on (`save/31-drift`, `save/32-screensaver`).
+- Signal path, rebuilt to show what tvOS reports (`save/23-signal-path`).
+
+**Music and playback**
+
+- Activity and Autoplay (`save/1`), volume leveling, crossfade and an equalizer (`save/2`), Aurral Connect (`save/3`), and radio (`save/4`).
+- Adding to playlists (`save/13`), and Sing, which takes the lead vocal down (`save/10`).
+
+**Browsing**
+
+- Rows on the Home Screen (`save/6`), artist stories (`save/8`), credits and concerts (`save/9`), genres (`save/11`), decades (`save/18`), and your listening (`save/19`).
+
+**For fun**
+
+- Wrapped (`save/5`), visualizers and surprises (`save/7`, `save/12`, `save/14`, `save/17`, `save/33`), and two quizzes (`save/16`, `save/20`).

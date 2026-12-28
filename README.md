@@ -106,6 +106,10 @@ Tools/robot.sh all
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 
+## What's changed
+
+See the [changelog](CHANGELOG.md), which also lists known problems.
+
 ## License and credits
 
 [MIT](LICENSE). Aurral's name and logo belong to that project. Other people's work used here is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -49,8 +49,13 @@ final class AppModel {
     }
 
     init() {
-        Keychain.share()
-        session = Keychain.load()
+        #if DEBUG
+        let robot = Robot.session
+        #else
+        let robot: Session? = nil
+        #endif
+        if robot == nil { Keychain.share() }
+        session = robot ?? Keychain.load()
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
         player.onListening = { [weak self] item in self?.song(for: item).map { if !$0.isPreview { self?.plays.listening(to: $0) } } }
         player.onPlayed = { [weak self] item in self?.song(for: item).map { self?.plays.played($0) } }

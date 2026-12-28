@@ -88,7 +88,11 @@ struct MainScreen: View {
             }
         }
         #endif
+        .background { FocusRescue() }
         .overlay(alignment: .top) { ArrivalNote() }
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) { RobotStatus(place: place.rawValue, path: navigator.path, isMenuOpen: menu.isOpen) }
+        #endif
         .onPlayPauseCommand { model.deck.togglePlayPause() }
         .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
         .task(id: phase == .active) { if phase == .active { await model.activity.watch() } }

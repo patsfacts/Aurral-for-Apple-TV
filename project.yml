@@ -75,7 +75,27 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.tv-top-shelf
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).TopShelfProvider
+  # Works the app with the remote. Run it with Tools/robot.sh.
+  Robot:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [Robot]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_IDENTIFIER).Robot
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        GENERATE_INFOPLIST_FILE: true
+    dependencies:
+      - target: AurralTV
 schemes:
+  Robot:
+    build:
+      targets:
+        AurralTV: all
+        Robot: [test]
+    test:
+      config: Debug
+      targets: [Robot]
   AurralTV:
     build:
       targets:

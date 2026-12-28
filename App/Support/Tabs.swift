@@ -117,13 +117,17 @@ private struct WithPlayingButton: ViewModifier {
     @Environment(\.pageMenu) private var menu
     @State private var place = PagePlace()
     @State private var isReady = false
+    /// It opened the page that's over this one, so Back comes back to it.
+    @State private var wasOpened = false
+    @FocusState private var isOnButton: Bool
 
     func body(content: Content) -> some View {
         content
             .environment(\.pagePlace, place)
             .overlay(alignment: .topTrailing) {
                 if isShown {
-                    PlayingButton()
+                    PlayingButton { wasOpened = true }
+                        .focused($isOnButton)
                         // Reached from the top of a page only, and never the first
                         // thing chosen when one opens.
                         .disabled(place.isAway || !isReady)
@@ -136,6 +140,15 @@ private struct WithPlayingButton: ViewModifier {
             .task {
                 try? await Task.sleep(for: .seconds(1))
                 isReady = true
+            }
+            .onAppear {
+                guard wasOpened else { return }
+                wasOpened = false
+                Task {
+                    // Pages with a first choice of their own make it as they return.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    isOnButton = true
+                }
             }
             // Any other page is closed by Back.
             .onExitCommand(perform: menu.map { menu in { goBack(menu) } })
@@ -157,6 +170,9 @@ extension View {
 /// A page with a title and buttons, which scrolls unless a tab row does that.
 struct PageFrame<Buttons: View, Content: View>: View {
     let title: String
+    /// Up stops at the buttons even from the left. For pages with too little on
+    /// them to come at the buttons from below.
+    var catchesUp = false
     @ViewBuilder let buttons: Buttons
     @ViewBuilder let content: Content
     @Environment(\.tabRow) private var tabRow
@@ -180,14 +196,14 @@ struct PageFrame<Buttons: View, Content: View>: View {
             }
             .frame(minHeight: 66)
             // Under tabs, Up from the left goes straight to those.
-            .modifier(FocusSection(isOn: tabRow == nil))
+            .modifier(FocusSection(isOn: tabRow == nil || catchesUp))
             content
         }
         .padding(.bottom, 60)
     }
 }
 
-private struct FocusSection: ViewModifier {
+struct FocusSection: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View { if isOn { content.focusSection() } else { content } }

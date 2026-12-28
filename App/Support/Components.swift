@@ -79,13 +79,15 @@ struct PlayingBars: View {
 /// What's playing, always top right, and the way to the player. With nothing
 /// playing here, it's what could be picked up from elsewhere.
 struct PlayingButton: View {
+    /// Called as it opens a page.
+    var opened: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(\.openPage) private var openPage
 
     var body: some View {
         let player = model.deck
         if let item = player.current, !player.isIdle {
-            Button { openPage(.player) } label: {
+            Button { opened(); openPage(.player) } label: {
                 HStack(spacing: 16) {
                     Artwork(path: item.artworkPath, size: .grid).frame(width: 42).clipShape(.circle)
                     words(item.title)
@@ -98,7 +100,7 @@ struct PlayingButton: View {
             .buttonStyle(PlayingButtonStyle())
             .accessibilityLabel("Now Playing, \(item.title)")
         } else if let offer = model.connect.offer {
-            Button { openPage(.devices) } label: {
+            Button { opened(); openPage(.devices) } label: {
                 HStack(spacing: 14) {
                     switch offer {
                     case .live(let remote):

@@ -75,6 +75,7 @@ The app accepts servers without HTTPS, because many home servers don't have it. 
 | `TopShelf` | Recent albums on the Home Screen |
 | `Packages/AurralKit` | Talks to the server |
 | `Packages/PlaybackKit` | Audio engines and the queue |
+| `Robot` | Tests that press the remote's buttons |
 | `Tools/mock_server.py` | A pretend Aurral server with made-up music |
 
 You can try the app without an Aurral server. Start the pretend one, then sign in from the simulator at `127.0.0.1:3901` as `demo`, password `demo`:
@@ -91,6 +92,16 @@ MOCK_SERVER=http://127.0.0.1:3901 swift test --package-path Packages/AurralKit
 
 ```bash
 MOCK_SERVER=http://127.0.0.1:3901 swift test --package-path Packages/PlaybackKit
+```
+
+The robot works the app with the remote, in simulators it makes for itself, against pretend servers it starts and stops. The first command takes about two minutes, and the second, which presses every button it can find, about fifteen:
+
+```bash
+Tools/robot.sh
+```
+
+```bash
+Tools/robot.sh all
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.

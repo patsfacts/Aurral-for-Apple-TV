@@ -19,6 +19,9 @@ struct PillButton: View {
 
     var body: some View {
         Button(title, action: action).buttonStyle(PillButtonStyle(icon: icon))
+            // Its words aren't drawn while it's a circle, and the icon's own name
+            // would be read instead, such as "Two People" for Credits.
+            .accessibilityLabel(title)
     }
 }
 
@@ -30,7 +33,7 @@ private struct PillButtonStyle: ButtonStyle {
     private struct Pill: View {
         let configuration: Configuration
         let icon: Image
-            @Environment(\.isFocused) private var isFocused
+        @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

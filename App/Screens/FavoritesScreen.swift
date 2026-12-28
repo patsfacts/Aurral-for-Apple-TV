@@ -16,7 +16,7 @@ struct FavoritesScreen: View {
 
     var body: some View {
         TabbedPage(tab: $kind) { kind in
-            PageFrame(title: kind == .all ? "Favorites" : kind.rawValue) {
+            PageFrame(title: kind == .all ? "Favorites" : kind.rawValue, catchesUp: true) {
                 if kind == .all || kind == .tracks, found?.songs.isEmpty == false { PlayButtons { try await model.play(query, shuffled: $0) } }
             } content: {
                 if let found {

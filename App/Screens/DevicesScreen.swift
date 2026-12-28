@@ -32,7 +32,7 @@ struct DeviceList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            DeviceCard(name: "This Apple TV", output: player.isIdle ? nil : player.routeName, symbol: "appletv", isPlaying: player.isPlaying,
+            DeviceCard(name: "This Apple TV", output: player.isIdle ? nil : player.routeName, symbol: "appletv", isEmpty: connect.remote == nil && player.current == nil, isPlaying: player.isPlaying,
                        detail: player.isIdle ? "Nothing playing" : line(player.isPlaying, player.current?.title, player.current?.artist)) {
                 if let remote = connect.remote {
                     if remote.current != nil {
@@ -98,6 +98,9 @@ private struct DeviceCard<Buttons: View>: View {
     var output: String?
     let symbol: String
     var isControlled = false
+    /// Nothing to press. The page opened with nothing selected when the first
+    /// card was asked for the focus and had none to give.
+    var isEmpty = false
     let isPlaying: Bool
     let detail: String
     @ViewBuilder let buttons: Buttons
@@ -121,7 +124,7 @@ private struct DeviceCard<Buttons: View>: View {
         .padding(.horizontal, 36)
         .frame(height: 150)
         .glassEffect(.regular, in: .rect(cornerRadius: 36))
-        .focusSection()
+        .modifier(FocusSection(isOn: !isEmpty))
     }
 }
 

@@ -243,6 +243,11 @@ private struct ProgressBar: View {
 }
 
 private struct UpNextPanel: View {
+    private enum Row: Hashable { case song(PlaybackItem.ID), sleep, autoplay }
+
+    @FocusState private var row: Row?
+    /// Kept when its song goes, which takes the focus with it.
+    @State private var lastRow: Row?
     @State private var choosesSleep = false
     @Environment(AppModel.self) private var model
     private var player: any Deck { model.deck }
@@ -255,7 +260,7 @@ private struct UpNextPanel: View {
                 LazyVStack(spacing: 4) {
                     if queued.isEmpty { Text(nothingNext).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.bottom, 20) }
                     ForEach(queued) { item in
-                        Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
+                        Button { player.jump(to: item.id) } label: { row(item) }.buttonStyle(RowButtonStyle()).focused($row, equals: .song(item.id)).contextMenu { removal(item) }
                     }
                     if model.connect.remote == nil {
                         TimelineView(.everyMinute) { time in
@@ -268,6 +273,7 @@ private struct UpNextPanel: View {
                                 .frame(height: 76)
                             }
                             .buttonStyle(RowButtonStyle())
+                            .focused($row, equals: .sleep)
                             .padding(.top, queued.isEmpty ? 0 : 20)
                         }
                     }
@@ -283,14 +289,32 @@ private struct UpNextPanel: View {
                         .frame(height: 96)
                     }
                     .buttonStyle(RowButtonStyle())
+                    .focused($row, equals: .autoplay)
                     ForEach(autoplayed) { item in
-                        Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle()).contextMenu { removal(item) }
+                        Button { player.jump(to: item.id) } label: { row(item).opacity(0.8) }.buttonStyle(RowButtonStyle()).focused($row, equals: .song(item.id)).contextMenu { removal(item) }
                     }
                 }
                 .padding(.vertical, 12)
                 .padding(.horizontal, 20)
             }
             .padding(.horizontal, -40)
+        }
+        .onChange(of: row) { if let row { lastRow = row } }
+        .onChange(of: player.upNext.map(\.id)) { old, new in
+            guard case .song(let id) = lastRow, !new.contains(id) else { return }
+            // Played or removed. The one that followed takes its place.
+            let follower = old.drop { $0 != id }.first(where: new.contains) ?? new.first
+            let next = follower.map(Row.song) ?? .sleep
+            lastRow = next
+            Task {
+                // Once the row has gone, or the focus goes with it. Until it's
+                // cleared, it still says the old one.
+                try? await Task.sleep(for: .milliseconds(100))
+                guard row == nil || row == .song(id) else { return }
+                row = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                row = next
+            }
         }
         .confirmationDialog("Stop playing after", isPresented: $choosesSleep, titleVisibility: .visible) {
             ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in Button("\(minutes) minutes") { model.sleepTimer.start(minutes: minutes) } }

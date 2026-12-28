@@ -92,6 +92,37 @@ extension Error {
     var explanation: String { (self as? AurralError)?.errorDescription ?? "Something went wrong. Try again." }
 }
 
+/// In place of something an older server can't do.
+struct NeedsNewerAurral: View {
+    let part: String
+    let version: String
+    /// After the server turns out to be new enough.
+    var updated: () -> Void = {}
+
+    @Environment(AppModel.self) private var model
+    @State private var isChecking = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("\(part) needs a newer Aurral", systemImage: "arrow.up.circle")
+        } description: {
+            Text("Your server has Aurral \(version). Update it to \(Bootstrap.fullVersion) or later to use this. Your music plays as usual.")
+        } actions: {
+            // Stays enabled, or the focus would leave it.
+            Button(isChecking ? "Checking…" : "Check again") {
+                guard !isChecking else { return }
+                isChecking = true
+                Task {
+                    await model.checkVersion()
+                    isChecking = false
+                    if model.oldServer == nil { updated() }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 600)
+    }
+}
+
 struct LoadFailure: View {
     let title: String
     let message: String

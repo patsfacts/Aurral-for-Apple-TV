@@ -110,7 +110,7 @@ def down(versions):
 
 
 def test(versions):
-    """The app needs 3.5.0. What doesn't work with older ones is listed, but isn't a failure."""
+    """The app needs 3.5.0. What older ones can't do is listed, and the app has to say so."""
     if not Path(subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip(), "Platforms/AppleTVSimulator.platform").exists():
         os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
     out = ROOT / "build/real-servers/results"
@@ -135,12 +135,12 @@ def test(versions):
         albums = {a["title"]: a["id"] for a in ask(port, "/library?kind=albums&page=1&pageSize=60&source=all", token=token)["albums"]}
         pictures = out / version
         pictures.mkdir()
-        environment = os.environ | {"TEST_RUNNER_PORT": str(port), "TEST_RUNNER_TOKEN": token, "TEST_RUNNER_OUT": str(pictures), "TEST_RUNNER_ALBUMS": ",".join(str(albums[t[0]]) for t in ALBUMS[:5])}
+        environment = os.environ | {"TEST_RUNNER_PORT": str(port), "TEST_RUNNER_TOKEN": token, "TEST_RUNNER_VERSION": version, "TEST_RUNNER_OUT": str(pictures), "TEST_RUNNER_ALBUMS": ",".join(str(albums[t[0]]) for t in ALBUMS[:5])}
         log = open(out / f"{version}.log", "w")
         working.append((version, robot, subprocess.Popen(["xcodebuild", "test-without-building", "-xctestrun", str(plan), "-destination", f"id={robot}", "-only-testing:Robot/RealServerTests"], env=environment, stdout=log, stderr=subprocess.STDOUT)))
     failed = asked.returncode
     for version, robot, process in working:
-        failed |= process.wait() and version[:3] not in ("3.3", "3.4")
+        failed |= process.wait()
         run("xcrun", "simctl", "shutdown", robot)
         said = (out / f"{version}.log").read_text()
         print(f"The app with {version}: " + ("fine" if "passed (" in said and not process.returncode else "problems"))

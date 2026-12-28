@@ -12,7 +12,7 @@ set -u
 cd ${0:A:h}/..
 [ -d "${DEVELOPER_DIR:-$(xcode-select -p)}/Platforms/AppleTVSimulator.platform" ] || export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 OUT=$PWD/build/robot${TV:+-tv}; rm -rf $OUT; mkdir -p $OUT
-QUICK=(OpenTests/testOpensEveryPage OpenTests/testTheMenuReachesEveryPage PlayTests/testPlaysFromEachPage PlayTests/testWorksThePlayer PlayTests/testSearchesAndOpensAResult SignInTests/testExplainsAWrongPassword PlaylistTests/testEditsAPlaylist)
+QUICK=(OpenTests/testOpensEveryPage OpenTests/testTheMenuReachesEveryPage OpenTests/testExplainsAnOldServer PlayTests/testPlaysFromEachPage PlayTests/testWorksThePlayer PlayTests/testSearchesAndOpensAResult SignInTests/testExplainsAWrongPassword PlaylistTests/testEditsAPlaylist)
 case ${1:-quick} in
   quick) TESTS=($QUICK);;
   all) TESTS=($QUICK $(grep -o 'func test[A-Za-z]*' Robot/WalkTests.swift | sed 's/func /WalkTests\//'));;

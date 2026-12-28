@@ -47,6 +47,14 @@ import Testing
     }
 }
 
+@Suite struct VersionTests {
+    @Test(arguments: [("3.4.1", "3.4.1"), ("v3.3.0", "3.3.0"), ("2.13.0", "2.13.0"), ("3.5.0", nil), ("3.5.3-nightly.20261228.1764", nil), ("3.10.0", nil), ("10.0.0", nil), ("unknown", nil), (nil, nil)])
+    func tellsWhichServersAreTooOld(version: String?, expected: String?) throws {
+        let json = #"{"status": "ok", "appVersion": \#(version.map { "\"\($0)\"" } ?? "null")}"#
+        #expect(try JSONDecoder().decode(Bootstrap.self, from: Data(json.utf8)).oldVersion == expected)
+    }
+}
+
 @Suite struct LibraryTests {
     @Test func favoriteIDsMatchTheServers() {
         #expect(favoriteID("album", "name:björk|homogenic (live)") == "album:name:bj%C3%B6rk%7Chomogenic%20(live)")

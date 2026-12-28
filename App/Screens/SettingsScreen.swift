@@ -1,3 +1,4 @@
+import AurralKit
 import PlaybackKit
 import SwiftUI
 
@@ -34,6 +35,9 @@ struct SettingsScreen: View {
                 if let session = model.session {
                     SettingsSection("Account") {
                         SettingRow(title: "Your listening", detail: "What you’ve played, and when", value: "Open") { openPage(.listening) }
+                        if let version = model.oldServer {
+                            SettingRow(title: "Aurral \(version)", detail: "Activity, Explore and hearts on songs need \(Bootstrap.fullVersion) or later", value: "Check again") { Task { await model.checkVersion() } }
+                        }
                         SettingRow(title: session.user.username, detail: session.server.url.absoluteString, value: "Sign out") { confirmsSignOut = true }
                     }
                 }

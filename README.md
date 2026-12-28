@@ -33,7 +33,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 ## What you need
 
 - An Apple TV 4K (2nd generation or later) with tvOS 27
-- An Aurral server the Apple TV can reach. Use Aurral 3.5.0 or later. With 3.3 and 3.4, music plays, but Activity, Explore and a song's heart don't work. Versions before 3.3.0 lack a request the app needs to list songs.
+- An Aurral server the Apple TV can reach. Use Aurral 3.5.0 or later. With 3.3 and 3.4, music plays, but Activity, Explore and a song's heart don't work, and the app says so. Versions before 3.3.0 lack a request the app needs to list songs.
 - A Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - An Apple developer account, for signing
 

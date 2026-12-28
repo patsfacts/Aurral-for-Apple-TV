@@ -5,10 +5,14 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 ## Known problems
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
-- **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work. The app doesn't explain that yet: Explore just says there's nothing there.
+- **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 28, 2026
+
+### Older servers: `save/42-older-servers`
+
+**New:** on a server older than Aurral 3.5.0, Activity and Explore say they need a newer version, and which one the server has, instead of showing an error or an empty page. "Check again" notices an update without reopening the app. Settings, under Account, lists what's missing.
 
 ### Real Aurral servers: `save/41-real-servers`
 

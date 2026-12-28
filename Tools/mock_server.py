@@ -34,6 +34,7 @@ WORDS = ("Amber Breeze Cinder Dawn Ember Fathom Glass Harbor Island Juniper Kest
          "Northern Orchard Paper Quarry River Saffron Thunder Umber Velvet Willow Xenon Yonder Zephyr").split()
 ARTISTS = sorted({a[1] for a in ALBUMS})
 SIGN_IN = {}
+VERSION = ["mock"]   # /api/mock/version?is=3.4.1 makes it look like an older server.
 HEARD = []       # The same, with when.
 PLAYS = []       # Track ids, newest last.
 STARRED = {"album:album-key:2", "song:song-key:1-2"}
@@ -917,9 +918,12 @@ class Handler(BaseHTTPRequestHandler):
             SIGN_IN.clear()
             SIGN_IN.update({name: True for name in query if name != "token"})
             return self.reply(200, SIGN_IN)
+        if path == "/mock/version":
+            VERSION[0] = query.get("is", "mock")
+            return self.reply(200, {})
         if path == "/health/bootstrap":
             return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False, **SIGN_IN,
-                                    "appVersion": "mock", "api": {"version": 2, "features": []}})
+                                    "appVersion": VERSION[0], "api": {"version": 2, "features": []}})
         if TOKEN not in (query.get("token"), (self.headers.get("Authorization") or "").removeprefix("Bearer ")):
             return self.reply(401, {"error": "Unauthorized"})
         refresh()

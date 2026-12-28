@@ -14,6 +14,8 @@ final class AppModel {
     let activity = ActivityMonitor()
     /// What this account may add. Nothing, until the server says.
     private(set) var abilities = Abilities()
+    /// The server's version, when it's too old for some of the app.
+    private(set) var oldServer: String?
     /// What the song that's on does to the player's screens, if anything.
     private(set) var surprise: Surprise?
     @ObservationIgnored private var genres: [String: [String]] = [:]
@@ -120,6 +122,7 @@ final class AppModel {
         connect.use(client)
         plays.use(client, session: session)
         abilities = Abilities()
+        oldServer = nil
         followed = [:]
         renamedPlaylists = [:]
         deletedPlaylists = []
@@ -135,6 +138,13 @@ final class AppModel {
             guard let found = try? await load({ try await $0.abilities() }), session == self.session else { return }
             abilities = found
         }
+        Task { await checkVersion() }
+    }
+
+    /// An update can arrive at any time, so this is asked again too.
+    func checkVersion() async {
+        guard let session, let about = try? await client?.connect(), session == self.session else { return }
+        oldServer = about.oldVersion
     }
 
     private func lookForWrapped() {

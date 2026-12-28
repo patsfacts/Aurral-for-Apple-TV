@@ -9,6 +9,10 @@ final class RealServerTests: XCTestCase {
         for link in ["library", "albums", "artists", "tracks", "genres", "favorites", "playlists", "flows", "activity", "listening", "discover", "explore", "releases", "trending", "search", "settings", "devices"] {
             robot.open(link)
             if robot.isAlive(after: "opening \(link)") { robot.check(robot.settle(), "opening \(link)") }
+            // Only a server that's too old is told so, and only where something is missing.
+            let isOld = ["3.3", "3.4"].contains { (RemoteControl.environment["VERSION"] ?? "").hasPrefix($0) } && ["activity", "explore"].contains(link)
+            let isTold = robot.wait(isOld ? 6 : 0.5, until: { $0.texts.contains { $0.contains("needs a newer Aurral") } }) != nil
+            if isTold != isOld { robot.note(isOld ? "doesn’t say the server is too old: \(link)" : "says the server is too old: \(link)") }
             robot.picture(link)
         }
         // One of each kind of file.

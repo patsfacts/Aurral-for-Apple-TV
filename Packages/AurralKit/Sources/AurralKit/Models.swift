@@ -14,6 +14,15 @@ public struct Bootstrap: Decodable, Sendable {
     let googleLoginEnabled: Bool?
     let hubSignInEnabled: Bool?
 
+    /// The first with everything the app asks for.
+    public static let fullVersion = "3.5.0"
+    /// Its version, when some of the app won't work with it. Nil when it's new
+    /// enough, or doesn't say, as when somebody runs it from source.
+    public var oldVersion: String? {
+        guard let appVersion, let number = appVersion.prefixMatch(of: /v?(\d+\.\d+\.\d+)/)?.1 else { return nil }
+        return number.compare(Self.fullVersion, options: .numeric) == .orderedAscending ? String(number) : nil
+    }
+
     /// People can sign in to this server without a password of its own.
     var hasOtherSignIn: Bool { [oidcEnabled, googleLoginEnabled, hubSignInEnabled].contains(true) }
 }

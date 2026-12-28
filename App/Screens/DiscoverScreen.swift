@@ -74,6 +74,11 @@ struct DiscoverScreen: View {
             if let explore, !explore.genres.isEmpty || !explore.moods.isEmpty {
                 topics("Genres", explore.genres)
                 topics("Moods & Moments", explore.moods)
+            } else if let version = model.oldServer {
+                NeedsNewerAurral(part: "Explore", version: version) {
+                    loadedAt = nil
+                    attempt += 1
+                }
             } else {
                 waiting(.explore, "Nothing to explore yet")
             }

@@ -31,10 +31,15 @@ struct ActivityScreen: View {
                 HStack(spacing: 20) {
                     Text("Activity").titleStyle(57)
                     Spacer()
-                    if let activity { controls(activity) }
+                    if let activity, model.oldServer == nil { controls(activity) }
                 }
                 .focusSection()
-                if let activity {
+                if let version = model.oldServer {
+                    NeedsNewerAurral(part: "Activity", version: version) {
+                        error = nil
+                        attempt += 1
+                    }
+                } else if let activity {
                     if activity.queue.isEmpty, activity.reviewCount == 0, history.isEmpty {
                         ContentUnavailableView {
                             Label("No recent activity", systemImage: "arrow.down.to.line")

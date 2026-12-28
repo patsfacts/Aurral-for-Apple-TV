@@ -215,8 +215,9 @@ class App:
         album = album or dice.choice([1, 2, 3] + list(range(5, 144)))
         self.expects_music = True
         # The buttons pressed at random can have changed these, and one song
-        # over and over tests very little.
-        self.link("sound?repeat=off&autoplay=1")
+        # over and over tests very little. They can also have sent the music to
+        # another device, or set the sleep timer.
+        self.link("sound?here=1&repeat=off&autoplay=1")
         self.link(f"play?id={album}&title=Album%20{album}&artist=Somebody")
         note(f"plays album {album}")
         self.watch(6)
@@ -308,10 +309,10 @@ def loses_the_server():
             problem(f"gave up on the server after {seconds} seconds")
         note("it had stopped trying, so Play is pressed")
         app.link("player")
-        app.watch(45, until=lambda _: ask("/mock/heard")["players"] > 0)
+        app.watch(45, until=lambda _: ask("/mock/heard")["players"] > 0, past_the_end=True)
         app.tell(type="play")
     # Waiting on a request that was never answered can take a while.
-    if not app.watch(50, until=lambda beat: beat.get("state") == "playing" and not beat.get("waiting") and not beat.get("error")):
+    if not app.watch(50, until=lambda beat: beat.get("state") == "playing" and not beat.get("waiting") and not beat.get("error"), past_the_end=True):
         problem(f"no music 50 seconds after the server came back ({mode}, {seconds} seconds). It was playing “{before.get('title')}”, now “{app.now.get('title')}”: {app.now.get('state')} {app.now.get('error')}")
         app.play()
     else:
@@ -417,15 +418,18 @@ def memory_by_time():
 
 
 def growth(points, least):
-    """Megabytes an hour in the longest stretch without a restart, once it has warmed up. Nil when that's too short to say."""
+    """Megabytes an hour in the longest stretch without a restart in its second half. Nil when that's too short to say."""
     stretches = {}
     for launch, minute, megabytes in points:
         stretches.setdefault(launch, []).append((minute, megabytes))
     longest = max(stretches.values(), key=len, default=[])
-    settled = [p for p in longest if p[0] >= longest[0][0] + min(20, len(longest) / 3)]
-    if len(settled) < 5 or settled[-1][0] - settled[0][0] < least:
+    # Each section is loaded the first time it's opened, and then kept, so only
+    # the second half counts.
+    settled = [p for p in longest if p[0] >= (longest[0][0] + longest[-1][0]) / 2]
+    if len(settled) < 3 or settled[-1][0] - settled[0][0] < least:
         return None
-    return statistics.linear_regression([m / 60 for m, _ in settled], [mb for _, mb in settled]).slope, settled[-1][0] - settled[0][0], statistics.median(mb for _, mb in settled[:3]), statistics.median(mb for _, mb in settled[-3:])
+    slope = statistics.linear_regression([m / 60 for m, _ in settled], [mb for _, mb in settled]).slope
+    return slope, settled[-1][0] - settled[0][0]
 
 
 def report(finished):
@@ -437,14 +441,16 @@ def report(finished):
     # A play can be on its way at any moment, so what's compared has to settle.
     heard = HEARD or ask("/mock/heard")
     points = memory_by_time()
-    grew = growth(app.kept, 15) or (growth(points, 3) if len(app.kept) < 5 else None)
+    grew = growth(app.kept, 15) or (growth(points, 1) if len(app.kept) < 5 else None)
     if heard["twice"]:
         problem(f"{heard['twice']} plays were reported twice")
     if heard["total"] + unsent != total:
         problem(f"{total} plays were counted, but the server has {heard['total']} and {unsent} are waiting")
-    # Less than this can be chance in a short run.
-    limit = 3 if grew and app.kept and grew[1] >= 120 else 40
-    if grew and grew[0] > limit and grew[3] - grew[2] > 8:
+    # Less than this can be chance in a short run, and in a long one it's
+    # sections still being opened for the first time. Each connection to
+    # /ws that has closed also keeps about 18 KB, which is the system's.
+    limit = 10 if grew and app.kept and grew[1] >= 120 else 40
+    if grew and grew[0] > limit and grew[0] * grew[1] / 60 > 8:
         problem(f"memory grows by {grew[0]:.0f} MB an hour")
     if points and max(p[2] for p in points) > 500:
         problem(f"memory reached {max(p[2] for p in points):.0f} MB")

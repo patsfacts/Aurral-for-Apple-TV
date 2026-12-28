@@ -32,7 +32,7 @@ enum Robot {
                     "t": Date.now.timeIntervalSince1970, "state": "\(player.state)", "title": player.current?.title ?? "", "entry": player.current?.id.uuidString ?? "",
                     "position": player.currentTime, "duration": player.duration, "error": player.errorMessage ?? "", "waiting": player.isReconnecting,
                     "engine": player.engineKind.rawValue, "queue": player.queue.items.count, "memory": memory(), "used": used(), "files": files.count, "fileBytes": files.bytes,
-                    "counted": model.plays.counted, "unsent": model.plays.waiting, "signedIn": model.session != nil,
+                    "counted": model.plays.counted, "unsent": model.plays.waiting, "signedIn": model.session != nil, "elsewhere": model.connect.remote != nil,
                 ]
                 if let data = try? JSONSerialization.data(withJSONObject: line) { try? log.write(contentsOf: data + Data("\n".utf8)) }
                 if let problem { plant(problem, after: Date.now.timeIntervalSince(started), model) }
@@ -71,6 +71,9 @@ enum Robot {
             case "match": player.setMatchesSourceRate(item.value == "1")
             case "repeat": while player.queue.repeatMode != .off { player.cycleRepeat() }
             case "autoplay": model.isAutoplayOn = item.value == "1"
+            case "here":
+                model.connect.stopControlling()
+                model.sleepTimer.cancel()
             default: break
             }
         }

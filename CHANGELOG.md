@@ -8,6 +8,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - **It needs a recent Aurral server.** Some of what the app asks for, including Activity, isn't in Aurral 3.4.1. The oldest version that works hasn't been worked out.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
+## December 28, 2026
+
+### The first night: `save/39-first-night`
+
+Two copies of the app ran for five and a half and four hours, through 30 rounds of server trouble. Neither crashed, froze or lost a play.
+
+**Fixed, all in the test:** false alarms when its random presses sent the music to another device, when the night ended during an outage, and when it opened sections for the first time.
+
+**Still there:** each time the app reconnects to the server, about 18 KB of memory stays in use. A small program without any of the app in it does the same, so it comes from Apple's networking code. It adds up to a few megabytes in a night.
+
 ## December 27, 2026
 
 ### Listening for hours: `save/38-overnight-test`

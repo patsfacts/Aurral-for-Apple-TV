@@ -358,7 +358,7 @@ def playlist_entries(tracks):
 
 def words(track):
     """Made-up words for some of the filler, timed to its half minute."""
-    album = int(track.split("-")[0])
+    album = int(track.split("-")[0]) if track else 0
     if not 60 <= album < 140: return None
     lines = ["Down the {} road at night", "Counting every {} light", "Someone left the {} on", "Now the {} days are gone", "Tell me what the {} knows", "Where the quiet {} goes", "I was only {} then", "Never {} again", "Hold the {} close to me", "Out beyond the {} sea"]
     return {"synced": True, "lines": [{"start": 1000 + n * 2600, "value": line.format(WORDS[(album + n * 7) % 26].lower())} for n, line in enumerate(lines)]}
@@ -659,7 +659,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
             found = {}
-            for m in body["mbids"]:
+            for m in body.get("mbids", []):
                 if m in known:
                     songs = ALBUMS[known[m]][3]
                     done = sum(map(bool, songs))

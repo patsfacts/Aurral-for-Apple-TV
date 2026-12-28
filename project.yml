@@ -41,6 +41,8 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [$(APP_LINK_SCHEME)]
         RobotHost: $(ROBOT_HOST)
+        # Only the system's own HTTPS, which needs no paperwork.
+        ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Used to reach the Aurral server on your home network.
         # People run Aurral at any address, often without HTTPS.
         NSAppTransportSecurity:

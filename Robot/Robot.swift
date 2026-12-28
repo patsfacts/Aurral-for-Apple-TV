@@ -348,6 +348,24 @@ final class RemoteControl {
         }
     }
 
+    /// Chooses from a menu or an alert.
+    func pick(_ name: String) {
+        // Menus and alerts are the system's, so this goes by what has the focus.
+        for direction in [XCUIRemote.Button.down, .up, .right, .left] {
+            for _ in 0..<9 {
+                let before = look()?.focus
+                if before?.label == name {
+                    press(.select)
+                    sleep(1)
+                    return
+                }
+                press(direction)
+                if look()?.focus == before { break }
+            }
+        }
+        note("couldn’t choose “\(name)”. It has \(look()?.buttons.map(\.label) ?? [])")
+    }
+
     @discardableResult func back(to depth: Int, _ what: String) -> Bool {
         for _ in 0..<5 {
             guard let now = settle(4) else { return isAlive(after: "Back from " + what) }

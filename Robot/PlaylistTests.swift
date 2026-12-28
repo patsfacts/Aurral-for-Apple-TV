@@ -9,7 +9,7 @@ final class PlaylistTests: XCTestCase {
         robot.remote.press(.select, forDuration: 1.2)
         // The list loads again while something downloads, ten seconds or so after a change.
         sleep(waits ? 16 : 1)
-        pick(action, robot)
+        robot.pick(action)
     }
 
     @MainActor private func order(_ robot: RemoteControl) -> [String] {
@@ -62,7 +62,7 @@ final class PlaylistTests: XCTestCase {
             robot.press(.select)
             sleep(1)
             robot.picture("edit")
-            pick("Rename", robot)
+            robot.pick("Rename")
             robot.picture("rename")
             robot.press(.select)
             sleep(2)
@@ -74,37 +74,20 @@ final class PlaylistTests: XCTestCase {
             // Under the name: Cancel, then Save.
             robot.press(.down)
             robot.press(.right)
-            pick("Save", robot)
+            robot.pick("Save")
             if robot.wait(5, until: { $0.texts.contains("Road trip home") }) == nil { robot.note("the new name doesn’t show") }
             sleep(2)
             if robot.settle(3)?.focus?.label != "Edit" { robot.note("after renaming, the focus isn’t back on Edit") }
             robot.press(.select)
             sleep(1)
-            pick("Delete playlist", robot)
+            robot.pick("Delete playlist")
             robot.picture("delete")
-            pick("Delete playlist", robot)
+            robot.pick("Delete playlist")
             if robot.wait(6, until: { $0.status?.depth == 0 }) == nil { robot.note("deleting it doesn’t close its page") }
         } else { robot.note("couldn’t reach Edit") }
         robot.open("playlists")
         if robot.settle()?.buttons.contains(where: { $0.label.hasPrefix("Road trip") }) == true { robot.note("the deleted playlist is still listed") }
         await robot.reset()
         robot.finish()
-    }
-
-    @MainActor private func pick(_ name: String, _ robot: RemoteControl) {
-        // Menus and alerts are the system's, so this goes by what has the focus.
-        for direction in [XCUIRemote.Button.down, .up, .right, .left] {
-            for _ in 0..<9 {
-                let before = robot.look()?.focus
-                if before?.label == name {
-                    robot.press(.select)
-                    sleep(1)
-                    return
-                }
-                robot.press(direction)
-                if robot.look()?.focus == before { break }
-            }
-        }
-        robot.note("couldn’t choose “\(name)”. It has \(robot.look()?.buttons.map(\.label) ?? [])")
     }
 }

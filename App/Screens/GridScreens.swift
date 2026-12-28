@@ -110,6 +110,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
                             card(item)
                         }
                         .buttonStyle(.borderless)
+                        .holdMenu(for: page(item))
                         .focused($focused, equals: item.id)
                         .onAppear { list.reached(item) }
                     }

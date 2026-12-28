@@ -1,13 +1,15 @@
 import AurralKit
 import SwiftUI
 
+enum FavoritesTab: String, CaseIterable { case all = "All", tracks = "Tracks", albums = "Albums", artists = "Artists", playlists = "Playlists" }
+
 /// Everything with a heart, newest first.
 struct FavoritesScreen: View {
-    private enum Kind: String, CaseIterable { case all = "All", tracks = "Tracks", albums = "Albums", artists = "Artists", playlists = "Playlists" }
+    @Binding var tab: FavoritesTab
+
     private struct Found { let albums: [Album]; let artists: [Artist]; let songs: [Song]; let playlists: [BrowsePlaylist] }
 
     @Environment(AppModel.self) private var model
-    @State private var kind = Kind.all
     @State private var found: Found?
     @State private var error: String?
     @State private var attempt = 0
@@ -15,7 +17,7 @@ struct FavoritesScreen: View {
     private let query = SongQuery(sort: .newest, favoritesOnly: true)
 
     var body: some View {
-        TabbedPage(tab: $kind) { kind in
+        TabbedPage(tab: $tab) { kind in
             PageFrame(title: kind == .all ? "Favorites" : kind.rawValue, catchesUp: true) {
                 if kind == .all || kind == .tracks, found?.songs.isEmpty == false { PlayButtons { try await model.play(query, shuffled: $0) } }
             } content: {
@@ -31,7 +33,7 @@ struct FavoritesScreen: View {
         .task(id: attempt) { await load() }
     }
 
-    @ViewBuilder private func list(_ found: Found, _ kind: Kind) -> some View {
+    @ViewBuilder private func list(_ found: Found, _ kind: FavoritesTab) -> some View {
         switch kind {
         case .all:
             if found.albums.isEmpty, found.artists.isEmpty, found.songs.isEmpty, found.playlists.isEmpty {

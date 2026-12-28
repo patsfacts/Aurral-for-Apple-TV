@@ -93,7 +93,7 @@ public struct Track: Identifiable, Hashable, Sendable {
     public func song(on album: Album) -> Song {
         Song(id: id, title: title, artist: artist.isEmpty ? album.artist : artist, album: album.title, duration: duration, format: format,
              sampleRate: sampleRate, streamPath: streamPath, artworkPath: album.coverPath, trackID: id, albumID: album.id,
-             albumMBID: album.mbid, trackMBID: mbid)
+             artistID: artist.isEmpty || artist == album.artist ? album.artistID : nil, albumMBID: album.mbid, trackMBID: mbid)
     }
 }
 

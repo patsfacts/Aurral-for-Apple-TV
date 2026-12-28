@@ -207,6 +207,21 @@ final class AppModel {
 
     func song(for item: PlaybackItem?) -> Song? { item.flatMap { songs[$0.mediaKey] } }
 
+    /// Where a song's album is: in the library, or outside it for a preview.
+    func albumPage(of song: Song) -> Page? {
+        if let id = song.albumID { return .album(Album(id: id, title: song.album, artist: song.artist, releaseDate: nil, coverPath: song.artworkPath, artistID: song.artistID, mbid: song.albumMBID)) }
+        return song.albumMBID.map { .catalogAlbum(CatalogAlbum(id: $0, title: song.album, artist: song.artist, artistMBID: song.artistMBID, coverPath: song.artworkPath)) }
+    }
+
+    /// The same for its artist. The server may have to look up whether they're in the library.
+    func artistPage(of song: Song) async -> Page? {
+        if let id = song.artistID { return .artist(Artist(id: id, name: song.artist, mbid: song.artistMBID)) }
+        guard let mbid = song.artistMBID else { return nil }
+        let artist = CatalogArtist(id: mbid, name: song.artist)
+        if let owned = try? await load({ try await $0.libraryArtist(for: artist) }) { return .artist(owned) }
+        return .catalogArtist(artist)
+    }
+
     func isCurrent(_ song: Song) -> Bool {
         !deck.isIdle && song.streamPath != nil && deck.current?.mediaKey == song.streamPath
     }

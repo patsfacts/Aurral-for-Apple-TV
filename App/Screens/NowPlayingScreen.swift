@@ -1,3 +1,4 @@
+import AurralKit
 import PlaybackKit
 import SwiftUI
 
@@ -67,6 +68,7 @@ struct NowPlayingScreen: View {
                         NavigationLink(value: Page.devices) { RoundIcon(symbol: "laptopcomputer.and.iphone") }
                             .buttonBorderShape(.circle).accessibilityLabel("Devices")
                     }
+                    if let song = model.song(for: item) { SongPages(song: song) }
                     Spacer()
                     // The volume needs the room.
                     if model.connect.remote?.canSetVolume != true {
@@ -82,6 +84,28 @@ struct NowPlayingScreen: View {
             if let error = player.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 26)).foregroundStyle(.orange).padding(.top, 30)
             }
+        }
+    }
+}
+
+/// The way to the album and artist of the song that's on.
+private struct SongPages: View {
+    let song: Song
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        let album = model.albumPage(of: song), hasArtist = song.artistID != nil || song.artistMBID != nil
+        if album != nil || hasArtist {
+            Menu {
+                if let album { Button("Go to album", systemImage: "square.stack") { openPage(album) } }
+                if hasArtist {
+                    Button("Go to artist", systemImage: "music.microphone") { Task { if let page = await model.artistPage(of: song) { openPage(page) } } }
+                }
+            } label: {
+                RoundIcon(symbol: "ellipsis")
+            }
+            .buttonBorderShape(.circle).accessibilityLabel("More")
         }
     }
 }

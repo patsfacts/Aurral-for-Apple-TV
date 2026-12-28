@@ -229,7 +229,7 @@ struct Shelf<Item: Identifiable, Label: View>: View {
                 LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(items) { item in
                         let button = Button { openPage(page(item)) } label: { card(item) }
-                        if isTiled { button.buttonStyle(.card) } else { button.buttonStyle(.borderless) }
+                        if isTiled { button.buttonStyle(.card) } else { button.buttonStyle(.borderless).holdMenu(for: page(item)) }
                     }
                 }
             }
@@ -343,6 +343,75 @@ struct QueueMenu: View {
 
     private func add(_ put: @escaping ([Song]) -> Void) {
         Task { if let songs = try? await songs() { put(songs) } }
+    }
+}
+
+/// For holding Select on an album's cover.
+struct AlbumMenu: View {
+    let album: Album
+    var showsArtist = true
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        Button("Play", systemImage: "play.fill") { play() }
+        Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { fetch { model.playNext($0) } }
+        Button("Add to queue", systemImage: "text.append") { fetch { model.addToQueue($0) } }
+        Button("Add to playlist", systemImage: "music.note.list") { fetch { openPage(.addToPlaylist($0)) } }
+        Button("Start radio", image: .radio) {
+            Task { if (try? await model.startRadio(RadioSeed(album: album.id))) != nil { openPage(.player) } }
+        }
+        if showsArtist, let id = album.artistID {
+            Button("Go to artist", systemImage: "music.microphone") { openPage(.artist(Artist(id: id, name: album.artist))) }
+        }
+    }
+
+    private func play(shuffled: Bool = false) {
+        fetch {
+            model.play($0, shuffled: shuffled)
+            openPage(.player)
+        }
+    }
+
+    private func fetch(_ use: @escaping ([Song]) -> Void) {
+        Task {
+            guard let tracks = try? await model.load({ try await $0.tracks(albumID: album.id) }) else { return }
+            let songs = tracks.map { $0.song(on: album) }.filter(\.isPlayable)
+            if !songs.isEmpty { use(songs) }
+        }
+    }
+}
+
+/// The same for an album from outside the library. What isn't owned plays as previews.
+struct CatalogAlbumMenu: View {
+    let album: CatalogAlbum
+    var showsArtist = true
+    @Environment(AppModel.self) private var model
+    @Environment(\.openPage) private var openPage
+
+    var body: some View {
+        Button("Play or preview", systemImage: "waveform") {
+            Task {
+                guard let songs = try? await model.load({ try await $0.tracks(on: album, status: $0.status(of: album)).map(\.song) }), songs.contains(where: \.isPlayable) else { return }
+                model.play(songs)
+                openPage(.player)
+            }
+        }
+        if showsArtist, let id = album.artistMBID {
+            Button("Go to artist", systemImage: "music.microphone") { openPage(.catalogArtist(CatalogArtist(id: id, name: album.artist))) }
+        }
+    }
+}
+
+extension View {
+    /// Holding Select on a cover opens a menu, for the pages that have one.
+    @ViewBuilder func holdMenu(for page: Page, showsArtist: Bool = true) -> some View {
+        switch page {
+        case .album(let album): contextMenu { AlbumMenu(album: album, showsArtist: showsArtist) }
+        case .catalogAlbum(let album): contextMenu { CatalogAlbumMenu(album: album, showsArtist: showsArtist) }
+        default: self
+        }
     }
 }
 

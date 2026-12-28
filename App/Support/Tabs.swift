@@ -56,6 +56,11 @@ struct TabbedPage<Choice: Hashable & CaseIterable & RawRepresentable, Content: V
             }
         }
         .ignoresSafeArea(edges: .top)
+        // The same margin as the safe area's, but inside the page. tvOS leaves
+        // the safe area out when it works out what's being held, so the first
+        // cover of six was off the page, and its menu didn't open.
+        .contentMargins(.leading, 80 + MenuStrip.room, for: .scrollContent)
+        .ignoresSafeArea(edges: .leading)
         .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .environment(\.tabRow, row)
@@ -227,7 +232,7 @@ struct CardGrid<Item: Identifiable, Label: View>: View {
     var body: some View {
         LazyVGrid(columns: SixAcross.main.columns, spacing: 60) {
             ForEach(items) { item in
-                Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
+                Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless).holdMenu(for: page(item))
             }
         }
         .focusSection()

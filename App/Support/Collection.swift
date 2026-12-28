@@ -119,7 +119,7 @@ struct AlbumGrid<Item: Identifiable>: View {
         .focusSection()
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(320), spacing: 40, alignment: .top), count: 5), spacing: 60) {
             ForEach(items) { item in
-                Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless)
+                Button { openPage(page(item)) } label: { card(item) }.buttonStyle(.borderless).holdMenu(for: page(item), showsArtist: false)
             }
         }
         .focusSection()

@@ -245,6 +245,7 @@ private struct ReleasesPage: View {
                     ForEach(list.items) { album in
                         Button { openPage(.catalogAlbum(album)) } label: { Card(album, showsRelease: true, width: SixAcross.main.width) }
                             .buttonStyle(.borderless)
+                            .holdMenu(for: .catalogAlbum(album))
                             .onAppear { list.reached(album) }
                     }
                 }

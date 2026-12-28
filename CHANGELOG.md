@@ -10,6 +10,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 28, 2026
 
+### Menus and shortcuts: `save/44-menus`
+
+**New:**
+
+- Hold Select on an album cover for Play, Shuffle, Play next, Add to queue, Add to playlist, Start radio and Go to artist. Albums that aren't in your Library have Play or preview, and Go to artist.
+- Now Playing has a "…" button with Go to album and Go to artist. Back returns to the player, and the music goes on.
+- Choosing the section you're already in, from the main menu, goes to its start: Overview in Library, For you in Discover, All in Favorites, and the top of the other pages. Closing the menu with Right still leaves you where you were.
+
+Go to artist is missing where Aurral doesn't say who the artist is, such as on albums in search results.
+
 ### Long lists: `save/43-long-lists`
 
 **Fixed:** scrolling Albums, Artists, Tracks or a genre in a large library kept stopping at the end of what had loaded. The app now loads about 300 items ahead of you, where it used to wait until 24 were left. With 4,000 albums on a server that takes a second to answer, holding Down for 15 seconds used to reach album 169, and now gets past 1,000, as far as with a fast server.

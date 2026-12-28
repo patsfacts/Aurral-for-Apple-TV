@@ -29,6 +29,19 @@ final class MainMenu {
         Task { await focusPage(last[place]?.item) }
     }
 
+    /// To the start of the page, for choosing the one that's open already.
+    func startOver(_ place: MainScreen.Place) {
+        guard isOpen else { return }
+        isOpen = false
+        last[place] = nil
+        Task {
+            // Another tab may have to be drawn first.
+            try? await Task.sleep(for: .milliseconds(60))
+            host?.returnToTop()
+            await focusPage(nil)
+        }
+    }
+
     /// For a link to a page, whatever was open before.
     func leave() {
         isOpen = false
@@ -72,6 +85,8 @@ struct MenuStrip: View {
     let items: [MenuItem]
     let menu: MainMenu
     @Binding var place: MainScreen.Place
+    /// Shows the first tab of the page that's open.
+    let goHome: () -> Void
 
     @FocusState private var focused: MainScreen.Place?
     @State private var move: (heading: UIFocusHeading, from: UIFocusItem?)?
@@ -132,6 +147,10 @@ struct MenuStrip: View {
 
     private func choose(_ new: MainScreen.Place) {
         guard menu.isOpen else { return menu.open(over: place) }
+        if new == place {
+            goHome()
+            return menu.startOver(place)
+        }
         place = new
         menu.close(to: new)
     }

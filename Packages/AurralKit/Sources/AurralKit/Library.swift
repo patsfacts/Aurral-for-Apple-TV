@@ -39,6 +39,8 @@ public struct Song: Identifiable, Hashable, Sendable {
     public let artworkPath: String?
     public let trackID: String?
     public let albumID: String?
+    /// The library's own, when the server says it.
+    public let artistID: String?
     public let artistMBID: String?
     public let albumMBID: String?
     public let trackMBID: String?
@@ -51,7 +53,7 @@ public struct Song: Identifiable, Hashable, Sendable {
 
     public init(id: String, title: String, artist: String, album: String, duration: Double?, format: String?, sampleRate: Double? = nil,
                 streamPath: String?, artworkPath: String?, trackID: String? = nil, albumID: String? = nil,
-                artistMBID: String? = nil, albumMBID: String? = nil, trackMBID: String? = nil, recordsHistory: Bool = true) {
+                artistID: String? = nil, artistMBID: String? = nil, albumMBID: String? = nil, trackMBID: String? = nil, recordsHistory: Bool = true) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -63,6 +65,7 @@ public struct Song: Identifiable, Hashable, Sendable {
         self.artworkPath = artworkPath
         self.trackID = trackID
         self.albumID = albumID
+        self.artistID = artistID
         self.artistMBID = artistMBID
         self.albumMBID = albumMBID
         self.trackMBID = trackMBID
@@ -358,6 +361,7 @@ struct QueueTrackWire: Decodable {
     let albumMbid: String?
     let trackMbid: String?
     let libraryAlbumId: FlexibleID?
+    let libraryArtistId: FlexibleID?
     let artworkUrl: String?
 
     var song: Song { song(id: id.value) }
@@ -365,7 +369,7 @@ struct QueueTrackWire: Decodable {
     func song(id listID: String) -> Song {
         Song(id: listID, title: title ?? "Untitled", artist: artist ?? "", album: album ?? "", duration: durationMs.map { $0 / 1000 }, format: streamFormat?.lowercased(),
              streamPath: streamPath, artworkPath: artworkUrl, trackID: id.value, albumID: libraryAlbumId?.value,
-             artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
+             artistID: libraryArtistId?.value, artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid)
     }
 }
 

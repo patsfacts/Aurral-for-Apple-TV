@@ -43,6 +43,7 @@ struct MainScreen: View {
     @State private var place = Place.discover
     @State private var discoverTab = DiscoverTab.home
     @State private var libraryTab = LibraryTab.overview
+    @State private var favoritesTab = FavoritesTab.all
     @State private var navigator = Navigator()
     @State private var menu = MainMenu()
 
@@ -163,7 +164,14 @@ struct MainScreen: View {
                 .environment(model.player)
                 .environment(model.images)
         } strip: {
-            MenuStrip(items: items, menu: menu, place: $place)
+            MenuStrip(items: items, menu: menu, place: $place) {
+                switch place {
+                case .discover: discoverTab = .home
+                case .library: libraryTab = .overview
+                case .favorites: favoritesTab = .all
+                default: break
+                }
+            }
         }
         .ignoresSafeArea()
         .onChange(of: model.abilities.usesFlows) { if !model.abilities.usesFlows, place == .flows { place = .discover } }
@@ -174,7 +182,7 @@ struct MainScreen: View {
         // tvOS shows its dictation hint where the button would be.
         // No NavigationStack here: opening a result crashes with one inside another.
         case .search: SearchScreen().playingButton(isShown: false)
-        case .favorites: FavoritesScreen().playingButton()
+        case .favorites: FavoritesScreen(tab: $favoritesTab).playingButton()
         case .library: LibraryScreen(tab: $libraryTab).playingButton()
         case .flows: PlaylistsScreen(showsFlows: true).playingButton(isAlone: true)
         case .playlists: PlaylistsScreen().playingButton(isAlone: true)

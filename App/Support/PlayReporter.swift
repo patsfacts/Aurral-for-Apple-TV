@@ -16,6 +16,9 @@ final class PlayReporter {
     private var sending: Task<Void, Never>?
     /// Changes when the server's lists do.
     private(set) var sent = 0
+    /// For long tests: everything heard should reach the server in the end.
+    private(set) var counted = 0
+    var waiting: Int { unsent.count }
 
     func use(_ client: AurralClient?, session: Session?) {
         self.client = client
@@ -31,9 +34,15 @@ final class PlayReporter {
 
     func played(_ song: Song) {
         guard song.recordsHistory else { return }
+        counted += 1
         unsent = (unsent + [Unsent(account: account, play: PlayReport(song, playedAt: .now))]).suffix(Self.limit)
         send()
     }
+
+    #if DEBUG
+    /// Loses one on purpose. See `Robot.plant`.
+    func miscount() { counted += 1 }
+    #endif
 
     private func send() {
         guard sending == nil, let client else { return }

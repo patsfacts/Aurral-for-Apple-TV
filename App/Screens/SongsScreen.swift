@@ -52,7 +52,7 @@ struct SongsScreen: View {
         .task(id: request) {
             let isFirst = list.request == nil
             let query = query, start = start
-            if await list.load(request, { _, loaded in
+            if await list.load(request, { [model] _, loaded in
                 let result = try await model.load { try await $0.songs(query, offset: start + loaded) }
                 return (result.songs, result.hasMore)
             }) {

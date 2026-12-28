@@ -71,6 +71,9 @@ final class AppModel {
         }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
         sessionChanged()
+        #if DEBUG
+        if robot != nil { Robot.watch(self) }
+        #endif
     }
 
     var client: AurralClient? {

@@ -16,6 +16,107 @@ enum Robot {
         Bundle.main.bundleIdentifier.map(UserDefaults.standard.removePersistentDomain)
         return Session(server: server, token: "demo-session", user: user)
     }()
+
+    /// Notes how the app is doing every two seconds, for `Tools/soak.py` to
+    /// judge. Kept apart from the screens, so it goes on whatever they show.
+    static func watch(_ model: AppModel) {
+        model.player.isMuted = true
+        guard let path = UserDefaults.standard.string(forKey: "robotLog") else { return }
+        FileManager.default.createFile(atPath: path, contents: nil)
+        guard let log = FileHandle(forWritingAtPath: path) else { return }
+        let started = Date.now, problem = UserDefaults.standard.string(forKey: "robotPlant")
+        Task {
+            while true {
+                let player = model.player, files = cachedFiles()
+                let line: [String: Any] = [
+                    "t": Date.now.timeIntervalSince1970, "state": "\(player.state)", "title": player.current?.title ?? "", "entry": player.current?.id.uuidString ?? "",
+                    "position": player.currentTime, "duration": player.duration, "error": player.errorMessage ?? "", "waiting": player.isReconnecting,
+                    "engine": player.engineKind.rawValue, "queue": player.queue.items.count, "memory": memory(), "used": used(), "files": files.count, "fileBytes": files.bytes,
+                    "counted": model.plays.counted, "unsent": model.plays.waiting, "signedIn": model.session != nil,
+                ]
+                if let data = try? JSONSerialization.data(withJSONObject: line) { try? log.write(contentsOf: data + Data("\n".utf8)) }
+                if let problem { plant(problem, after: Date.now.timeIntervalSince(started), model) }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    /// Links from `Tools/soak.py`, written to a file: tvOS would ask before
+    /// opening each one it's given the usual way.
+    static func follow(_ open: (URL) -> Void) async {
+        guard session != nil, let path = UserDefaults.standard.string(forKey: "robotInbox") else { return }
+        var done = 0
+        while !Task.isCancelled {
+            let lines = ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n")
+            for line in lines.dropFirst(done) { URL(string: "aurral-tv://" + line).map(open) }
+            done = max(done, lines.count)
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    /// As in `sound?engine=system&crossfade=4&leveling=1&match=0`, or `tidy`.
+    static func handles(_ url: URL, _ model: AppModel) -> Bool {
+        guard session != nil else { return false }
+        if url.host() == "tidy" {
+            model.images.putAway()
+            return true
+        }
+        guard url.host() == "sound" else { return false }
+        let player = model.player
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            switch item.name {
+            case "engine": item.value.flatMap(EngineKind.init).map(player.use)
+            case "crossfade": player.settings.crossfade = item.value.flatMap(Double.init) ?? 0
+            case "leveling": player.settings.levelsVolume = item.value == "1"
+            case "match": player.setMatchesSourceRate(item.value == "1")
+            case "repeat": while player.queue.repeatMode != .off { player.cycleRepeat() }
+            case "autoplay": model.isAutoplayOn = item.value == "1"
+            default: break
+            }
+        }
+        return true
+    }
+
+    /// In bytes, as the system counts it against the app.
+    private static func memory() -> UInt64 {
+        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
+    /// What's been asked for and not given back. Steadier than `memory`, which
+    /// also has the gaps between.
+    private static func used() -> Int {
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return statistics.size_in_use
+    }
+
+    private static func cachedFiles() -> (count: Int, bytes: Int) {
+        let folder = URL.cachesDirectory.appending(path: "AurralPlayback")
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])?.compactMap { $0 as? URL } ?? []
+        let sizes = files.compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]) }.filter { $0.isRegularFile == true }.map { $0.fileSize ?? 0 }
+        return (sizes.count, sizes.reduce(0, +))
+    }
+
+    private static var leaked: [Data] = []
+
+    /// A problem on purpose, to check that the test notices.
+    private static func plant(_ problem: String, after seconds: Double, _ model: AppModel) {
+        guard seconds > 30 else { return }
+        switch problem {
+        case "leak": leaked.append(Data(repeating: 1, count: 1_000_000))
+        case "crash": fatalError("Planted")
+        case "freeze": if seconds < 40 { Thread.sleep(forTimeInterval: 40) }
+        case "stop": if seconds < 34 { model.player.pause() }
+        case "pile": try? Data(count: 1000).write(to: URL.cachesDirectory.appending(path: "AurralPlayback/\(UUID()).flac"))
+        case "skip": if seconds < 34 { model.player.next() }
+        case "count": model.plays.miscount()
+        default: break
+        }
+    }
 }
 
 /// Says where the app is and what's playing, for the robot to read.

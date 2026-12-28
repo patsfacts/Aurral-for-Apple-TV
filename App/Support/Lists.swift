@@ -43,7 +43,9 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private var fetch: Fetch?
 
-    /// False when that's already what's here.
+    /// False when that's already what's here. `fetch` is kept for the next
+    /// page, so it mustn't hold the view: that has this list, and neither
+    /// would ever go away.
     func load(_ request: AnyHashable, _ fetch: @escaping Fetch) async -> Bool {
         guard self.request != request || items.isEmpty else { return false }
         self.request = request

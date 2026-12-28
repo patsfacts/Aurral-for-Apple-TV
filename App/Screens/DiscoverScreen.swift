@@ -248,7 +248,7 @@ private struct ReleasesPage: View {
         }
         .task(id: "\(isUpcoming) \(attempt)") {
             let upcoming = isUpcoming
-            _ = await list.load("\(upcoming) \(attempt)") { page, _ in
+            _ = await list.load("\(upcoming) \(attempt)") { [model] page, _ in
                 let result = try await model.load { try await $0.releases(upcoming: upcoming, page: page) }
                 return (result.items, result.hasMore)
             }

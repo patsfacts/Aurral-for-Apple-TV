@@ -122,7 +122,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
             let isFirst = list.request == nil
             let sort = sort
             // Coming Back runs this too, and must keep the listener's place.
-            if await list.load("\(sort) \(reload)", { page, _ in try await fetch(sort, page) }) {
+            if await list.load("\(sort) \(reload)", { [fetch] page, _ in try await fetch(sort, page) }) {
                 opened = nil
                 if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
             }

@@ -45,6 +45,14 @@ final class ImageStore {
         URLCache.shared.removeAllCachedResponses()
     }
 
+    #if DEBUG
+    /// So a long test can tell pictures kept on purpose from memory that's lost.
+    func putAway() {
+        cache.removeAllObjects()
+        URLCache.shared.removeAllCachedResponses()
+    }
+    #endif
+
     private func key(_ path: String, _ size: Size) -> String { "\(size.rawValue) \(path)" }
 
     @concurrent

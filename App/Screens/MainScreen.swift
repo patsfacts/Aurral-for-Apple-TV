@@ -81,6 +81,7 @@ struct MainScreen: View {
         .onOpenURL { open($0) }
         #if DEBUG
         // For trying one screen: simctl launch … -link "play?id=1|upnext"
+        .task { await Robot.follow(open) }
         .task {
             for link in UserDefaults.standard.string(forKey: "link")?.split(separator: "|") ?? [] {
                 URL(string: "aurral-tv://" + link).map(open)
@@ -99,6 +100,9 @@ struct MainScreen: View {
     }
 
     private func open(_ url: URL) {
+        #if DEBUG
+        if Robot.handles(url, model) { return }
+        #endif
         switch AppLink(url) {
         case .place(let new):
             navigator.path = []

@@ -10,6 +10,15 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 27, 2026
 
+### Listening for hours: `save/38-overnight-test`
+
+**New:** a test that listens to the app for hours. It plays music, skips around, opens pages, presses random buttons and cuts off the server, all while checking that the music keeps going, every play is counted once, and memory doesn't creep up. It ends with a report. Run it with `Tools/soak.py 8` for eight hours.
+
+**Fixed, both found by the test:**
+
+- Between songs, the time could jump to the next song's a moment before its title appeared.
+- The app never let go of the lists on Albums, Artists, Tracks, genres and New releases after you left them, so memory grew a little with every visit.
+
 ### Editing playlists: `save/37-edit-playlists`
 
 **New:**

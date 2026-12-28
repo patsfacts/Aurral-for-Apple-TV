@@ -21,7 +21,7 @@ ALBUMS = [
     ("Mixed Rates", "Various Artists", "2022", [(44100, 16, 8, "flac"), (96000, 24, 8, "flac"), (48000, 24, 8, "flac"), (44100, 16, 60, "m4a")]),
     ("Missing Pieces", "Lost Files", "2021", [(44100, 16, 30, "flac"), None, (44100, 16, 30, "flac")]),
 ]
-ALBUMS += [(f"Filler {n}", f"Band {n % 30 + 1:02}", str(1970 + n % 50), [(44100, 16, 30, "flac")]) for n in range(1, 140)]
+ALBUMS += [(f"Filler {n}", f"Band {n % 30 + 1:02}", str(1970 + n % 50), [(44100, 16, int(os.environ.get("SONG_SECONDS", 30)), "flac")]) for n in range(1, 140)]
 
 # Songs that bring their own weather. Kept at the end, so the other ids don't move.
 WEATHER = ["Let It Snow", "Purple Rain", "Here Comes the Rain Again", "Space Oddity", "Monster Mash", "99 Luftballons", "Auld Lang Syne", "Ordinary Song", "Dancing Queen", "Yellow Submarine", "Fireflies", "Here Comes the Sun", "Ring of Fire"]
@@ -32,6 +32,7 @@ WORDS = ("Amber Breeze Cinder Dawn Ember Fathom Glass Harbor Island Juniper Kest
          "Northern Orchard Paper Quarry River Saffron Thunder Umber Velvet Willow Xenon Yonder Zephyr").split()
 ARTISTS = sorted({a[1] for a in ALBUMS})
 SIGN_IN = {}
+HEARD = []       # The same, with when.
 PLAYS = []       # Track ids, newest last.
 STARRED = {"album:album-key:2", "song:song-key:1-2"}
 PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-3", "1-2"]),
@@ -223,7 +224,7 @@ def audio(album, index, kind):
 
 
 def made_audio(album, index, kind):
-    path = WORK / f"{album if album < 4 else 4}-{index}.{kind}"
+    path = WORK / f"{album if album < 4 else f'{ALBUMS[album][3][index][2]}s'}-{index}.{kind}"
     if not path.exists():
         rate, depth, values = samples(album, index)
         wav = path.with_suffix(f".{kind}.wav")
@@ -458,6 +459,7 @@ class Connect:
         with self.lock:
             me, kind = self.clients[id], message["type"]
             self.log.append(message)
+            del self.log[:-5000]
             if kind == "player_hello":
                 me["hello"] = message
                 self.roster()
@@ -608,6 +610,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/play-events":
             print("played", body["title"], flush=True)
             PLAYS.append(body["trackId"])
+            HEARD.append((body["trackId"], body["playedAt"]))
             return self.reply(201, {"event": body})
         self.reply(200, {"success": True})
 
@@ -926,6 +929,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", f"http://127.0.0.1:{PORT}/elsewhere/clip.m4a")
             self.send_header("Content-Length", "0")
             return self.end_headers()
+        if path == "/mock/reset-playlists":
+            PLAYLISTS[:] = [(i, n, u, list(t)) for i, n, u, t in FIRST_PLAYLISTS]
+            return self.reply(200, {})
+        if path == "/mock/heard":
+            return self.reply(200, {"total": len(HEARD), "twice": len(HEARD) - len(set(HEARD)), "players": sum(1 for c in CONNECT.clients.values() if c["hello"])})
         if path == "/mock/connect":
             return self.reply(200, CONNECT.log)
         # Tells the first real player to do something, as another device would.
@@ -1042,7 +1050,7 @@ class Door(ThreadingHTTPServer):
 
     Modes: ok, gone (nothing listens), dropped (connects, then hangs up), cut
     (half of each file), broken (files answer 500, the rest works), silent
-    (never answers), or a status such as 503 for everything."""
+    (never answers), slow (one to six seconds late), or a status such as 503 for everything."""
     doors = {}
     allow_reuse_address = True
 
@@ -1078,11 +1086,25 @@ class DoorHandler(Handler):
         self.server.open.discard(self.connection)
         super().finish()
 
+    def do_POST(self):
+        self.mode = self.server.mode
+        if self.mode == "dropped":
+            self.close_connection = True
+            return self.connection.shutdown(socket.SHUT_RDWR)
+        if self.mode.isdigit():
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            return self.reply(int(self.mode), {"error": "Not now"})
+        super().do_POST()
+
+    do_PUT = do_POST
+
     def do_GET(self):
         self.mode = self.server.mode
         if self.mode == "dropped":
             self.close_connection = True
             return self.connection.shutdown(socket.SHUT_RDWR)
+        if self.mode == "slow":
+            time.sleep(random.uniform(1, 6))
         if self.mode == "silent":
             self.close_connection = True
             return time.sleep(60)

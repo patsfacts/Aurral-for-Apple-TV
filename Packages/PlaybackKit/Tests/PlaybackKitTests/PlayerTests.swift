@@ -149,6 +149,24 @@ struct PlayerTests {
         try await wait("plays again") { player.state == .playing && player.position > 0.2 }
     }
 
+    /// The title and the time change together, never one before the other.
+    @Test(arguments: [0.0, 4])
+    func neverShowsTheNextSongsTime(crossfade: Double) async throws {
+        let player = makePlayer(.custom)
+        defer { player.stop() }
+        player.settings.crossfade = crossfade
+        player.play(seamless)
+        try await wait("starts") { player.state == .playing }
+        player.seek(to: 6)
+        try await wait("gets there") { player.state == .playing && player.currentTime > 6.2 }
+        let end = ContinuousClock.now + .seconds(8)
+        while player.current?.title == "A", ContinuousClock.now < end {
+            #expect(player.currentTime > 6 || player.current?.title != "A")
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        #expect(player.current?.title == "B" && player.currentTime < 5)
+    }
+
     @Test(arguments: EngineKind.allCases)
     func changesSampleRateBetweenTracks(kind: EngineKind) async throws {
         let player = makePlayer(kind)

@@ -59,7 +59,8 @@ final class CustomEngine: PlaybackEngine {
     }
 
     var currentTime: Double {
-        guard !isPaused, let pump, let position = pump.position(at: playedFrames) else { return heldTime }
+        // The next song can have begun a moment before anybody has been told.
+        guard !isPaused, let pump, let position = pump.position(at: playedFrames, in: markerIndex) else { return heldTime }
         return position.time
     }
 
@@ -446,9 +447,10 @@ private final class RenderPump: @unchecked Sendable {
     /// Call before stopping the node, whose callbacks would otherwise refill it.
     func stop() { queue.sync { isStopped = true } }
 
-    func position(at frame: AVAudioFramePosition) -> Position? {
+    /// Looks no further than the song with number `last`.
+    func position(at frame: AVAudioFramePosition, in last: Int = .max) -> Position? {
         lock.withLock {
-            guard let index = markers.lastIndex(where: { $0.outputFrame <= frame }) else { return nil }
+            guard let index = markers.prefix(last < .max ? last + 1 : .max).lastIndex(where: { $0.outputFrame <= frame }) else { return nil }
             let marker = markers[index]
             return Position(index: index, time: marker.trackTime + Double(frame - marker.outputFrame) / sampleRate,
                             source: marker.source)

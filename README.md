@@ -104,6 +104,12 @@ Tools/robot.sh
 Tools/robot.sh all
 ```
 
+Another test listens for as many hours as you give it, with random button presses and server trouble along the way. It keeps the Mac awake, plays without sound, and leaves a report in `build/soak`:
+
+```bash
+Tools/soak.py 8
+```
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 
 ## What's changed

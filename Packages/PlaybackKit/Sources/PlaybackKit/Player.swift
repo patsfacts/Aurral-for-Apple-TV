@@ -87,7 +87,7 @@ public final class Player {
     @ObservationIgnored var retryDelays = [1.0, 2, 4, 8]
 
     /// For tests, which shouldn't be heard.
-    @ObservationIgnored var isMuted = false
+    @ObservationIgnored public var isMuted = false
     @ObservationIgnored private let output = AudioOutput()
     @ObservationIgnored private var rateWatch = RateWatch()
     @ObservationIgnored private var engine: (any PlaybackEngine)?

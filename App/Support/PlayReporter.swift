@@ -54,6 +54,8 @@ final class PlayReporter {
                     try await client.report(next.play)
                     sent += 1
                     TVTopShelfContentProvider.topShelfContentDidChange()
+                } catch let error as AurralError where error.isTemporary {
+                    return
                 } catch AurralError.server(let status, _) where (400..<500).contains(status) {
                     // The server will never take this one, so don't let it block the rest.
                 } catch {

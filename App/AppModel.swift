@@ -93,15 +93,13 @@ final class AppModel {
     // MARK: Session
 
     func signIn(address: String, username: String, password: String) async throws {
-        guard let server = ServerAddress(address) else { throw AurralError.unreachable }
         #if DEBUG
-        guard Robot.allows(server) else { throw AurralError.unreachable }
+        guard ServerAddress.candidates(address).allSatisfy(Robot.allows) else { throw AurralError.unreachable }
         #endif
-        let client = AurralClient(server: server)
-        let about = try await client.connect()
+        let (client, about) = try await AurralClient.find(address)
         let session = try await client.signIn(username: username, password: password, to: about)
         Keychain.save(session)
-        UserDefaults.standard.set(server.url.absoluteString, forKey: "lastServer")
+        UserDefaults.standard.set(client.server.url.absoluteString, forKey: "lastServer")
         UserDefaults.standard.set(username, forKey: "lastUsername")
         signInNotice = nil
         self.session = session

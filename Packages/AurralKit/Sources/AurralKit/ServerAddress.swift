@@ -6,7 +6,7 @@ public struct ServerAddress: Hashable, Sendable, Codable {
 
     /// Accepts `192.168.0.10:3001`, `music.example.com/` and full URLs. Without
     /// a scheme, a bare IP, `localhost` or `.local` name gets http, and any
-    /// other host gets https.
+    /// other host gets https. See `candidates` for names that could be either.
     public init?(_ text: String) {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
@@ -24,8 +24,22 @@ public struct ServerAddress: Hashable, Sendable, Codable {
         parts.user = nil
         parts.password = nil
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
+        // The app adds its own.
+        if parts.path.hasSuffix("/api") { parts.path.removeLast(4) }
+        while parts.path.hasSuffix("/") { parts.path.removeLast() }
         guard let url = parts.url else { return nil }
         self.url = url
+    }
+
+    /// What to try, in order. A home network's own names say nothing about
+    /// http or https, so those get both, and https goes first. A public address is
+    /// never tried over http by itself, as that could send a password unencrypted.
+    public static func candidates(_ text: String) -> [ServerAddress] {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = text.prefix { $0 != ":" && $0 != "/" }.lowercased()
+        let isHome = [".lan", ".home", ".home.arpa", ".internal", ".ts.net"].contains { host.hasSuffix($0) }
+        guard isHome, !text.contains("://") else { return [ServerAddress(text)].compactMap { $0 } }
+        return ["https://", "http://"].compactMap { ServerAddress($0 + text) }
     }
 
     private static func isLocal(_ host: String) -> Bool {

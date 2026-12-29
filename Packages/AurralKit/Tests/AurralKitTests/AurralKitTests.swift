@@ -9,6 +9,10 @@ import Testing
         ("nas.local:3001", "http://nas.local:3001"),
         ("music.example.com", "https://music.example.com"),
         ("HTTPS://music.example.com/aurral/?a=1#x", "https://music.example.com/aurral"),
+        ("192.168.0.10:3001/api", "http://192.168.0.10:3001"),
+        ("https://music.example.com/aurral/api/", "https://music.example.com/aurral"),
+        ("https://music.example.com/myapi", "https://music.example.com/myapi"),
+        ("https://music.example.com/api/aurral", "https://music.example.com/api/aurral"),
     ])
     func normalizes(input: String, expected: String) {
         #expect(ServerAddress(input)?.url.absoluteString == expected)
@@ -17,6 +21,21 @@ import Testing
     @Test(arguments: ["", "   ", "ftp://example.com", "http://"])
     func rejects(input: String) {
         #expect(ServerAddress(input) == nil)
+    }
+
+    @Test(arguments: [
+        ("aurral.lan:3001", ["https://aurral.lan:3001", "http://aurral.lan:3001"]),
+        ("NAS.home", ["https://NAS.home", "http://NAS.home"]),
+        ("nas.home.arpa/aurral", ["https://nas.home.arpa/aurral", "http://nas.home.arpa/aurral"]),
+        ("nas.internal", ["https://nas.internal", "http://nas.internal"]),
+        (" nas.tail1234.ts.net:3001/api ", ["https://nas.tail1234.ts.net:3001", "http://nas.tail1234.ts.net:3001"]),
+        ("http://aurral.lan", ["http://aurral.lan"]), ("https://aurral.lan", ["https://aurral.lan"]),
+        ("192.168.0.10:3001", ["http://192.168.0.10:3001"]), ("nas.local", ["http://nas.local"]), ("nas:3001", ["http://nas:3001"]),
+        ("music.example.com", ["https://music.example.com"]), ("nas.lan.example.com", ["https://nas.lan.example.com"]),
+        ("example.com/nas.lan", ["https://example.com/nas.lan"]), ("", []),
+    ])
+    func triesBothOnlyForHomeNames(input: String, expected: [String]) {
+        #expect(ServerAddress.candidates(input).map(\.url.absoluteString) == expected)
     }
 
     @Test func neverResolvesAnotherHost() throws {

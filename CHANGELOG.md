@@ -10,6 +10,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 29, 2026
 
+### Reaching your server: `save/48-server-fixes`
+
+**Fixed:**
+
+- Home addresses ending in `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net` (Tailscale) work without typing `http://` first. The app tries https, then http.
+- Signing in works when a proxy sends http on to https. The app switches to the https address before it sends your password.
+- An address that ends in `/api` works.
+- If an address leads to a different server, the app tells you where instead of sending your password there.
+- A play is kept and sent again when the server says it's too busy. It used to be lost.
+
 ### Albums on the Home Screen
 
 **Fixed:** with Aurral in the top row of the Home Screen, a real Apple TV only showed the logo. Now it shows the albums you played last and the newest ones. If the server is off or slow to answer, it's still only the logo.

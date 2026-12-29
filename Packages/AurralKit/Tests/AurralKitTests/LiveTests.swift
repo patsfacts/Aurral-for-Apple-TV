@@ -327,6 +327,20 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         await #expect(throws: AurralError.unreachable) { try await AurralClient(server: ServerAddress("localhost:1")!).connect() }
     }
 
+    /// `FindTests` has the rest, without a real connection.
+    @Test func keepsThePasswordFromAnotherHost() async throws {
+        struct Door: Decodable { let port: Int }
+        func open(_ mode: String) async throws -> String {
+            let (data, _) = try await URLSession.shared.data(from: URL(string: "\(mock!.url)/api/mock/door?token=demo-session&mode=\(mode)")!)
+            return "http://127.0.0.1:\(try JSONDecoder().decode(Door.self, from: data).port)"
+        }
+        let moved = try await open("moved")
+        await #expect(throws: AurralError.leadsElsewhere("localhost:\(mock!.url.port!)")) { try await AurralClient.find(moved) }
+        // This password is right, so following the redirect would sign in.
+        let (client, about) = try await AurralClient.find(open("moved-sign-in"))
+        await #expect(throws: AurralError.server(status: 308, message: nil)) { try await client.signIn(username: "demo", password: "demo", to: about) }
+    }
+
     @Test(arguments: [("", AurralError.wrongCredentials), ("googleLoginEnabled=1", .wrongCredentialsOrNone), ("hubSignInEnabled=1", .wrongCredentialsOrNone),
                       ("oidcEnabled=1", .wrongCredentialsOrNone), ("oidcEnabled=1&oidcOnly=1", .passwordsAreOff)])
     func saysHowElsePeopleSignIn(server: String, expected: AurralError) async throws {

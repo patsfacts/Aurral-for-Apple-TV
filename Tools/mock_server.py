@@ -46,6 +46,7 @@ FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"]), ("finds", "Fre
 FETCHED = {}             # When the missing tracks of a Flow were asked for.
 EXCLUDED = []    # Kept out of the taste profile. /api/mock/taste shows it, with each play's list, and ?is=broken refuses changes.
 HEARD_FROM = []
+REFUSED = []             # Statuses for the next plays that are reported. /api/mock/plays?refuse=400,429 sets them, and shows what was heard.
 TASTE_BROKEN = [False]
 NO_SOURCE = [False]      # /api/mock/source?is=none refuses downloads.
 
@@ -641,6 +642,7 @@ class Handler(BaseHTTPRequestHandler):
             print("now playing", body["title"], flush=True)
             return self.reply(202, b"")
         if path == "/play-events":
+            if REFUSED: return self.reply(REFUSED.pop(0), {"error": "Not this time"})
             print("played", body["title"], flush=True)
             PLAYS.append(body["trackId"])
             HEARD.append((body["trackId"], body["playedAt"]))
@@ -692,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
             DELAY[0] = 0
             FETCHED.clear()
             NO_SOURCE[0] = TASTE_BROKEN[0] = False
-            EXCLUDED.clear(), HEARD_FROM.clear()
+            EXCLUDED.clear(), HEARD_FROM.clear(), REFUSED.clear()
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -950,7 +952,7 @@ class Handler(BaseHTTPRequestHandler):
                 LEAKS.append(path)
             return self.file(audio(4, 0, "m4a"), "audio/mp4")
         if path == "/mock/door":
-            return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"))})
+            return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"), query.get("to", "localhost"))})
         # How people sign in, such as ?googleLoginEnabled=1. Nothing means only a password.
         if path == "/mock/sign-in":
             SIGN_IN.clear()
@@ -964,6 +966,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/source":
             NO_SOURCE[0] = query.get("is") == "none"
             return self.reply(200, {})
+        if path == "/mock/plays":
+            REFUSED.extend(int(s) for s in query.get("refuse", "").split(",") if s)
+            return self.reply(200, {"heard": [title for title, _ in HEARD_FROM], "refusing": len(REFUSED)})
         if path == "/mock/taste":
             TASTE_BROKEN[0] = query.get("is") == "broken"
             return self.reply(200, {"excluded": EXCLUDED, "heard": HEARD_FROM})
@@ -1123,12 +1128,13 @@ class Door(ThreadingHTTPServer):
 
     Modes: ok, gone (nothing listens), dropped (connects, then hangs up), cut
     (half of each file), broken (files answer 500, the rest works), silent
-    (never answers), slow (one to six seconds late), or a status such as 503 for everything."""
+    (never answers), slow (one to six seconds late), moved (sends everything on to
+    another host name, localhost or the one in &to=), moved-sign-in (only signing in), or a status such as 503 for everything."""
     doors = {}
     allow_reuse_address = True
 
     @classmethod
-    def use(cls, port, mode):
+    def use(cls, port, mode, to="localhost"):
         door = cls.doors.get(port)
         if door and mode == "gone":
             del cls.doors[port]
@@ -1146,7 +1152,7 @@ class Door(ThreadingHTTPServer):
             port = door.server_address[1]
             cls.doors[port] = door
             threading.Thread(target=door.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        door.mode = mode
+        door.mode, door.to = mode, to
         return cls.use(port, mode) if mode == "gone" else port
 
 
@@ -1159,8 +1165,18 @@ class DoorHandler(Handler):
         self.server.open.discard(self.connection)
         super().finish()
 
+    def move(self):
+        self.close_connection = True
+        self.send_response(308)
+        self.send_header("Location", f"http://{self.server.to}:{PORT}{self.path}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
         self.mode = self.server.mode
+        if self.mode == "moved" or self.mode == "moved-sign-in" and self.path == "/api/auth/login":
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            return self.move()
         if self.mode == "dropped":
             self.close_connection = True
             return self.connection.shutdown(socket.SHUT_RDWR)
@@ -1176,6 +1192,8 @@ class DoorHandler(Handler):
         if self.mode == "dropped":
             self.close_connection = True
             return self.connection.shutdown(socket.SHUT_RDWR)
+        if self.mode == "moved":
+            return self.move()
         if self.mode == "slow":
             time.sleep(random.uniform(1, 6))
         if self.mode == "silent":

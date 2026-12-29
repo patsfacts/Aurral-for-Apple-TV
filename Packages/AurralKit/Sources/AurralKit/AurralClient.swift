@@ -3,6 +3,9 @@ import Foundation
 public enum AurralError: Error, Equatable, LocalizedError {
     case unreachable
     case notAurral
+    /// The address redirects to an Aurral server on this other host, which was
+    /// found out before the password was sent. Holds what to type to go there.
+    case leadsElsewhere(String)
     case unsupportedVersion(Int?)
     case notSetUp
     case wrongCredentials
@@ -16,6 +19,7 @@ public enum AurralError: Error, Equatable, LocalizedError {
         switch self {
         case .unreachable: "Couldn’t reach the server. Check the address and that Aurral is running."
         case .notAurral: "That address answered, but it isn’t an Aurral server."
+        case .leadsElsewhere(let host): "This address leads to \(host), so your password wasn’t sent. If that’s your server, enter it as the address."
         case .unsupportedVersion: "This app needs a newer version of Aurral on your server."
         case .notSetUp: "This server hasn’t been set up yet. Finish setup in a browser first."
         case .wrongCredentials: "That username or password isn’t right."
@@ -24,6 +28,15 @@ public enum AurralError: Error, Equatable, LocalizedError {
         case .sessionExpired: "You’ve been signed out. Sign in again."
         case .server(let status, let message): message ?? "The server had a problem (\(status))."
         }
+    }
+}
+
+extension AurralError {
+    /// The server is only saying "not now", so the same thing can work later.
+    public var isTemporary: Bool {
+        if case .server(408, _) = self { return true }
+        if case .server(429, _) = self { return true }
+        return false
     }
 }
 
@@ -43,10 +56,33 @@ public struct AurralClient: Sendable {
     // MARK: Connecting
 
     /// Checks that the address is an Aurral server this app can talk to.
-    public func connect() async throws -> Bootstrap {
-        let bootstrap: Bootstrap
+    public func connect() async throws -> Bootstrap { try await look().about }
+
+    /// Finds the server somebody typed the address of, before any password is
+    /// sent. The client that comes back has the address the server really uses.
+    public static func find(_ address: String, urlSession: URLSession = .shared) async throws -> (client: AurralClient, about: Bootstrap) {
+        let candidates = ServerAddress.candidates(address)
+        var problem = AurralError.unreachable
+        for (index, server) in candidates.enumerated() {
+            do {
+                let isLast = index == candidates.count - 1
+                let (about, url) = try await AurralClient(server: server, urlSession: urlSession).look(timeout: isLast ? 10 : 5)
+                return (AurralClient(server: try server.moved(to: url), urlSession: urlSession), about)
+            } catch AurralError.unreachable {
+            } catch AurralError.notAurral {
+                problem = .notAurral
+            }
+        }
+        throw problem
+    }
+
+    /// Also says where the answer came from in the end.
+    private func look(timeout: TimeInterval = 10) async throws -> (about: Bootstrap, url: URL?) {
+        let bootstrap: Bootstrap, url: URL?
         do {
-            bootstrap = try await send("/health/bootstrap", timeout: 10)
+            let (data, response) = try await answer(to: request(ServerAddress.check, timeout: timeout))
+            bootstrap = try JSONDecoder().decode(Bootstrap.self, from: data)
+            url = response.url
         } catch is DecodingError {
             throw AurralError.notAurral
         } catch AurralError.server(status: 404, _) {
@@ -56,7 +92,7 @@ public struct AurralClient: Sendable {
             throw AurralError.unsupportedVersion(bootstrap.api?.version)
         }
         if bootstrap.onboardingRequired == true { throw AurralError.notSetUp }
-        return bootstrap
+        return (bootstrap, url)
     }
 
     /// `about` is what `connect` returned, which says how people sign in there.
@@ -68,7 +104,9 @@ public struct AurralClient: Sendable {
         }
         do {
             let body = try JSONEncoder().encode(["username": username, "password": password])
-            let response: Response = try await send("/auth/login", method: "POST", body: body)
+            // `find` has followed any redirect. Following one here could hand the password to somebody else.
+            let data = try await answer(to: request("/auth/login", method: "POST", body: body), delegate: StaysPut()).data
+            let response = try JSONDecoder().decode(Response.self, from: data)
             return Session(server: server, token: response.token, user: response.user)
         } catch AurralError.sessionExpired {
             // A 401 here is about the password, not a session.
@@ -216,24 +254,60 @@ public struct AurralClient: Sendable {
         return try JSONDecoder().decode(Response.self, from: data)
     }
 
-    private func data(for request: URLRequest) async throws -> Data {
+    private func data(for request: URLRequest) async throws -> Data { try await answer(to: request).data }
+
+    private func answer(to request: URLRequest, delegate: URLSessionTaskDelegate? = nil) async throws -> (data: Data, response: HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await urlSession.data(for: request)
+            (data, response) = try await urlSession.data(for: request, delegate: delegate)
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch is URLError {
             throw AurralError.unreachable
         }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw AurralError.notAurral }
+        guard let response = response as? HTTPURLResponse else { throw AurralError.notAurral }
+        let status = response.statusCode
         switch status {
-        case 200..<300: return data
+        case 200..<300: return (data, response)
         case 401: throw AurralError.sessionExpired
         default:
             struct Failure: Decodable { let error: String?; let message: String? }
             let failure = try? JSONDecoder().decode(Failure.self, from: data)
             throw AurralError.server(status: status, message: failure?.message ?? failure?.error)
         }
+    }
+}
+
+/// Takes a redirect as the answer, instead of following it.
+private final class StaysPut: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
+extension ServerAddress {
+    static let check = "/health/bootstrap"
+
+    /// The address to use after a look at `check` ended up at `url`, as when a
+    /// proxy sends http on to https.
+    func moved(to url: URL?) throws -> ServerAddress {
+        guard let url, let host = Self.host(url) else { return self }
+        guard host == Self.host(self.url) else { throw AurralError.leadsElsewhere(Self.typed(url)) }
+        let end = "/api" + Self.check
+        guard url.path().hasSuffix(end), !(self.url.scheme == "https" && url.scheme != "https"),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
+        parts.path.removeLast(end.count)
+        return parts.string.flatMap(ServerAddress.init) ?? self
+    }
+
+    /// Always spelled the same. `URL` itself has two ways to write "bücher".
+    private static func host(_ url: URL) -> String? { URLComponents(url: url, resolvingAgainstBaseURL: false)?.encodedHost?.lowercased() }
+
+    /// The least somebody has to type to reach this host. Letters from other
+    /// alphabets stay encoded, so a lookalike can't pass for their server.
+    static func typed(_ url: URL) -> String {
+        let scheme = url.scheme ?? "https", usual = scheme == "http" ? 80 : 443
+        let port = url.port.flatMap { $0 == usual ? nil : ":\($0)" } ?? ""
+        let name = (host(url) ?? "") + port, whole = "\(scheme)://\(name)"
+        return candidates(name).first?.url.absoluteString == whole ? name : whole
     }
 }

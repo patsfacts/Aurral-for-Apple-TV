@@ -24,6 +24,44 @@ final class PlayTests: XCTestCase {
         robot.finish()
     }
 
+    /// A play the server will never take is dropped, so it doesn't block the rest. One that's only put off is sent with the next.
+    @MainActor func testKeepsAPlayTheServerPutsOff() async {
+        struct Server: Decodable { let heard: [String]; let refusing: Int }
+        func server(_ query: String = "") async -> Server? {
+            guard let url = URL(string: "\(RemoteControl.server)/api/mock/plays\(query)"), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            return try? JSONDecoder().decode(Server.self, from: data)
+        }
+        let robot = RemoteControl("plays put off")
+        await robot.reset()
+        _ = await server("?refuse=400,429")
+        // All in one go, as opening the app again makes it forget everything here. Previous only rewinds at first, and then goes back to Part 4.
+        // Without the visualizer, which would cover the buttons after 30 seconds.
+        robot.open("playlist?id=mix&title=Road%20trip", ["-screensaverAfter", "0"])
+        for (button, song, left) in [("Part 4", "Part 4", 1), ("Next", "Part 3", 0), ("Previous", "Part 4", 0)] {
+            guard let now = robot.wait(10, until: { $0.buttons.contains { $0.label.hasPrefix(button) } }), let target = now.buttons.first(where: { $0.label.hasPrefix(button) }), robot.go(to: target, depth: now.status?.depth ?? 0) != nil else {
+                robot.note("couldn’t reach \(button). It has \(robot.look()?.buttons.map(\.label) ?? []), and \(robot.look()?.focus?.label ?? "nothing") is selected on \(robot.look()?.status?.place ?? "")")
+                robot.picture("plays put off")
+                break
+            }
+            let before = await server()
+            robot.press(.select)
+            if button == "Previous" { robot.press(.select) }
+            if robot.wait(10, until: { $0.status?.title.hasPrefix(song) == true && $0.status?.state == "playing" && ($0.status?.position ?? 99) < 9 }) == nil { robot.note("\(button) doesn’t play \(song)") }
+            // Half of a song has to be heard, and it has to be longer than 30 seconds.
+            var after = before
+            for _ in 0..<45 where after?.heard == before?.heard && after?.refusing == before?.refusing {
+                sleep(1)
+                after = await server()
+            }
+            if after?.refusing != left { robot.note("after \(button), \(after?.refusing ?? -1) refusals are left instead of \(left)") }
+        }
+        sleep(2)
+        let heard = await server()?.heard.map { String($0.prefix(6)) } ?? []
+        if heard != ["Part 3", "Part 4"] { robot.note("the server heard \(heard) instead of Part 3, which it put off, and Part 4") }
+        await robot.reset()
+        robot.finish()
+    }
+
     @MainActor func testWorksThePlayer() {
         let robot = RemoteControl("player")
         robot.open("play?id=1&title=Seamless")

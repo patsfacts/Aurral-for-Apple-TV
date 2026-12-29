@@ -57,8 +57,8 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
         # TVServices hasn't been updated for Swift 6's checks.
         SWIFT_VERSION: 5.0
-        # In the tvOS 27.3 simulator, Xcode's usual entry point for these does nothing.
-        "OTHER_LDFLAGS[sdk=appletvsimulator*]": $(inherited) -e _NSExtensionMain
+        # In tvOS 27.3, Xcode's usual entry point for these does nothing.
+        OTHER_LDFLAGS: $(inherited) -e _NSExtensionMain
     dependencies:
       - package: AurralKit
       - sdk: TVServices.framework

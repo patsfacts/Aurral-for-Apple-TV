@@ -8,6 +8,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
+## December 29, 2026
+
+### Albums on the Home Screen
+
+**Fixed:** with Aurral in the top row of the Home Screen, a real Apple TV only showed the logo. Now it shows the albums you played last and the newest ones. If the server is off or slow to answer, it's still only the logo.
+
 ## December 28, 2026
 
 ### Taste profile: `save/46-taste-profile`

@@ -34,6 +34,22 @@ import Testing
         #expect(try await signIn("nas.lan", ["https://nas.lan": .website, "http://nas.lan": .aurral]) == "http://nas.lan")
     }
 
+    /// Such as a router's own page, or a proxy with nothing behind it.
+    @Test(arguments: [400, 401, 403, 404, 429, 500, 502, 503])
+    func somethingElseOnTheHTTPSPort(status: Int) async throws {
+        #expect(try await signIn("nas.lan", ["https://nas.lan": .status(status), "http://nas.lan": .aurral]) == "http://nas.lan")
+        #expect(passwords == ["http://nas.lan"])
+        // Without Aurral on http either, it says what was there. Nobody was signed in, so never that they've been signed out.
+        let expected = status == 429 || status >= 500 ? AurralError.server(status: status, message: nil) : .notAurral
+        await #expect(throws: expected) { try await signIn("nas.lan", ["https://nas.lan": .status(status)]) }
+        await #expect(throws: expected) { try await signIn("music.example.com", ["https://music.example.com": .status(status)]) }
+    }
+
+    @Test func aHomeServerThatSwitchesToHTTP() async throws {
+        #expect(try await signIn("nas.lan:3001", ["https://nas.lan:3001": .moved(308, "http://nas.lan:3001"), "http://nas.lan:3001": .aurral]) == "http://nas.lan:3001")
+        #expect(passwords == ["http://nas.lan:3001"])
+    }
+
     @Test func aPublicAddressIsNeverTriedOverHTTP() async {
         await #expect(throws: AurralError.unreachable) { try await signIn("music.example.com", ["http://music.example.com": .aurral]) }
         #expect(passwords.isEmpty)
@@ -80,8 +96,17 @@ import Testing
 
     @Test func neverGoesFromHTTPSToHTTP() async {
         let sites: [String: Network.Site] = ["https://music.example.com": .moved(308, "http://music.example.com"), "http://music.example.com": .aurral]
-        await #expect(throws: AurralError.self) { try await signIn("https://music.example.com", sites) }
-        #expect(!passwords.contains("http://music.example.com"))
+        for address in ["https://music.example.com", "music.example.com"] {
+            await #expect(throws: AurralError.switchesToHTTP("http://music.example.com")) { try await signIn(address, sites) }
+            #expect(passwords.isEmpty)
+        }
+        let atHome: [String: Network.Site] = ["https://192.168.0.10:3001": .moved(301, "http://192.168.0.10:3001"), "http://192.168.0.10:3001": .aurral]
+        await #expect(throws: AurralError.switchesToHTTP("http://192.168.0.10:3001")) { try await signIn("https://192.168.0.10:3001", atHome) }
+    }
+
+    @Test func saysWhyItWillNotGoToHTTP() {
+        #expect(AurralError.switchesToHTTP("http://music.example.com").errorDescription
+            == "This server switches to http, where others could read your password, so it wasn’t sent. To sign in anyway, enter http://music.example.com as the address.")
     }
 
     @Test func saysWhenItIsNotAurral() async {
@@ -99,7 +124,7 @@ import Testing
 
 /// Answers for a few made-up sites. Any other can't be reached.
 private final class Network: URLProtocol, @unchecked Sendable {
-    enum Site { case aurral, website, moved(Int, String), movedSignIn(Int, String) }
+    enum Site { case aurral, website, status(Int), moved(Int, String), movedSignIn(Int, String) }
     static let sites = Mutex<[String: Site]>([:]), passwords = Mutex<[String]>([])
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -112,6 +137,7 @@ private final class Network: URLProtocol, @unchecked Sendable {
         if isSignIn, request.httpMethod == "POST" { Self.passwords.withLock { $0.append(site) } }
         switch found {
         case .website: answer(200, "<html></html>")
+        case .status(let status): answer(status, "<html></html>")
         case .moved(let status, let to): move(status, to + url.path())
         case .movedSignIn(let status, let to) where isSignIn: move(status, to + url.path())
         case .aurral, .movedSignIn:

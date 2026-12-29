@@ -6,6 +6,9 @@ public enum AurralError: Error, Equatable, LocalizedError {
     /// The address redirects to an Aurral server on this other host, which was
     /// found out before the password was sent. Holds what to type to go there.
     case leadsElsewhere(String)
+    /// The address goes from https to http, which the listener has to choose
+    /// themselves. Holds what to type for that.
+    case switchesToHTTP(String)
     case unsupportedVersion(Int?)
     case notSetUp
     case wrongCredentials
@@ -20,6 +23,7 @@ public enum AurralError: Error, Equatable, LocalizedError {
         case .unreachable: "Couldn’t reach the server. Check the address and that Aurral is running."
         case .notAurral: "That address answered, but it isn’t an Aurral server."
         case .leadsElsewhere(let host): "This address leads to \(host), so your password wasn’t sent. If that’s your server, enter it as the address."
+        case .switchesToHTTP(let address): "This server switches to http, where others could read your password, so it wasn’t sent. To sign in anyway, enter \(address) as the address."
         case .unsupportedVersion: "This app needs a newer version of Aurral on your server."
         case .notSetUp: "This server hasn’t been set up yet. Finish setup in a browser first."
         case .wrongCredentials: "That username or password isn’t right."
@@ -69,8 +73,17 @@ public struct AurralClient: Sendable {
                 let (about, url) = try await AurralClient(server: server, urlSession: urlSession).look(timeout: isLast ? 10 : 5)
                 return (AurralClient(server: try server.moved(to: url), urlSession: urlSession), about)
             } catch AurralError.unreachable {
-            } catch AurralError.notAurral {
-                problem = .notAurral
+            } catch AurralError.switchesToHTTP(let address) {
+                // If http is next, that's where this goes anyway.
+                problem = .switchesToHTTP(address)
+            } catch let error as AurralError {
+                switch error {
+                // Aurral answers this check without a session, so it's something else that wants one.
+                case .notAurral, .sessionExpired: problem = .notAurral
+                case .server(let status, _): problem = error.isTemporary || status >= 500 ? error : .notAurral
+                // It's Aurral, so there's no need to look further.
+                default: throw error
+                }
             }
         }
         throw problem
@@ -293,8 +306,8 @@ extension ServerAddress {
         guard let url, let host = Self.host(url) else { return self }
         guard host == Self.host(self.url) else { throw AurralError.leadsElsewhere(Self.typed(url)) }
         let end = "/api" + Self.check
-        guard url.path().hasSuffix(end), !(self.url.scheme == "https" && url.scheme != "https"),
-              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
+        if self.url.scheme == "https", url.scheme != "https" { throw AurralError.switchesToHTTP(Self.typed(url, always: true)) }
+        guard url.path().hasSuffix(end), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
         parts.path.removeLast(end.count)
         return parts.string.flatMap(ServerAddress.init) ?? self
     }
@@ -304,10 +317,11 @@ extension ServerAddress {
 
     /// The least somebody has to type to reach this host. Letters from other
     /// alphabets stay encoded, so a lookalike can't pass for their server.
-    static func typed(_ url: URL) -> String {
+    /// `always` includes http or https even if the app would work it out.
+    static func typed(_ url: URL, always: Bool = false) -> String {
         let scheme = url.scheme ?? "https", usual = scheme == "http" ? 80 : 443
         let port = url.port.flatMap { $0 == usual ? nil : ":\($0)" } ?? ""
         let name = (host(url) ?? "") + port, whole = "\(scheme)://\(name)"
-        return candidates(name).first?.url.absoluteString == whole ? name : whole
+        return !always && candidates(name).first?.url.absoluteString == whole ? name : whole
     }
 }

@@ -14,10 +14,10 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 **Fixed:**
 
-- Home addresses ending in `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net` (Tailscale) work without typing `http://` first. The app tries https, then http.
+- Home addresses ending in `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net` (Tailscale) work without typing `http://` first. The app tries https, then http, also when something else answers on https.
 - Signing in works when a proxy sends http on to https. The app switches to the https address before it sends your password.
 - An address that ends in `/api` works.
-- If an address leads to a different server, the app tells you where instead of sending your password there.
+- If an address leads to a different server, the app tells you where instead of sending your password there. It does the same when a server switches from https to http, where others could read it.
 - A play is kept and sent again when the server says it's too busy. It used to be lost.
 
 ### Albums on the Home Screen

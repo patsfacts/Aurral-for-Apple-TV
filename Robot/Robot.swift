@@ -142,14 +142,6 @@ final class RemoteControl {
         return nil
     }
 
-    /// When a song starts, a real Apple TV shows it at the top right for about
-    /// eight seconds. Until that's gone, Back only puts it away.
-    func waitForSongBanner(since began: Date) {
-        guard Self.environment["HOST"] != nil else { return }
-        let left = 12 - Date.now.timeIntervalSince(began)
-        if left > 0 { usleep(UInt32(left * 1_000_000)) }
-    }
-
     // MARK: Pressing
 
     func press(_ button: XCUIRemote.Button, _ times: Int = 1) {

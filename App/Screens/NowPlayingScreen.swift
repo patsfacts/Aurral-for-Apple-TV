@@ -359,7 +359,7 @@ private struct UpNextPanel: View {
     }
 
     private func removal(_ item: PlaybackItem) -> some View {
-        Button("Remove from queue", systemImage: "minus.circle", role: .destructive) { player.remove(item.id) }
+        Button("Remove from queue", systemImage: "text.badge.minus", role: .destructive) { player.remove(item.id) }
     }
 
     private func row(_ item: PlaybackItem) -> some View {

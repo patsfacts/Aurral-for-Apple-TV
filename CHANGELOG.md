@@ -20,6 +20,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - If an address leads to a different server, the app tells you where instead of sending your password there. It does the same when a server switches from https to http, where others could read it.
 - A play is kept and sent again when the server says it's too busy. It used to be lost.
 
+**Changed:** Remove from queue has the same icon as Remove from playlist. It used to look like Exclude from taste profile.
+
 ### Albums on the Home Screen
 
 **Fixed:** with Aurral in the top row of the Home Screen, a real Apple TV only showed the logo. Now it shows the albums you played last and the newest ones. If the server is off or slow to answer, it's still only the logo.

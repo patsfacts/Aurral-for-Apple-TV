@@ -119,27 +119,31 @@ final class StreamingFile: AudioSource, @unchecked Sendable {
     private func wait(until isReady: @escaping () -> Bool) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                condition.withLock { () -> Void in
-                    if isCancelled { return continuation.resume(throwing: CancellationError()) }
-                    if let problem { return continuation.resume(throwing: problem) }
-                    if isReady() { return continuation.resume() }
+                let answer: Result<Void, Error>? = condition.withLock {
+                    if isCancelled { return .failure(CancellationError()) }
+                    if let problem { return .failure(problem) }
+                    if isReady() { return .success(()) }
                     waiters.append((isReady, continuation))
+                    return nil
                 }
+                if let answer { continuation.resume(with: answer) }
             }
         } onCancel: { cancel() }
     }
 
     /// Changes something, and tells everybody who's waiting.
     private func update(_ change: () -> Void) {
-        let wasStarving = condition.withLock {
+        // Never wake a task with the lock held. See `SongDownload.change`.
+        let (wasStarving, problem, left) = condition.withLock {
             change()
             condition.broadcast()
-            waiters.removeAll { waiter in
-                if let problem { waiter.continuation.resume(throwing: problem) } else if waiter.isReady() { waiter.continuation.resume() } else { return false }
-                return true
-            }
+            let left = waiters.filter { self.problem != nil || $0.isReady() }
+            if !left.isEmpty { waiters.removeAll { self.problem != nil || $0.isReady() } }
             defer { isStarving = false }
-            return isStarving
+            return (isStarving, self.problem, left)
+        }
+        for waiter in left {
+            if let problem { waiter.continuation.resume(throwing: problem) } else { waiter.continuation.resume() }
         }
         if wasStarving { onData?() }
     }

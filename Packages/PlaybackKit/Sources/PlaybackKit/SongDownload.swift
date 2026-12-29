@@ -44,6 +44,8 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private var patches: [(start: Int, data: Data)] = []
     private var canPatch = true
     private var waiters: [UUID: Waiter] = [:]
+    /// Who to wake once the lock is free. See `change`.
+    private var leaving: [(continuation: CheckedContinuation<Void, Error>, error: Error?)] = []
 
     init(_ item: PlaybackItem, folder: URL, session: URLSession) {
         self.item = item
@@ -72,16 +74,17 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                condition.withLock { () -> Void in
-                    if Task.isCancelled || isDropped { return continuation.resume(throwing: CancellationError()) }
-                    if hasEnded || path != nil && isReady(progress) { return continuation.resume() }
-                    if let problem { return continuation.resume(throwing: problem) }
+                change {
+                    if Task.isCancelled || isDropped { return leaving.append((continuation, CancellationError())) }
+                    if hasEnded || path != nil && isReady(progress) { return leaving.append((continuation, nil)) }
+                    if let problem { return leaving.append((continuation, problem)) }
                     waiters[id] = Waiter(isReady: isReady, continuation: continuation)
                 }
             }
         } onCancel: {
-            let waiter = condition.withLock { self.waiters.removeValue(forKey: id) }
-            waiter?.continuation.resume(throwing: CancellationError())
+            change {
+                if let waiter = waiters.removeValue(forKey: id) { leaving.append((waiter.continuation, CancellationError())) }
+            }
         }
     }
 
@@ -98,15 +101,14 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
 
     /// For good.
     func drop() {
-        let left = condition.withLock {
+        change {
             isDropped = true
             task?.cancel()
             task = nil
             condition.broadcast()
-            defer { waiters = [:] }
-            return waiters.values
+            leaving += waiters.values.map { ($0.continuation, CancellationError()) }
+            waiters = [:]
         }
-        for waiter in left { waiter.continuation.resume(throwing: CancellationError()) }
     }
 
     private func begin(_ next: URLRequest) {
@@ -132,17 +134,31 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         return Progress(received: bytes, total: total, isFinished: hasEnded, speed: Double(bytes - receivedBefore) / max(time, 0.001))
     }
 
-    /// Call with the lock held, after anything changed.
+    /// Holds the lock, and wakes who's leaving only after letting it go. Waking a task
+    /// waits for whoever is cancelling it, and cancelling it waits for this lock.
+    private func change<Result>(_ body: () -> Result) -> Result {
+        let (result, left) = condition.withLock {
+            let result = body()
+            defer { leaving = [] }
+            return (result, leaving)
+        }
+        for (continuation, error) in left {
+            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+        }
+        return result
+    }
+
+    /// Call inside `change`, after anything changed.
     private func announce() {
         condition.broadcast()
         let now = progress
         for (id, waiter) in waiters {
             if hasEnded || path != nil && waiter.isReady(now) {
                 waiters[id] = nil
-                waiter.continuation.resume()
+                leaving.append((waiter.continuation, nil))
             } else if let problem {
                 waiters[id] = nil
-                waiter.continuation.resume(throwing: problem)
+                leaving.append((waiter.continuation, problem))
             }
         }
     }
@@ -197,7 +213,7 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let isWanted = condition.withLock {
+        let isWanted = change {
             guard dataTask == task else { return false }
             if let error = accept(response) {
                 stop(error)
@@ -210,7 +226,7 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        condition.withLock {
+        change {
             guard dataTask == task, let file else { return }
             let known = min(skipping, data.count)
             skipping -= known
@@ -228,7 +244,7 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        condition.withLock {
+        change {
             guard task == self.task else { return }
             if let error { return stop(error) }
             if let total, bytes < total { return stop(URLError(.networkConnectionLost)) }

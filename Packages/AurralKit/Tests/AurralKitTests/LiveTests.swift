@@ -25,6 +25,14 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
         #expect(albums.count == 144 && Set(albums.map(\.id)).count == 144)
     }
 
+    @Test func leavesThingsOutOfTheTasteProfile() async throws {
+        let client = try await signedIn(), key = ListOrigin(type: "flow", id: "test").tasteKey
+        try await client.setTasteExclusion(key, true)
+        #expect(try await client.tasteExclusions().contains(key))
+        try await client.setTasteExclusion(key, false)
+        #expect(try await !client.tasteExclusions().contains(key))
+    }
+
     @Test func sortsTheLibraryIntoDecades() async throws {
         let client = try await signedIn(), decades = try await client.decades()
         #expect(decades.map(\.year) == [2020, 2010, 2000, 1990, 1980, 1970])

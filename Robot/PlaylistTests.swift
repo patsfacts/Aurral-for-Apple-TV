@@ -26,7 +26,7 @@ final class PlaylistTests: XCTestCase {
         let robot = RemoteControl("playlist")
         await robot.reset()
         robot.open("playlist?id=mix&title=Road%20trip")
-        _ = robot.wait(10, until: { $0.buttons.contains { $0.label == "Edit" } })
+        _ = robot.wait(10, until: { $0.buttons.contains { $0.label == "More" } })
         var tracks = order(robot)
         guard tracks.count == 6 else { robot.note("found \(tracks)"); return robot.finish() }
 
@@ -55,10 +55,10 @@ final class PlaylistTests: XCTestCase {
 
         // As the server has it.
         robot.open("playlist?id=mix&title=Road%20trip")
-        _ = robot.wait(10, until: { $0.buttons.contains { $0.label == "Edit" } })
+        _ = robot.wait(10, until: { $0.buttons.contains { $0.label == "More" } })
         expect(tracks, "after opening it again", robot)
 
-        if let edit = robot.look()?.buttons.first(where: { $0.label == "Edit" }), robot.go(to: edit, depth: 1) != nil {
+        if let more = robot.look()?.buttons.first(where: { $0.label == "More" }), robot.go(to: more, depth: 1) != nil {
             robot.press(.select)
             sleep(1)
             robot.picture("edit")
@@ -77,14 +77,14 @@ final class PlaylistTests: XCTestCase {
             robot.pick("Save")
             if robot.wait(5, until: { $0.texts.contains("Road trip home") }) == nil { robot.note("the new name doesn’t show") }
             sleep(2)
-            if robot.settle(3)?.focus?.label != "Edit" { robot.note("after renaming, the focus isn’t back on Edit") }
+            if robot.settle(3)?.focus?.label != "More" { robot.note("after renaming, the focus isn’t back on More") }
             robot.press(.select)
             sleep(1)
             robot.pick("Delete playlist")
             robot.picture("delete")
             robot.pick("Delete playlist")
             if robot.wait(6, until: { $0.status?.depth == 0 }) == nil { robot.note("deleting it doesn’t close its page") }
-        } else { robot.note("couldn’t reach Edit") }
+        } else { robot.note("couldn’t reach More") }
         robot.open("playlists")
         if robot.settle()?.buttons.contains(where: { $0.label.hasPrefix("Road trip") }) == true { robot.note("the deleted playlist is still listed") }
         await robot.reset()

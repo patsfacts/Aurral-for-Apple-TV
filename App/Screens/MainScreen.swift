@@ -100,6 +100,8 @@ struct MainScreen: View {
         #endif
         .background { FocusRescue() }
         .overlay(alignment: .top) { ArrivalNote() }
+        .overlay { TasteNote(isAtTop: navigator.path.last == .player) }
+        .failureAlert("Couldn’t update your taste profile", Binding { model.taste.failure } set: { model.taste.failure = $0 })
         #if DEBUG
         .overlay(alignment: .bottomLeading) { RobotStatus(place: place.rawValue, path: navigator.path, isMenuOpen: menu.isOpen) }
         #endif

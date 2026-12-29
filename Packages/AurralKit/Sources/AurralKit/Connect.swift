@@ -135,7 +135,7 @@ public struct ConnectTrack: Codable, Hashable, Sendable {
         trackMbid = song.trackMBID
         libraryTrackId = song.trackID.map(ConnectID.init)
         libraryAlbumId = song.albumID.map(ConnectID.init)
-        queueSource = isAutoplay ? .autoplay : nil
+        queueSource = isAutoplay ? .autoplay : song.list.map { ConnectSource(type: $0.type, id: ConnectID($0.id)) }
         // The server drops a whole message over one long address.
         guard src.count <= 1000, id.count <= 128 else { return nil }
         if (artwork?.count ?? 0) > 1000 { artwork = nil }
@@ -158,7 +158,7 @@ public struct ConnectTrack: Codable, Hashable, Sendable {
                     streamPath: path, artworkPath: artwork.map { $0.hasPrefix("/") && !$0.hasPrefix("//") ? "/api" + Self.withoutAPI($0) : $0 },
                     trackID: libraryTrackId?.value, albumID: libraryAlbumId?.value,
                     artistMBID: artistMbid, albumMBID: albumMbid, trackMBID: trackMbid, recordsHistory: recordHistory ?? false,
-                    missing: isPreview == true && path?.hasPrefix("/playlists/stream/") == true ? .saved : nil)
+                    missing: isPreview == true && path?.hasPrefix("/playlists/stream/") == true ? .saved : nil).started(from: ListOrigin(queueSource))
     }
 
     private static func withoutAPI(_ path: String) -> String { path.hasPrefix("/api/") ? String(path.dropFirst(4)) : path }
@@ -270,6 +270,8 @@ public struct ConnectCommand: Codable, Hashable, Sendable {
     public var entryIds: [String]?
     public var undoToken: String?
     public var tracks: [ConnectTrack]?
+    /// Where the tracks came from, for those that don't say.
+    public var source: ConnectSource?
     public var initialTracks: [ConnectTrack]?
     public var first: ConnectTrack?
     public var startTrackId: ConnectID?
@@ -438,6 +440,11 @@ public final class ConnectSocket: Sendable {
         task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
         return true
     }
+}
+
+extension Collection<ConnectTrack> {
+    /// As this app plays them, started from `source` unless they say otherwise.
+    public func songs(from source: ConnectSource?) -> [Song] { map { $0.queueSource == nil ? $0.song.started(from: ListOrigin(source)) : $0.song } }
 }
 
 extension ConnectTrack {

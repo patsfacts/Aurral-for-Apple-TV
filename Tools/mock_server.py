@@ -44,6 +44,9 @@ PLAYLISTS = [("mix", "Road trip", 1766000000000, ["1-0", "5-0", None, "2-1", "3-
              ("focus", "Focus", 1766400000000, [f"{n}-0" for n in range(5, 45)])]
 FLOWS = [("weekly", "Weekly discovery", ["9-0", "10-0", "11-0"]), ("finds", "Fresh finds", ["12-0", "13-0", "14-0", "15-0", "16-0"])]
 FETCHED = {}             # When the missing tracks of a Flow were asked for.
+EXCLUDED = []    # Kept out of the taste profile. /api/mock/taste shows it, with each play's list, and ?is=broken refuses changes.
+HEARD_FROM = []
+TASTE_BROKEN = [False]
 NO_SOURCE = [False]      # /api/mock/source?is=none refuses downloads.
 
 
@@ -569,6 +572,12 @@ CONNECT = Connect()
 GENRES = [("indie rock", 41), ("dream pop", 28), ("jazz", 19), ("ambient", 14), ("soul", 9), ("singer-songwriter", 6)]
 
 
+def synced(playlist):
+    """Where a playlist that was synced from Discover came from."""
+    entry = next((b for b in BROWSE if SAVED.get(b[1]) == playlist), None)
+    return {"importSource": {"provider": {"deezer": "deezer-playlist"}.get(entry[0], f"aurral-{entry[0]}"), "externalId": entry[1], "syncEnabled": True}} if entry else {}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     mode = "ok"
@@ -623,6 +632,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/library/favorites":
             (STARRED.update if body["starred"] else STARRED.difference_update)(body["ids"])
             return self.reply(200, {"changedIds": body["ids"]})
+        if path == "/play-events/taste-exclusions" and self.command == "PUT":
+            if TASTE_BROKEN[0]: return self.reply(500, {"error": "Not now"})
+            if body["key"] in EXCLUDED: EXCLUDED.remove(body["key"])
+            if body["excluded"]: EXCLUDED.append(body["key"])
+            return self.reply(204, b"")
         if path == "/play-events/now-playing":
             print("now playing", body["title"], flush=True)
             return self.reply(202, b"")
@@ -630,6 +644,7 @@ class Handler(BaseHTTPRequestHandler):
             print("played", body["title"], flush=True)
             PLAYS.append(body["trackId"])
             HEARD.append((body["trackId"], body["playedAt"]))
+            HEARD_FROM.append([body["title"], body.get("playlistKey")])
             return self.reply(201, {"event": body})
         self.reply(200, {"success": True})
 
@@ -676,7 +691,8 @@ class Handler(BaseHTTPRequestHandler):
             CONNECT.reset()
             DELAY[0] = 0
             FETCHED.clear()
-            NO_SOURCE[0] = False
+            NO_SOURCE[0] = TASTE_BROKEN[0] = False
+            EXCLUDED.clear(), HEARD_FROM.clear()
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -948,6 +964,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/source":
             NO_SOURCE[0] = query.get("is") == "none"
             return self.reply(200, {})
+        if path == "/mock/taste":
+            TASTE_BROKEN[0] = query.get("is") == "broken"
+            return self.reply(200, {"excluded": EXCLUDED, "heard": HEARD_FROM})
         if path == "/mock/version":
             VERSION[0] = query.get("is", "mock")
             return self.reply(200, {})
@@ -1005,6 +1024,9 @@ class Handler(BaseHTTPRequestHandler):
                  "coverUrl": f"/api/artists/release-group/{mbid(a, t)}/cover/image"} for a, t, kind, date in found[first:first + size]]})
         if path == "/library":
             return self.library(query)
+        if path == "/play-events/taste-exclusions":
+            # New in 3.5.0.
+            return self.reply(404, {"error": "Not found"}) if VERSION[0].startswith("3.4") else self.reply(200, EXCLUDED)
         if path == "/lyrics":
             track = query.get("libraryTrackId")
             return self.reply(500, {"error": "Lyrics broke"}) if track == "3-1" else self.reply(200, {"lyrics": LYRICS.get(track) or words(track)})
@@ -1016,7 +1038,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.search(query["q"])
         if path == "/playlists/status":
             return self.reply(200, {
-                "staticPlaylists": [{"id": i, "name": n, "trackCount": len(t), "updatedAt": u, "recordHistory": True, "ownerUserId": 2 if i == "shared" else 1} for i, n, u, t in PLAYLISTS],
+                "staticPlaylists": [{"id": i, "name": n, "trackCount": len(t), "updatedAt": u, "recordHistory": True, "ownerUserId": 2 if i == "shared" else 1} | synced(i) for i, n, u, t in PLAYLISTS],
                 "flows": [{"id": i, "name": n, "enabled": True, "size": 30, "lastRunAt": 1766300000000, "recordHistory": False} for i, n, _ in FLOWS],
                 "flowStats": {i: {"total": len(t), "done": len(t)} for i, _, t in FLOWS}})
         if match := re.fullmatch(r"/playlists/jobs/(.+)", path):

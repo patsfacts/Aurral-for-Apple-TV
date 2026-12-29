@@ -56,6 +56,8 @@ public struct Song: Identifiable, Hashable, Sendable {
     /// False for a playlist its owner keeps out of listening history.
     public let recordsHistory: Bool
     public let missing: Missing?
+    /// What it was started from, when that was a playlist or Flow.
+    public var list: ListOrigin?
 
     public var isPlayable: Bool { streamPath != nil }
     /// Not in the library, so what plays is found elsewhere and may be a clip.
@@ -141,8 +143,11 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let isSynced: Bool
     /// Who made it. Only they, or an admin, can rename or delete it.
     public let ownerID: Int?
+    /// What plays from it are counted under.
+    public let list: ListOrigin
 
-    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true, isSynced: Bool = false, ownerID: Int? = nil) {
+    public init(id: String, name: String, isFlow: Bool, songCount: Int, artworkRevision: Int? = nil, updated: Date? = nil, recordsHistory: Bool = true, isSynced: Bool = false, ownerID: Int? = nil, list: ListOrigin? = nil) {
+        self.list = list ?? ListOrigin(type: isFlow ? "flow" : "playlist", id: id)
         self.isSynced = isSynced
         self.ownerID = ownerID
         self.id = id
@@ -158,7 +163,7 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     private let artworkRevision: Int?
 
     public func named(_ name: String) -> Playlist {
-        Playlist(id: id, name: name, isFlow: isFlow, songCount: songCount, artworkRevision: artworkRevision, updated: updated, recordsHistory: recordsHistory, isSynced: isSynced, ownerID: ownerID)
+        Playlist(id: id, name: name, isFlow: isFlow, songCount: songCount, artworkRevision: artworkRevision, updated: updated, recordsHistory: recordsHistory, isSynced: isSynced, ownerID: ownerID, list: list)
     }
 }
 
@@ -193,6 +198,8 @@ public struct PlayReport: Codable, Equatable, Sendable {
     public let playedAt: Int?
     public let source: String
     public let streamPath: String?
+    /// The playlist or Flow it was started from, which may be kept out of the taste profile.
+    public let playlistKey: String?
 
     public init(_ song: Song, playedAt: Date?) {
         trackId = song.trackID ?? song.trackMBID ?? song.id
@@ -207,6 +214,7 @@ public struct PlayReport: Codable, Equatable, Sendable {
         self.playedAt = playedAt.map { Int($0.timeIntervalSince1970 * 1000) }
         source = "aurral-tv"
         streamPath = playedAt == nil ? song.streamPath : nil
+        playlistKey = playedAt == nil ? nil : song.list?.tasteKey
     }
 }
 
@@ -326,7 +334,7 @@ extension AurralClient {
     /// Every song in order, including ones that aren't downloaded yet.
     public func songs(in playlist: Playlist) async throws -> [Song] {
         let jobs: [PlaylistJobWire] = try await send("/playlists/jobs/\(playlist.id)")
-        return jobs.map { $0.song(recordsHistory: playlist.recordsHistory) }
+        return jobs.map { $0.song(recordsHistory: playlist.recordsHistory).started(from: playlist.list) }
     }
 
     public func search(_ text: String) async throws -> SearchResults {
@@ -439,7 +447,7 @@ struct PlaylistStatusWire: Decodable {
         let artworkRevision: Int?
         let recordHistory: Bool?
         let ownerUserId: Int?
-        struct Source: Decodable { let syncEnabled: Bool? }
+        struct Source: Decodable { let syncEnabled: Bool?; let provider: String?; let externalId: String? }
         let importSource: Source?
 
         var playlist: Playlist { make(isFlow: false, songs: trackCount ?? 0, date: updatedAt) }
@@ -447,7 +455,8 @@ struct PlaylistStatusWire: Decodable {
 
         private func make(isFlow: Bool, songs: Int, date: Double?) -> Playlist {
             Playlist(id: id, name: name, isFlow: isFlow, songCount: songs, artworkRevision: artworkRevision,
-                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true, isSynced: importSource?.syncEnabled == true, ownerID: ownerUserId)
+                     updated: date.map { Date(timeIntervalSince1970: $0 / 1000) }, recordsHistory: recordHistory ?? true, isSynced: importSource?.syncEnabled == true, ownerID: ownerUserId,
+                     list: importSource?.syncEnabled == true ? .original(provider: importSource?.provider, id: importSource?.externalId) : nil)
         }
     }
     let staticPlaylists: [Item]

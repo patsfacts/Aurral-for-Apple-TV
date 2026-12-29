@@ -10,6 +10,17 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 28, 2026
 
+### Taste profile: `save/46-taste-profile`
+
+**New:**
+
+- Leave a track out of your recommendations: hold Select on it and choose **Exclude from taste profile**, or use the "…" button on Now Playing. The same place brings it back.
+- Do the same for a playlist or Flow with **More** on its page. That covers what you start from it. The same songs played from somewhere else still count.
+- Only future plays are affected. Your history, play counts and Wrapped stay as they are.
+- It needs Aurral 3.5.0 or later, and isn't shown on older servers.
+
+**Changed:** a playlist's Edit button is now called More. Rename and Delete are still in it.
+
 ### Testing in one command
 
 **New:** `Tools/check.py` looks at what changed, says which tests that needs, and runs them. [TESTING.md](TESTING.md) explains how much to test for a small change and for a release, and when to test everything again.

@@ -121,6 +121,9 @@ struct PlaylistScreen: View {
     @FocusState private var editIsFocused: Bool
     @FocusState private var row: Song.ID?
 
+    /// One found by searching doesn't say whether it's a copy of one from Discover.
+    private var taste: TasteSubject? { listed != nil || playlist.isFlow ? .list((listed ?? playlist).list) : nil }
+    private var isManaged: Bool { listed.map(model.manages) ?? false }
     private var canEdit: Bool { listed.map { !$0.isFlow && !$0.isSynced } == true && model.abilities.addsPlaylists }
 
     var body: some View {
@@ -143,6 +146,7 @@ struct PlaylistScreen: View {
             .task {
                 guard !playlist.isFlow, let found = try? await model.playlists() else { return }
                 listed = found.first { $0.id == playlist.id }
+                if let listed { songs = songs?.map { $0.started(from: listed.list) } }
             }
     }
 
@@ -172,7 +176,7 @@ struct PlaylistScreen: View {
         }
         .disabled(songs?.contains(where: \.isPlayable) != true)
         if isFlow { downloadButton }
-        if canEdit { PillButton("Edit", systemImage: "ellipsis") { edits = true }.focused($editIsFocused) }
+        if canEdit && isManaged || taste.flatMap(model.taste.isExcluded) != nil { PillButton("More", systemImage: "ellipsis") { edits = true }.focused($editIsFocused) }
     }
 
     private func line(_ song: Song) -> some View {
@@ -192,7 +196,7 @@ struct PlaylistScreen: View {
     }
 
     private var dialogs: PlaylistDialogs {
-        PlaylistDialogs(name: model.name(of: playlist), isManaged: listed.map(model.manages) ?? false, edits: $edits, rename: rename, delete: delete) { insist { editIsFocused = true } }
+        PlaylistDialogs(name: model.name(of: playlist), isManaged: canEdit && isManaged, hasTracksToEdit: canEdit, taste: taste, isOpen: $edits, rename: rename, delete: delete) { insist { editIsFocused = true } }
     }
 
     // MARK: A Flow's missing tracks
@@ -367,7 +371,8 @@ struct PlaylistScreen: View {
         while songs == nil || onTheWay > 0 {
             do {
                 let asked = Date.now
-                let found = try await model.load { try await $0.songs(in: playlist) }
+                let received = try await model.load { try await $0.songs(in: playlist) }
+                let found = received.map { $0.started(from: (listed ?? playlist).list) }
                 if moving == nil, lastEdit.addingTimeInterval(5) < asked {
                     let couldPlay = songs?.contains(where: \.isPlayable) == true
                     if found != songs { songs = found }
@@ -385,32 +390,38 @@ struct PlaylistScreen: View {
     }
 }
 
-/// What the Edit button opens.
-private struct PlaylistDialogs: ViewModifier {
+/// What the More button opens.
+struct PlaylistDialogs: ViewModifier {
     let name: String
     /// Only whoever made it, or an admin, can rename and delete it.
-    let isManaged: Bool
-    @Binding var edits: Bool
-    let rename: (String) -> Void
-    let delete: () -> Void
+    var isManaged = false
+    var hasTracksToEdit = false
+    let taste: TasteSubject?
+    @Binding var isOpen: Bool
+    var rename: (String) -> Void = { _ in }
+    var delete: () -> Void = {}
     /// Back to the button, or the focus would go to Play.
     let closed: () -> Void
     @State private var isNaming = false
     @State private var newName = ""
     @State private var confirmsDelete = false
+    @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(name, isPresented: $edits, titleVisibility: .visible) {
+            .confirmationDialog(name, isPresented: $isOpen, titleVisibility: .visible) {
                 if isManaged {
                     Button("Rename") {
                         newName = name
                         isNaming = true
                     }
+                }
+                if let taste { TasteButton(subject: taste) }
+                if isManaged {
                     Button("Delete playlist", role: .destructive) { confirmsDelete = true }
                 }
             } message: {
-                Text("To move or remove a track, hold Select on it.")
+                Text(message)
             }
             .onChange(of: isNaming) { if !isNaming { closed() } }
             .onChange(of: confirmsDelete) { if !confirmsDelete { closed() } }
@@ -425,6 +436,12 @@ private struct PlaylistDialogs: ViewModifier {
             } message: {
                 Text("Your music will stay in your Library.")
             }
+    }
+
+    private var message: String {
+        let isExcluded = taste.flatMap(model.taste.isExcluded), name = taste?.name ?? ""
+        return [isExcluded.map { $0 ? "Plays started from \(name) don’t shape your recommendations." : "Excluding only affects future plays started from \(name)." },
+                hasTracksToEdit ? "To move or remove a track, hold Select on it." : nil].compactMap { $0 }.joined(separator: " ")
     }
 }
 

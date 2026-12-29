@@ -88,7 +88,7 @@ struct NowPlayingScreen: View {
     }
 }
 
-/// The way to the album and artist of the song that's on.
+/// The way to the album and artist of the song that's on, and whether it counts for recommendations.
 private struct SongPages: View {
     let song: Song
     @Environment(AppModel.self) private var model
@@ -96,12 +96,13 @@ private struct SongPages: View {
 
     var body: some View {
         let album = model.albumPage(of: song), hasArtist = song.artistID != nil || song.artistMBID != nil
-        if album != nil || hasArtist {
+        if album != nil || hasArtist || model.taste.isExcluded(.track(song)) != nil {
             Menu {
                 if let album { Button("Go to album", systemImage: "square.stack") { openPage(album) } }
                 if hasArtist {
                     Button("Go to artist", systemImage: "music.microphone") { Task { if let page = await model.artistPage(of: song) { openPage(page) } } }
                 }
+                Section { TasteButton(subject: .track(song)) }
             } label: {
                 RoundIcon(symbol: "ellipsis")
             }

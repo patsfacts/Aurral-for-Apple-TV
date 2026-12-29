@@ -12,6 +12,7 @@ final class AppModel {
     let images = ImageStore()
     let favorites = Favorites()
     let activity = ActivityMonitor()
+    let taste = Taste()
     /// What this account may add. Nothing, until the server says.
     private(set) var abilities = Abilities()
     /// The server's version, when it's too old for some of the app.
@@ -37,6 +38,8 @@ final class AppModel {
     /// What's queued, by where it streams from. The player only knows how to
     /// play a song, not what Aurral calls it.
     @ObservationIgnored private var songs: [String: Song] = [:]
+    /// The playlist or Flow each item was started from. By item, as the same song can be queued from two places.
+    @ObservationIgnored private var lists: [PlaybackItem.ID: ListOrigin] = [:]
     /// By song, including the ones that have none.
     @ObservationIgnored private var lyrics: [String: Lyrics?] = [:]
     @ObservationIgnored private var source: SongSource?
@@ -113,6 +116,7 @@ final class AppModel {
         images.reset()
         lyrics = [:]
         songs = [:]
+        lists = [:]
         genres = [:]
         signInNotice = notice
         session = nil
@@ -124,6 +128,7 @@ final class AppModel {
         TVTopShelfContentProvider.topShelfContentDidChange()
         favorites.reset(client)
         activity.use(client)
+        taste.use(client)
         connect.use(client)
         plays.use(client, session: session)
         abilities = Abilities()
@@ -144,6 +149,7 @@ final class AppModel {
             abilities = found
         }
         Task { await checkVersion() }
+        Task { await taste.refresh() }
     }
 
     /// An update can arrive at any time, so this is asked again too.
@@ -210,7 +216,7 @@ final class AppModel {
 
     // MARK: Songs
 
-    func song(for item: PlaybackItem?) -> Song? { item.flatMap { songs[$0.mediaKey] } }
+    func song(for item: PlaybackItem?) -> Song? { item.flatMap { songs[$0.mediaKey]?.started(from: lists[$0.id]) } }
 
     /// Where a song's album is: in the library, or outside it for a preview.
     func albumPage(of song: Song) -> Page? {
@@ -356,7 +362,8 @@ final class AppModel {
 
     /// Plays `first`, then music like the seed.
     func startRadio(_ seed: RadioSeed, first: Song? = nil) async throws {
-        let first = first?.isPlayable == true ? first : nil
+        // From here on it's the radio, not the playlist it was found in.
+        let first = first?.isPlayable == true ? first?.started(from: nil) : nil
         // Picking the song that's on carries it on, rather than starting it again.
         let songs = try await load { try await $0.radio(seed, excluding: [first?.trackID].compactMap { $0 }) }
         let list = [first].compactMap { $0 } + songs
@@ -425,12 +432,14 @@ final class AppModel {
         let path = song.streamPath ?? ""
         songs[path] = song
         let file = client.file(path, format: song.format)
-        return PlaybackItem(
+        let item = PlaybackItem(
             mediaKey: path, title: song.title, artist: song.artist, album: song.album, albumID: song.albumID ?? "",
             artworkPath: song.artworkPath, duration: song.duration, sampleRate: song.sampleRate,
             fileExtension: file.fileExtension, fileRequest: file.request, streamURL: client.playerURL(path, format: song.format),
             fallback: (client.clip(of: song) ?? client.libraryCopy(of: song)).map { .init(request: $0.request, url: $0.url) }, isPreview: song.isPreview, isAutoplay: isAutoplay
         )
+        if let list = song.list { lists[item.id] = list }
+        return item
     }
 }
 

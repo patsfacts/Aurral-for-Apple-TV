@@ -321,6 +321,8 @@ struct BrowsePlaylistScreen: View {
     @State private var failure: String?
     @State private var isAsking = false
     @State private var isSyncing = false
+    @State private var isMoreOpen = false
+    @FocusState private var moreIsFocused: Bool
     @State private var attempt = 0
     @FocusState private var playIsFocused: Bool
 
@@ -329,7 +331,7 @@ struct BrowsePlaylistScreen: View {
             PlayOrPreview(songs: songs, focus: $playIsFocused) { play(shuffled: $0) }
             if let libraryID {
                 PillButton("Open", systemImage: "music.note.list") {
-                    openPage(.playlist(Playlist(id: libraryID, name: playlist.name, isFlow: false, songCount: songs?.count ?? playlist.songCount)))
+                    openPage(.playlist(Playlist(id: libraryID, name: playlist.name, isFlow: false, songCount: songs?.count ?? playlist.songCount, list: playlist.list)))
                 }
                 .accessibilityLabel("Open playlist")
             } else if model.abilities.addsPlaylists, songs != nil {
@@ -337,6 +339,7 @@ struct BrowsePlaylistScreen: View {
             }
             PillButton("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
                 .disabled(songs?.isEmpty != false)
+            if model.taste.isExcluded(.list(playlist.list)) != nil { PillButton("More", systemImage: "ellipsis") { isMoreOpen = true }.focused($moreIsFocused) }
         } list: {
             if let songs, songs.isEmpty {
                 ContentUnavailableView("This playlist has no tracks.", systemImage: "music.note.list")
@@ -353,6 +356,7 @@ struct BrowsePlaylistScreen: View {
             }
         }
         .failureAlert("Couldn’t sync this playlist", $failure)
+        .modifier(PlaylistDialogs(name: playlist.name, taste: .list(playlist.list), isOpen: $isMoreOpen) { moreIsFocused = true })
         .confirmationDialog("Sync \(playlist.name)?", isPresented: $isAsking, titleVisibility: .visible) {
             Button("Sync playlist") { sync() }
             Button("Cancel", role: .cancel) {}

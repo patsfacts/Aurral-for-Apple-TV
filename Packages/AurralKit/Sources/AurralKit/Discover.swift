@@ -56,6 +56,7 @@ public struct BrowsePlaylist: Identifiable, Hashable, Sendable {
     public var id: String { "\(provider)/\(playlistID)" }
     public let provider: String
     public let playlistID: String
+    public var list: ListOrigin { ListOrigin(type: provider + "-playlist", id: playlistID) }
     public let name: String
     public let detail: String?
     public let songCount: Int
@@ -242,7 +243,7 @@ extension AurralClient {
     public func open(_ playlist: BrowsePlaylist) async throws -> (songs: [Song], libraryID: String?, updates: String?) {
         struct Response: Decodable { let tracks: [CatalogSongWire]; let libraryPlaylistId: String?; let updateCadence: String? }
         let wire: Response = try await send(Self.path(playlist), timeout: 60)
-        return (wire.tracks.enumerated().map { $1.song(at: $0) }, wire.libraryPlaylistId, wire.updateCadence)
+        return (wire.tracks.enumerated().map { $1.song(at: $0).started(from: playlist.list) }, wire.libraryPlaylistId, wire.updateCadence)
     }
 
     /// Everything Aurral can find that isn't in the library.

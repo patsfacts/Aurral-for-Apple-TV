@@ -82,6 +82,16 @@ private let servers = (ProcessInfo.processInfo.environment["REAL_SERVERS"] ?? ""
             try await client.report(PlayReport(song, playedAt: .now))
             return try await client.home().played.contains { $0.id == song.albumID }
         }
+        await notes.check("taste profile") {
+            guard let song = try await client.songs(SongQuery(sort: .name), limit: 1).songs.first, let key = song.tasteKey else { return false }
+            let list = ListOrigin(type: "flow", id: "robot")
+            for key in [key, list.tasteKey] { try await client.setTasteExclusion(key, true) }
+            let out = try await client.tasteExclusions()
+            try await client.report(PlayReport(song.started(from: list), playedAt: .now))
+            for key in [key, list.tasteKey] { try await client.setTasteExclusion(key, false) }
+            let left = try await client.tasteExclusions()
+            return out.isSuperset(of: [key, list.tasteKey]) && left.isDisjoint(with: [key, list.tasteKey])
+        }
         await notes.check("listening") { try await client.listening(by: "demo", over: .month).plays > 0 }
         await notes.check("saved queue") {
             let songs = try await client.songs(SongQuery(sort: .name), limit: 4).songs

@@ -231,7 +231,7 @@ final class Connect {
 
     private func pickUp(_ snapshot: ConnectSnapshot, playing: Bool) -> Bool {
         // One item for each track, so turning shuffle off still finds its place.
-        let items = snapshot.queue.map { track in model.items([track.song], isAutoplay: track.isAutoplay).first }
+        let items = zip(snapshot.queue, snapshot.queue.songs(from: snapshot.source)).map { track, song in model.items([song], isAutoplay: track.isAutoplay).first }
         let order = snapshot.playbackOrder.compactMap { items.indices.contains($0) ? items[$0] : nil }
         guard snapshot.playbackOrder.indices.contains(snapshot.currentIndex), items.indices.contains(snapshot.playbackOrder[snapshot.currentIndex]),
               let current = items[snapshot.playbackOrder[snapshot.currentIndex]], let index = order.firstIndex(where: { $0.id == current.id }) else {
@@ -367,9 +367,9 @@ final class Connect {
             let start = tracks.firstIndex { $0.id == command.startTrackId?.value || $0.libraryTrackId == command.startTrackId } ?? 0
             guard tracks.contains(where: { $0.song.isPlayable }) else { return ConnectOutcome(ok: false, error: "Nothing here can be played on Apple TV.") }
             stopControlling()
-            model.playHere(tracks.map(\.song), from: command.startTrackId == nil ? 0 : start, shuffled: command.shuffle ?? false)
-        case "queue_next": model.playNextHere((command.tracks ?? []).map(\.song))
-        case "add_to_queue": model.addToQueueHere((command.tracks ?? []).map(\.song))
+            model.playHere(tracks.songs(from: command.source), from: command.startTrackId == nil ? 0 : start, shuffled: command.shuffle ?? false)
+        case "queue_next": model.playNextHere((command.tracks ?? []).songs(from: command.source))
+        case "add_to_queue": model.addToQueueHere((command.tracks ?? []).songs(from: command.source))
         case "start_radio":
             guard let seed = command.seed, let client else { return ConnectOutcome(ok: false, error: "Invalid radio seed") }
             let first = command.first.map { [$0.song] } ?? []

@@ -343,7 +343,7 @@ struct SongButton: View {
         .disabled(!song.isPlayable && edits == nil)
         .contextMenu {
             if song.isPlayable { QueueMenu(radio: RadioSeed([song]), first: song) { [song] } }
-            if let edits { editing(edits) }
+            if let edits { Section { editing(edits) } }
         }
     }
 
@@ -351,7 +351,7 @@ struct SongButton: View {
         if !edits.isFirst || !edits.isLast { Button("Move", systemImage: "arrow.up.arrow.down", action: edits.move) }
         if !edits.isFirst { Button("Move to top", systemImage: "arrow.up.to.line", action: edits.toTop) }
         if !edits.isLast { Button("Move to bottom", systemImage: "arrow.down.to.line", action: edits.toBottom) }
-        Button("Remove from playlist", systemImage: "minus.circle", role: .destructive, action: edits.remove)
+        Button("Remove from playlist", systemImage: "text.badge.minus", role: .destructive, action: edits.remove)
     }
 }
 
@@ -374,6 +374,7 @@ struct QueueMenu: View {
                 Task { if (try? await model.startRadio(radio, first: first)) != nil { openPage(.player) } }
             }
         }
+        if let first { Section { TasteButton(subject: .track(first)) } }
     }
 
     private func add(_ put: @escaping ([Song]) -> Void) {

@@ -16,8 +16,9 @@ final class CustomEngine: PlaybackEngine {
     private let output: AudioOutput
     private let matchesSourceRate: () -> Bool
     private let files = TrackFileStore()
-    private let engine = AVAudioEngine()
-    private let node = AVAudioPlayerNode()
+    /// Not private, so a test can freeze them.
+    let engine = AVAudioEngine()
+    let node = AVAudioPlayerNode()
     private let equalizer = AVAudioUnitEQ(numberOfBands: Equalizer.frequencies.count)
     private var settings = AudioSettings()
     private var isEqualizerConnected = false
@@ -36,6 +37,14 @@ final class CustomEngine: PlaybackEngine {
     private var heldTime = 0.0
     private var isPaused = false
     private var renderRate = 0.0
+    /// How far the sound got, and when it last moved. See `checkForStall`.
+    private var heardFrames: AVAudioFramePosition = 0
+    private var heardAt = ContinuousClock.now
+    private var stalls = 0
+    /// Paused because nothing would play, so Play has to begin from scratch.
+    private var hasLostOutput = false
+    /// Speakers on the network can take a while to begin.
+    private static let longestStall = 3.0, mostStalls = 5
     /// For tests, which shouldn't be heard.
     var isMuted = false { didSet { engine.mainMixerNode.outputVolume = isMuted ? 0 : 1 } }
     private var cleanups = 0
@@ -136,6 +145,11 @@ final class CustomEngine: PlaybackEngine {
         guard pump != nil else {
             onEvent?(.state(.loading))
             return
+        }
+        if hasLostOutput {
+            engine.stop()
+            renderRate = 0
+            return seek(to: heldTime)
         }
         do {
             try engine.start()
@@ -309,6 +323,8 @@ final class CustomEngine: PlaybackEngine {
                 try node.playAudio()
                 onEvent?(.state(.playing))
             }
+            heardFrames = 0
+            heardAt = .now
             startTicker()
             if !track.isFinished { fetchRest(of: track) }
         } catch {
@@ -431,9 +447,43 @@ final class CustomEngine: PlaybackEngine {
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
+                self?.checkForStall()
                 self?.checkForAdvance()
             }
         }
+    }
+
+    /// The engine can stop without saying so, such as when the sound moves to
+    /// other speakers. Then it's still "playing", but nothing moves.
+    private func checkForStall() {
+        guard !isPaused, let pump else { return heardAt = .now }
+        let frames = playedFrames
+        if frames > heardFrames {
+            heardFrames = frames
+            heardAt = .now
+            // It has really recovered once it's played for a while.
+            if Double(frames) > renderRate * Self.longestStall { stalls = 0 }
+            return
+        }
+        guard ContinuousClock.now - heardAt > .seconds(Self.longestStall) else { return }
+        stalls += 1
+        // Nothing to play on, so don't pretend.
+        guard stalls <= Self.mostStalls else {
+            stalls = 0
+            pause()
+            heldTime = pump.position(at: heardFrames, in: markerIndex)?.time ?? heldTime
+            hasLostOutput = true
+            return
+        }
+        startOver()
+    }
+
+    /// Connects everything to the output again, and carries on from what was heard last.
+    private func startOver() {
+        let place = pump?.position(at: max(heardFrames, playedFrames), in: markerIndex)?.time ?? heldTime
+        engine.stop()
+        renderRate = 0
+        seek(to: place)
     }
 
     private func checkForAdvance() {
@@ -490,12 +540,19 @@ final class CustomEngine: PlaybackEngine {
     /// The route or the hardware rate changed underneath us, and the engine stopped.
     private func configurationChanged() {
         let hardware = engine.outputNode.outputFormat(forBus: 0).sampleRate
-        guard pump != nil, !engine.isRunning || hardware != renderRate else { return }
+        guard pump != nil else { return }
+        guard !engine.isRunning || hardware != renderRate else {
+            // It says it's still running. See soon whether that's so, unless it's only just begun.
+            if heardFrames > 0 { heardAt = min(heardAt, .now - .seconds(Self.longestStall - 1)) }
+            return
+        }
         if isPaused && hardware == renderRate { return }
-        seek(to: currentTime)
+        // By now the place can be lost, with the engine stopped.
+        if isPaused { seek(to: heldTime) } else { startOver() }
     }
 
     private func halt() {
+        hasLostOutput = false
         loading?.cancel()
         loading = nil
         loadingRest?.cancel()

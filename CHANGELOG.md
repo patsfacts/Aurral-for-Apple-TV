@@ -20,6 +20,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - The next song is only fetched once the current one is all here.
 - Jumping far ahead in a song that has just started still takes a moment, as it has to arrive up to there.
 
+**Fixed:** with the custom player, the music could freeze when the sound moved to other speakers or headphones, while the app still said it was playing. Now it notices within a few seconds and carries on from the same place. If there's nothing to play on, it pauses.
+
 ### Reaching your server: `save/48-server-fixes`
 
 **Fixed:**

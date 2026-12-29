@@ -5,7 +5,7 @@
     Tools/check.py --plan           only says what it would run, and why
     Tools/check.py quick            the short set, whatever changed
     Tools/check.py full             the full regression, for a release
-    Tools/check.py --tv "Main TV"   also on that real Apple TV, which it takes over for a few minutes
+    Tools/check.py --tv "Main TV"   also on that real Apple TV, which it takes over for about 20 minutes
 
     --since REF     compares with that commit or tag instead
     --again         repeats what already passed on exactly this code
@@ -438,7 +438,8 @@ def main():
     robot = [t for t in plan.robot if not passed(f"robot:{t}")]
     real = plan.real and not passed("real")
     hours = 0 if any(passed(f"listening:{h}") for h in (0.1, 0.5, 1) if h >= plan.hours) else plan.hours
-    tv = [t for t in quick if not passed(f"robot-tv:{t}")] if plan.tv else []
+    # robot.sh leaves that one out on a real Apple TV, and says why.
+    tv = [t for t in quick if t != "SignInTests/testSaysWhenAnAddressLeadsElsewhere" and not passed(f"robot-tv:{t}")] if plan.tv else []
 
     versions, are_up, are_here, some_up = real_servers() if real else ([], False, False, False)
     left = []
@@ -448,7 +449,7 @@ def main():
         left.append("Real Aurral servers: some are running, but not " + " and ".join(versions) + ". Stop them with python3 Tools/real_servers.py down, then run this again.")
     can_real = real and (are_up or are_here and not some_up)
     if tv and not options.tv:
-        left.append('A real Apple TV: run this again with --tv and its name, such as --tv "Main TV". It takes over the TV for about five minutes.')
+        left.append('A real Apple TV: run this again with --tv and its name, such as --tv "Main TV". It takes over the TV for about 20 minutes. After a restart, pick a user on it first.')
     if plan.level == "Full regression":
         left.append("The hand checks in TESTING.md, before a release. A feature release also needs a night: Tools/soak.py 8")
     if plan.look:
@@ -466,7 +467,7 @@ def main():
     if hours:
         steps.append((f"Listening for {hours * 60:.0f} minutes, in two simulators", hours * 60 + 2))
     if tv and options.tv:
-        steps.append((f"The robot on {options.tv}", 6))
+        steps.append((f"The robot on {options.tv}", 20))
     for name, _ in steps:
         print(f"  • {name}")
     if steps:

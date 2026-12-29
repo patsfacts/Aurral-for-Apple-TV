@@ -10,7 +10,7 @@ This looks at what changed since the last check that passed, says what that need
 Tools/check.py
 ```
 
-Before a release, run the full regression. With `--tv`, it also takes over that Apple TV for about five minutes:
+Before a release, run the full regression. With `--tv`, it also takes over that Apple TV for about 20 minutes. After a restart, pick a user on the TV first:
 
 ```bash
 Tools/check.py full --tv "Living Room"

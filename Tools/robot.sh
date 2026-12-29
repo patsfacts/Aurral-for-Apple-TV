@@ -18,6 +18,8 @@ case ${1:-quick} in
   all) TESTS=($QUICK $(grep -o 'func test[A-Za-z]*' Robot/WalkTests.swift | sed 's/func /WalkTests\//'));;
   *) TESTS=($@);;
 esac
+# It sends the app to localhost, which on a real Apple TV is the TV itself.
+[ -n "${TV:-}" ] && TESTS=(${TESTS:#SignInTests/testSaysWhenAnAddressLeadsElsewhere})
 N=${ROBOTS:-3}; (( N > ${#TESTS} )) && N=${#TESTS}
 # Before anything is deleted or built, as another run may be using it.
 [ -n "${TV:-}" ] && PORTS=(3920) || PORTS=({$((3920 + FIRST))..$((3919 + FIRST + N))})

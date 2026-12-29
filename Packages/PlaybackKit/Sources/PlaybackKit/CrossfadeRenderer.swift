@@ -4,7 +4,8 @@ import AVFAudio
 protocol Renderer: AnyObject {
     var markers: [GaplessRenderer.Marker] { get }
     var expectsMore: Bool { get set }
-    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double)
+    var isStarving: Bool { get }
+    func append(_ file: any AudioSource, at seconds: Double, gain: Float, overlap: Double)
     func removePending() -> Bool
     func render(frames: AVAudioFrameCount) throws -> GaplessRenderer.Output
 }
@@ -47,7 +48,10 @@ final class CrossfadeRenderer: Renderer {
         }
     }
 
-    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double) {
+    /// Only the last song can still be arriving: the next isn't fetched before that's done.
+    var isStarving: Bool { voices.last?.renderer.isStarving ?? false }
+
+    func append(_ file: any AudioSource, at seconds: Double, gain: Float, overlap: Double) {
         let length = AVAudioFramePosition(max(0, Double(file.length) / file.processingFormat.sampleRate - seconds) * format.sampleRate)
         if let last = voices.last, overlap <= 0 || last.isFinished {
             last.renderer.append(file, at: seconds, gain: gain)

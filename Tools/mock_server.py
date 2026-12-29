@@ -952,7 +952,7 @@ class Handler(BaseHTTPRequestHandler):
                 LEAKS.append(path)
             return self.file(audio(4, 0, "m4a"), "audio/mp4")
         if path == "/mock/door":
-            return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"), query.get("to", "localhost"))})
+            return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"), query.get("to", "localhost"), float(query.get("over", 0)))})
         # How people sign in, such as ?googleLoginEnabled=1. Nothing means only a password.
         if path == "/mock/sign-in":
             SIGN_IN.clear()
@@ -1114,9 +1114,16 @@ class Handler(BaseHTTPRequestHandler):
         body = data[first:last + 1]
         if self.mode == "cut":
             body, self.close_connection = body[:len(body) // 2], True
+        over = getattr(self.server, "over", 0)
         try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+            if not over:
+                self.wfile.write(body)
+            # In steps, so a whole file takes as long as it was told to.
+            step = max(1, int(len(data) / over / 20)) if over else 1
+            for start in range(0, len(body) if over else 0, step):
+                self.wfile.write(body[start:start + step])
+                time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 
 
@@ -1129,12 +1136,13 @@ class Door(ThreadingHTTPServer):
     Modes: ok, gone (nothing listens), dropped (connects, then hangs up), cut
     (half of each file), broken (files answer 500, the rest works), silent
     (never answers), slow (one to six seconds late), moved (sends everything on to
-    another host name, localhost or the one in &to=), moved-sign-in (only signing in), or a status such as 503 for everything."""
+    another host name, localhost or the one in &to=), moved-sign-in (only signing in), or a status such as 503 for everything.
+    With &over=20 a whole file takes 20 seconds to arrive."""
     doors = {}
     allow_reuse_address = True
 
     @classmethod
-    def use(cls, port, mode, to="localhost"):
+    def use(cls, port, mode, to="localhost", over=0):
         door = cls.doors.get(port)
         if door and mode == "gone":
             del cls.doors[port]
@@ -1152,7 +1160,7 @@ class Door(ThreadingHTTPServer):
             port = door.server_address[1]
             cls.doors[port] = door
             threading.Thread(target=door.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        door.mode, door.to = mode, to
+        door.mode, door.to, door.over = mode, to, over
         return cls.use(port, mode) if mode == "gone" else port
 
 

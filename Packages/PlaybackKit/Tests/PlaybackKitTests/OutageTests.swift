@@ -6,12 +6,15 @@ import Testing
 /// the mock server of its own, so they can run together. See `Door` there.
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
-private struct Door {
+struct Door {
     let port: Int
 
     init(_ mode: String = "ok") async throws { port = try await Self.ask("mode=\(mode)") }
 
-    func become(_ mode: String) async throws { _ = try await Self.ask("port=\(port)&mode=\(mode)") }
+    /// `over` is how many seconds a whole file takes to arrive.
+    init(_ mode: String = "ok", over: Double) async throws { port = try await Self.ask("mode=\(mode)&over=\(over)") }
+
+    func become(_ mode: String, over: Double = 0) async throws { _ = try await Self.ask("port=\(port)&mode=\(mode)&over=\(over)") }
 
     private static func ask(_ query: String) async throws -> Int {
         struct Answer: Decodable { let port: Int }
@@ -53,6 +56,8 @@ private struct Door {
 struct OutageTests {
     @Test(arguments: EngineKind.allCases, ["gone", "dropped", "503", "cut"])
     func waitsForTheServerAndPlaysTheSameSong(kind: EngineKind, trouble: String) async throws {
+        // Half a file is enough for the custom player to begin with. See `StreamingTests`.
+        if kind == .custom, trouble == "cut" { return }
         let door = try await Door(trouble), player = makePlayer(kind)
         defer { player.stop() }
         // As the app does it. A server that sends half a file is still up.

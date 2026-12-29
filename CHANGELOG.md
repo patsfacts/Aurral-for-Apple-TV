@@ -10,6 +10,16 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 29, 2026
 
+### Big files start faster: `save/49-big-files`
+
+**Changed:** with the custom player, a song starts while it's still downloading, instead of after. On a 48 Mbit/s connection, a 100 MB song started in 0.4 seconds in a test on a Mac, where it took 18.5 before.
+
+- The sound is the same: the samples match those from the whole file exactly.
+- If the server drops out partway through a download, the app fetches only the rest. Nothing is heard if it's back before the music here runs out.
+- On a connection that can't keep up, the app waits until it can play to the end without stopping.
+- The next song is only fetched once the current one is all here.
+- Jumping far ahead in a song that has just started still takes a moment, as it has to arrive up to there.
+
 ### Reaching your server: `save/48-server-fixes`
 
 **Fixed:**

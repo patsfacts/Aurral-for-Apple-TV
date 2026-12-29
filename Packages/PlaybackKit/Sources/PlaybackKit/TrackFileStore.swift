@@ -1,21 +1,11 @@
 import Foundation
 
-/// A downloaded track.
-struct TrackFile: Sendable {
-    let url: URL
-    /// In LUFS, when the server has measured it.
-    let loudness: Double?
-}
-
-/// Downloads whole tracks to the caches folder and keeps only the ones in use.
+/// Downloads tracks to the caches folder and keeps only the ones in use.
 actor TrackFileStore {
     private let folder: URL
     private let session: URLSession
-    private var downloads: [String: Task<TrackFile, Error>] = [:]
+    private var downloads: [String: SongDownload] = [:]
     private var lastCleanup = 0
-
-    /// What the server says it sent beats what was expected.
-    private static let extensions = ["audio/flac": "flac", "audio/x-flac": "flac", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a"]
 
     /// Emptied once per launch: what a previous run left is no use without its queue.
     private static let root: URL = {
@@ -30,46 +20,31 @@ actor TrackFileStore {
     }
 
     deinit {
+        for download in downloads.values { download.drop() }
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func file(for item: PlaybackItem) async throws -> TrackFile {
-        let task = downloads[item.mediaKey] ?? Task { [folder, session] in
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let temporary: URL, response: URLResponse
-            do {
-                (temporary, response) = try await Self.fetch(item.fileRequest, session)
-            } catch {
-                guard let fallback = item.fallback, !Task.isCancelled else { throw error }
-                (temporary, response) = try await Self.fetch(fallback.request, session)
-            }
-            let kind = Self.extensions[response.mimeType?.lowercased() ?? ""] ?? item.fileExtension
-            let destination = folder.appending(path: "\(UUID().uuidString).\(kind)")
-            try FileManager.default.moveItem(at: temporary, to: destination)
-            let loudness = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Aurral-Loudness").flatMap(Double.init)
-            return TrackFile(url: destination, loudness: loudness)
-        }
-        downloads[item.mediaKey] = task
-        do {
-            let file = try await task.value
-            // The system can empty caches while we run.
-            if FileManager.default.fileExists(atPath: file.url.path) { return file }
-        } catch {
-            if downloads[item.mediaKey] == task { downloads[item.mediaKey] = nil }
-            throw error
-        }
-        if downloads[item.mediaKey] == task { downloads[item.mediaKey] = nil }
-        return try await file(for: item)
+    /// As soon as the server answers, with the rest still on its way.
+    func open(_ item: PlaybackItem) async throws -> SongDownload {
+        try await fetch(item) { _ in true }
     }
 
-    private static func fetch(_ request: URLRequest, _ session: URLSession) async throws -> (URL, URLResponse) {
-        let (temporary, response) = try await session.download(for: request, delegate: KeepsSession())
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            try? FileManager.default.removeItem(at: temporary)
-            throw PlaybackError.http(status)
+    /// The whole file.
+    func file(for item: PlaybackItem) async throws -> SongDownload {
+        try await fetch(item) { $0.isFinished }
+    }
+
+    private func fetch(_ item: PlaybackItem, until isReady: @escaping (SongDownload.Progress) -> Bool) async throws -> SongDownload {
+        var download = downloads[item.mediaKey]
+        if let old = download, old.isUseless {
+            old.drop()
+            download = nil
         }
-        return (temporary, response)
+        let found = download ?? SongDownload(item, folder: folder, session: session)
+        downloads[item.mediaKey] = found
+        found.start()
+        try await found.wait(until: isReady)
+        return found
     }
 
     /// Requests can arrive out of order, and an old one would cancel a new
@@ -77,24 +52,9 @@ actor TrackFileStore {
     func keepOnly(_ keys: Set<String>, order: Int) {
         guard order > lastCleanup else { return }
         lastCleanup = order
-        for (key, task) in downloads where !keys.contains(key) {
+        for (key, download) in downloads where !keys.contains(key) {
             downloads[key] = nil
-            task.cancel()
-            Task { if let file = try? await task.value { try? FileManager.default.removeItem(at: file.url) } }
+            download.drop()
         }
-    }
-}
-
-/// A server can send a request on to another one, and the session mustn't follow.
-public final class KeepsSession: NSObject, URLSessionTaskDelegate, Sendable {
-    public override init() {}
-
-    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-        var request = request
-        let from = response.url
-        if request.url?.host() != from?.host() || request.url?.port != from?.port || request.url?.scheme != from?.scheme {
-            request.setValue(nil, forHTTPHeaderField: "Authorization")
-        }
-        return request
     }
 }

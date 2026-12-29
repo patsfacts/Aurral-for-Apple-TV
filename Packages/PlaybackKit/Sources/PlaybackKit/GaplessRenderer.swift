@@ -25,15 +25,17 @@ final class GaplessRenderer: Renderer {
     /// Set while another file is on its way, so the last one's tail isn't
     /// flushed before the next can join it.
     var expectsMore = false
+    /// Out of audio because the rest of a file hasn't arrived yet.
+    private(set) var isStarving = false
 
     private struct Input {
-        let file: AVAudioFile
+        let file: any AudioSource
         let startFrame: AVAudioFramePosition
         /// 1 leaves the samples alone.
         let gain: Float
     }
     private var pending: [Input] = []
-    private var current: AVAudioFile?
+    private var current: (any AudioSource)?
     private var gain: Float = 1
     private var converter: AVAudioConverter?
     private var converterStart: AVAudioFramePosition = 0
@@ -45,9 +47,9 @@ final class GaplessRenderer: Renderer {
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
     }
 
-    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double) { append(file, at: seconds, gain: gain) }
+    func append(_ file: any AudioSource, at seconds: Double, gain: Float, overlap: Double) { append(file, at: seconds, gain: gain) }
 
-    func append(_ file: AVAudioFile, at seconds: Double = 0, gain: Float = 1) {
+    func append(_ file: any AudioSource, at seconds: Double = 0, gain: Float = 1) {
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
         pending.append(Input(file: file, startFrame: min(max(0, frame), file.length), gain: gain))
     }
@@ -101,33 +103,36 @@ final class GaplessRenderer: Renderer {
 
     private func begin(_ input: Input) {
         let rate = input.file.processingFormat.sampleRate
-        input.file.framePosition = input.startFrame
+        input.file.begin(at: input.startFrame)
         current = input.file
         gain = input.gain
         markers.append(Marker(
             outputFrame: converterStart + AVAudioFramePosition((Double(framesFed) * format.sampleRate / rate).rounded()),
             trackTime: Double(input.startFrame) / rate,
-            source: SourceInfo(file: input.file)
+            source: input.file.info
         ))
     }
 
     private func read(_ count: AVAudioPacketCount, status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        isStarving = false
         while let file = current {
-            if file.framePosition < file.length,
-               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: max(count, 1)) {
-                do {
-                    try file.read(into: buffer, frameCount: max(count, 1))
-                } catch {
-                    readError = error
-                    status.pointee = .endOfStream
-                    return nil
-                }
-                if buffer.frameLength > 0 {
+            do {
+                switch try file.next(max(count, 1)) {
+                case .audio(let buffer):
                     if gain != 1 { buffer.multiply(by: gain) }
                     framesFed += AVAudioFramePosition(buffer.frameLength)
                     status.pointee = .haveData
                     return buffer
+                case .later:
+                    isStarving = true
+                    status.pointee = .noDataNow
+                    return nil
+                case .end: break
                 }
+            } catch {
+                readError = error
+                status.pointee = .endOfStream
+                return nil
             }
             guard let next = pending.first else {
                 status.pointee = expectsMore ? .noDataNow : .endOfStream

@@ -1,6 +1,9 @@
 import AVFAudio
 
-/// Our own playback path: whole files in, one continuous stream out.
+/// Our own playback path: files in, one continuous stream out.
+///
+/// A song starts while its file is still arriving. The next one is only fetched
+/// once that's done, so they don't compete, and is whole before it's joined on.
 ///
 /// Tracks are joined sample for sample while the output rate stays put. When
 /// matching the source rate, a track at a different rate waits for the last one
@@ -20,11 +23,13 @@ final class CustomEngine: PlaybackEngine {
     private var isEqualizerConnected = false
     private var pump: RenderPump?
     private var current: PlaybackItem?
-    private var currentFile: TrackFile?
+    private var currentFile: SongDownload?
     private var next: PlaybackItem?
-    private var nextFile: TrackFile?
+    private var nextFile: SongDownload?
     private var loading: Task<Void, Never>?
     private var loadingNext: Task<Void, Never>?
+    /// Keeps the rest of the current song coming.
+    private var loadingRest: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
     private var configurationObserver: NSObjectProtocol?
     private var markerIndex = 0
@@ -93,6 +98,11 @@ final class CustomEngine: PlaybackEngine {
         pump?.expectMore(true)
         loadingNext = Task { [files] in
             while !Task.isCancelled, next?.id == item.id {
+                // First what's playing now, which needs the connection more.
+                guard currentFile?.isFinished == true else {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    continue
+                }
                 do {
                     let file = try await files.file(for: item)
                     guard !Task.isCancelled, next?.id == item.id else { return }
@@ -137,7 +147,7 @@ final class CustomEngine: PlaybackEngine {
     }
 
     func seek(to seconds: Double) {
-        guard let currentFile, FileManager.default.fileExists(atPath: currentFile.url.path) else {
+        guard let currentFile, !currentFile.isUseless else {
             // Still loading, or the system cleared the cache. Start there instead.
             guard let current else { return }
             let following = next
@@ -145,7 +155,7 @@ final class CustomEngine: PlaybackEngine {
             setNext(following)
             return
         }
-        start(currentFile, at: seconds)
+        begin(currentFile, at: seconds)
     }
 
     func stop() {
@@ -165,10 +175,10 @@ final class CustomEngine: PlaybackEngine {
         keepFiles()
         loading = Task { [files] in
             do {
-                let file = try await files.file(for: item)
+                let file = try await files.open(item)
                 guard !Task.isCancelled, current?.id == item.id else { return }
                 currentFile = file
-                start(file, at: seconds)
+                begin(file, at: seconds)
             } catch {
                 guard !Task.isCancelled, current?.id == item.id else { return }
                 onEvent?(.failed(error))
@@ -176,19 +186,115 @@ final class CustomEngine: PlaybackEngine {
         }
     }
 
-    private func start(_ track: TrackFile, at seconds: Double) {
+    private func begin(_ track: SongDownload, at seconds: Double) {
         halt()
         heldTime = seconds
+        if track.isFinished { return startWhole(track, at: seconds) }
+        onEvent?(.state(.loading))
+        loading = Task {
+            do {
+                // Nothing to go by without its size.
+                if track.size == nil { try await track.wait { $0.isFinished } }
+                if !track.isFinished, let file = try await arriving(track, at: seconds) {
+                    guard !Task.isCancelled else { return file.cancel() }
+                    return start(file, of: track, at: seconds)
+                }
+                try await track.wait { $0.isFinished }
+                guard !Task.isCancelled else { return }
+                startWhole(track, at: seconds)
+            } catch {
+                guard !Task.isCancelled else { return }
+                onEvent?(.failed(error))
+            }
+        }
+    }
+
+    /// The song as it comes in, once there's enough to play on without stopping.
+    /// Nil when it can't be played before all of it is here.
+    private func arriving(_ track: SongDownload, at seconds: Double) async throws -> StreamingFile? {
+        let file = StreamingFile(track, at: seconds)
         do {
-            let file = try AVAudioFile(forReading: track.url)
+            // Its own wait doesn't end when the server goes away, so watch for that too.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await file.open()
+                    let length = Double(file.length) / file.processingFormat.sampleRate, left = max(0, length - seconds)
+                    try await track.wait { now in
+                        guard let total = now.total, length > 0 else { return false }
+                        // Apple's decoder takes 64 KB at a time, which is seconds of a small file.
+                        let ahead = Double(now.received - 150_000) / Double(total) * length - seconds
+                        // It has to arrive before it's needed, with some to spare.
+                        return ahead > min(1, left) && Double(total - now.received) / now.speed < left * 0.8
+                    }
+                    try await file.fill(1)
+                }
+                group.addTask { try await track.wait { $0.isFinished } }
+                // The whole file arriving first is fine too.
+                defer { group.cancelAll() }
+                try await group.next()
+            }
+        } catch PlaybackError.unreadable {
+            file.cancel()
+            return nil
+        } catch {
+            file.cancel()
+            guard !Task.isCancelled, [.away, .hiccup].contains(Trouble(error)), let file = await arrived(track, at: seconds) else { throw error }
+            return file
+        }
+        if track.isFinished {
+            file.cancel()
+            return nil
+        }
+        return file
+    }
+
+    /// The server went away, but there may be enough here to play until it's back.
+    private func arrived(_ track: SongDownload, at seconds: Double) async -> StreamingFile? {
+        let file = StreamingFile(track, at: seconds)
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await file.open()
+                    let length = Double(file.length) / file.processingFormat.sampleRate
+                    guard let size = track.size, Double(track.received) / Double(size) * length - seconds > 5 else { throw PlaybackError.unreadable }
+                    try await file.fill(1)
+                }
+                // It would wait forever for a part that isn't here.
+                group.addTask {
+                    try await Task.sleep(for: .seconds(1))
+                    throw PlaybackError.unreadable
+                }
+                defer { group.cancelAll() }
+                try await group.next()
+            }
+            return file
+        } catch {
+            file.cancel()
+            return nil
+        }
+    }
+
+    private func startWhole(_ track: SongDownload, at seconds: Double) {
+        guard let url = track.url, let file = try? AVAudioFile(forReading: url) else { return onEvent?(.failed(PlaybackError.unreadable)) ?? () }
+        start(file, of: track, at: seconds)
+    }
+
+    private func start(_ file: any AudioSource, of track: SongDownload, at seconds: Double) {
+        do {
             try prepareOutput(for: file.processingFormat.sampleRate)
-            source = SourceInfo(file: file)
+            source = file.info
             markerIndex = 0
             let pump = RenderPump(node: node, sampleRate: renderRate, crossfades: settings.crossfade > 0, softensVocals: settings.softensVocals)
             pump.onDrained = { [weak self, weak pump] error in
                 Task { @MainActor in
                     guard let self, let pump, pump === self.pump else { return }
                     self.drained(error)
+                }
+            }
+            pump.onStarved = { [weak self, weak pump] position in
+                Task { @MainActor in
+                    guard let self, let pump, pump === self.pump else { return }
+                    self.starved(at: position)
                 }
             }
             self.pump = pump
@@ -204,8 +310,39 @@ final class CustomEngine: PlaybackEngine {
                 onEvent?(.state(.playing))
             }
             startTicker()
+            if !track.isFinished { fetchRest(of: track) }
         } catch {
+            (file as? StreamingFile)?.cancel()
             onEvent?(.failed(error is PlaybackError ? error : PlaybackError.unreadable))
+        }
+    }
+
+    /// Losing the server for a moment goes unnoticed, as long as it's back before
+    /// what's already here has been heard.
+    private func fetchRest(of track: SongDownload) {
+        loadingRest = Task {
+            while !Task.isCancelled, !track.isFinished {
+                do {
+                    try await track.wait { $0.isFinished }
+                } catch {
+                    guard !Task.isCancelled, [.away, .hiccup].contains(Trouble(error)), !track.isUseless else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    track.start()
+                }
+            }
+        }
+    }
+
+    /// Everything that has arrived has been heard.
+    private func starved(at seconds: Double) {
+        guard let currentFile else { return }
+        if let error = currentFile.failure {
+            halt()
+            heldTime = seconds
+            onEvent?(.failed(error))
+        } else {
+            begin(currentFile, at: seconds)
         }
     }
 
@@ -237,7 +374,7 @@ final class CustomEngine: PlaybackEngine {
 
     /// Hands the next file to the renderer, unless it needs another output rate.
     private func joinNext() {
-        guard let nextFile, let pump, let file = try? AVAudioFile(forReading: nextFile.url) else {
+        guard let nextFile, let pump, let url = nextFile.url, let file = try? AVAudioFile(forReading: url) else {
             if nextFile != nil { pump?.expectMore(false) }
             return
         }
@@ -329,7 +466,7 @@ final class CustomEngine: PlaybackEngine {
             onEvent?(.advanced)
             guard let current else { return }
             if let wasLoaded {
-                start(wasLoaded, at: 0)
+                begin(wasLoaded, at: 0)
             } else {
                 halt()
                 heldTime = 0
@@ -361,6 +498,8 @@ final class CustomEngine: PlaybackEngine {
     private func halt() {
         loading?.cancel()
         loading = nil
+        loadingRest?.cancel()
+        loadingRest = nil
         ticker?.cancel()
         ticker = nil
         pump?.stop()
@@ -392,6 +531,8 @@ private final class RenderPump: @unchecked Sendable {
 
     /// Called once, when all audio has been heard or decoding failed.
     var onDrained: ((Error?) -> Void)?
+    /// Called once instead, with the place in the song, when the rest of the file is late.
+    var onStarved: ((Double) -> Void)?
 
     private static let framesPerBuffer: AVAudioFrameCount = 16384
     private static let secondsAhead = 2.0
@@ -402,6 +543,8 @@ private final class RenderPump: @unchecked Sendable {
     private var reducer: VocalReducer?
     private let sampleRate: Double
     private var scheduled = 0
+    private var framesScheduled: AVAudioFramePosition = 0
+    private var streaming: StreamingFile?
     private var isStopped = false
     /// Nothing can run out before the first file arrives.
     private var hasInput = false
@@ -426,8 +569,13 @@ private final class RenderPump: @unchecked Sendable {
     var markerCount: Int { lock.withLock { markers.count } }
     var expectsMore: Bool { lock.withLock { promisedMore } }
 
-    func append(_ file: AVAudioFile, at seconds: Double, gain: Float, overlap: Double = 0) {
+    func append(_ file: any AudioSource, at seconds: Double, gain: Float, overlap: Double = 0) {
         queue.async { [self] in
+            if let file = file as? StreamingFile {
+                streaming = file
+                file.onData = { [weak self] in self?.queue.async { self?.fill() } }
+                if isStopped { file.cancel() }
+            }
             renderer.append(file, at: seconds, gain: gain, overlap: overlap)
             hasInput = true
             fill()
@@ -445,7 +593,13 @@ private final class RenderPump: @unchecked Sendable {
     func removePending() -> Bool { queue.sync { renderer.removePending() } }
 
     /// Call before stopping the node, whose callbacks would otherwise refill it.
-    func stop() { queue.sync { isStopped = true } }
+    func stop() {
+        queue.sync {
+            isStopped = true
+            streaming?.cancel()
+            streaming = nil
+        }
+    }
 
     /// Looks no further than the song with number `last`.
     func position(at frame: AVAudioFramePosition, in last: Int = .max) -> Position? {
@@ -486,6 +640,7 @@ private final class RenderPump: @unchecked Sendable {
                     if let channels = buffer.floatChannelData { history.append(channels[0], channels[1], count: Int(buffer.frameLength)) }
                 }
                 scheduled += 1
+                framesScheduled += AVAudioFramePosition(buffer.frameLength)
                 node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                     self?.queue.async {
                         self?.scheduled -= 1
@@ -498,7 +653,11 @@ private final class RenderPump: @unchecked Sendable {
         }
         if hasInput, !isStopped, !hasDrained, scheduled == 0 {
             hasDrained = true
-            onDrained?(failure)
+            if failure == nil, renderer.isStarving {
+                onStarved?(position(at: framesScheduled)?.time ?? 0)
+            } else {
+                onDrained?(failure)
+            }
         }
     }
 }

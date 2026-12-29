@@ -3,7 +3,7 @@ import Foundation
 public enum EngineKind: String, CaseIterable, Sendable, Identifiable {
     /// AVQueuePlayer: streams, and leaves everything to the system.
     case system
-    /// AVAudioEngine: whole files, our own decoding, joining and resampling.
+    /// AVAudioEngine: our own downloading, decoding, joining and resampling.
     case custom
     public var id: Self { self }
 }

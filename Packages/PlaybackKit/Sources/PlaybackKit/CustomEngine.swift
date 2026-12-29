@@ -43,8 +43,8 @@ final class CustomEngine: PlaybackEngine {
     private var stalls = 0
     /// Paused because nothing would play, so Play has to begin from scratch.
     private var hasLostOutput = false
-    /// Speakers on the network can take a while to begin.
-    private static let longestStall = 3.0, mostStalls = 5
+    /// Speakers on the network can take a while to begin, so each try waits twice as long.
+    private static let longestStall = 3.0, mostStalls = 2
     /// For tests, which shouldn't be heard.
     var isMuted = false { didSet { engine.mainMixerNode.outputVolume = isMuted ? 0 : 1 } }
     private var cleanups = 0
@@ -465,7 +465,7 @@ final class CustomEngine: PlaybackEngine {
             if Double(frames) > renderRate * Self.longestStall { stalls = 0 }
             return
         }
-        guard ContinuousClock.now - heardAt > .seconds(Self.longestStall) else { return }
+        guard ContinuousClock.now - heardAt > .seconds(Self.longestStall * pow(2, Double(stalls))) else { return }
         stalls += 1
         // Nothing to play on, so don't pretend.
         guard stalls <= Self.mostStalls else {

@@ -66,6 +66,32 @@ struct StallTests {
         #expect(try await wait(for: 4) { state == .playing && custom.currentTime > place + 0.5 })
     }
 
+    /// Some speakers take a while to begin. Starting over each time would never let them.
+    @Test func waitsForSlowSpeakers() async throws {
+        let custom = CustomEngine(output: AudioOutput(), matchesSourceRate: { false })
+        custom.isMuted = true
+        defer { custom.stop() }
+        var states: [EngineState] = []
+        custom.onEvent = { if case .state(let state) = $0 { states.append(state) } }
+        custom.play(item("1/1-2"), at: 5, paused: false)
+        #expect(try await wait(for: 8) { custom.currentTime > 6 })
+        // Silent until it's been left alone for 4.5 seconds.
+        custom.engine.pause()
+        var began = ContinuousClock.now, restarts = 0
+        #expect(try await wait(for: 25) {
+            if custom.engine.isRunning {
+                custom.engine.pause()
+                began = .now
+                restarts += 1
+            }
+            return ContinuousClock.now - began > .seconds(4.5)
+        }, "it starts over before they can begin")
+        try custom.engine.start()
+        let place = custom.currentTime
+        #expect(try await wait(for: 4) { custom.currentTime > place + 1 })
+        #expect(restarts == 1 && place > 5.5 && place < 8 && states.last != .paused)
+    }
+
     @Test func aPauseIsLeftAlone() async throws {
         let custom = CustomEngine(output: AudioOutput(), matchesSourceRate: { false })
         custom.isMuted = true

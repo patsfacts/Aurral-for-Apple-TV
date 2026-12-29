@@ -130,6 +130,8 @@ final class PreviewTests: XCTestCase {
         }
         let home = try await ask("/discover/home")["discover"] as? [String: Any], artists = home?["recommendations"] as? [[String: Any]]
         guard let id = artists?.first(where: { $0["name"] as? String == "Cold Harbor" })?["id"] as? String else { robot.note("no artist to follow"); return robot.finish() }
+        // The music would arrive before a real Apple TV has opened the page.
+        _ = try await ask("/playlists/worker/settings", "PUT", #"{"paused": true}"#)
         _ = try await ask("/library/artists/\(id)", "PUT", #"{"artistName": "Cold Harbor", "monitoring": {"monitored": true}}"#)
         let mine = try await ask("/library?kind=artists&page=1&pageSize=100")["artists"] as? [[String: Any]]
         guard let number = mine?.first(where: { $0["name"] as? String == "Cold Harbor" })?["id"] else { robot.note("the artist isn’t in the library"); return robot.finish() }

@@ -94,6 +94,7 @@ final class MenuTests: XCTestCase {
         for (choice, page) in [("Go to album", "album"), ("Go to artist", "artist")] {
             robot.open("tracks")
             for _ in 0..<4 where (robot.settle(4)?.focus?.frame.width ?? 0) < 640 { robot.press(.down) }
+            let began = Date.now
             robot.press(.select)
             guard let now = robot.wait(12, until: { $0.status?.page == "player" && $0.buttons.contains { $0.label == "More" } }), let more = now.buttons.first(where: { $0.label == "More" }),
                   robot.go(to: more, depth: now.status?.depth ?? 0) != nil else { robot.note("couldn’t reach More"); continue }
@@ -104,6 +105,7 @@ final class MenuTests: XCTestCase {
             guard let there = robot.wait(8, until: { $0.status?.page == page }) else { robot.note("\(choice) didn’t open it"); continue }
             robot.check(robot.settle(), choice)
             if there.status?.state != "playing" { robot.note("the music stopped after \(choice)") }
+            robot.waitForSongBanner(since: began)
             robot.press(.menu)
             if robot.wait(6, until: { $0.status?.page == "player" && $0.focus != nil }) == nil { robot.note("Back from the \(page) didn’t return to Now Playing") }
         }

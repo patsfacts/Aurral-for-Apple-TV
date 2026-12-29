@@ -23,10 +23,10 @@ public struct ServerAddress: Hashable, Sendable, Codable {
         parts.fragment = nil
         parts.user = nil
         parts.password = nil
-        while parts.path.hasSuffix("/") { parts.path.removeLast() }
+        while parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath.removeLast() }
         // The app adds its own.
-        if parts.path.hasSuffix("/api") { parts.path.removeLast(4) }
-        while parts.path.hasSuffix("/") { parts.path.removeLast() }
+        if parts.percentEncodedPath.hasSuffix("/api") { parts.percentEncodedPath.removeLast(4) }
+        while parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath.removeLast() }
         guard let url = parts.url else { return nil }
         self.url = url
     }

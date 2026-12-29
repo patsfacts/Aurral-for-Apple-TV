@@ -305,23 +305,37 @@ extension ServerAddress {
     func moved(to url: URL?) throws -> ServerAddress {
         guard let url, let host = Self.host(url) else { return self }
         guard host == Self.host(self.url) else { throw AurralError.leadsElsewhere(Self.typed(url)) }
-        let end = "/api" + Self.check
         if self.url.scheme == "https", url.scheme != "https" { throw AurralError.switchesToHTTP(Self.typed(url, always: true)) }
-        guard url.path().hasSuffix(end), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
-        parts.path.removeLast(end.count)
+        guard let folder = Self.folder(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return self }
+        parts.percentEncodedPath = folder
         return parts.string.flatMap(ServerAddress.init) ?? self
     }
 
     /// Always spelled the same. `URL` itself has two ways to write "bücher".
     private static func host(_ url: URL) -> String? { URLComponents(url: url, resolvingAgainstBaseURL: false)?.encodedHost?.lowercased() }
 
-    /// The least somebody has to type to reach this host. Letters from other
+    /// Where on its host the server lives, given the address of `check` there. It
+    /// stays as encoded as it was. Nil when the address is something else.
+    private static func folder(_ url: URL) -> String? {
+        let path = url.path(percentEncoded: true), end = "/api" + check
+        return path.hasSuffix(end) ? String(path.dropLast(end.count)) : nil
+    }
+
+    /// Longer than this and a message with it doesn't fit in four lines.
+    private static let mostTyped = 100
+
+    /// The least somebody has to type to reach this server. Letters from other
     /// alphabets stay encoded, so a lookalike can't pass for their server.
     /// `always` includes http or https even if the app would work it out.
     static func typed(_ url: URL, always: Bool = false) -> String {
         let scheme = url.scheme ?? "https", usual = scheme == "http" ? 80 : 443
         let port = url.port.flatMap { $0 == usual ? nil : ":\($0)" } ?? ""
-        let name = (host(url) ?? "") + port, whole = "\(scheme)://\(name)"
-        return !always && candidates(name).first?.url.absoluteString == whole ? name : whole
+        func address(_ folder: String) -> String {
+            let name = (host(url) ?? "") + port + folder, whole = "\(scheme)://\(name)"
+            return !always && candidates(name).first?.url.absoluteString == whole ? name : whole
+        }
+        // Never part of a folder, as that would lead nowhere.
+        let full = address(folder(url) ?? "")
+        return full.count <= mostTyped ? full : address("")
     }
 }

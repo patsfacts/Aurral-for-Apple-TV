@@ -79,12 +79,31 @@ import Testing
         ("https://www.example.com/api/health/bootstrap?a=1", "www.example.com"), ("https://www.example.com:443/", "www.example.com"),
         ("https://www.example.com:8443/", "www.example.com:8443"), ("http://www.example.com/", "http://www.example.com"),
         ("http://192.168.0.10:3001/", "192.168.0.10:3001"), ("https://192.168.0.10/", "https://192.168.0.10"), ("http://nas.lan/", "http://nas.lan"),
+        ("https://www.example.com/aurral/api/health/bootstrap?a=1#b", "www.example.com/aurral"), ("https://www.example.com/my%20music/a%2Fb/api/health/bootstrap", "www.example.com/my%20music/a%2Fb"),
+        ("http://nas.lan:3001/aurral/api/health/bootstrap", "http://nas.lan:3001/aurral"), ("https://auth.example.com/login?next=/api/health/bootstrap", "auth.example.com"),
+        ("https://www.example.com/" + String(repeating: "long/", count: 30) + "api/health/bootstrap", "www.example.com"),
+        ("https://" + String(repeating: "long.", count: 30) + "example.com/aurral/api/health/bootstrap", String(repeating: "long.", count: 30) + "example.com"),
         ("https://somebody:secret@www.example.com/", "www.example.com"), ("https://bücher.example/", "xn--bcher-kva.example"),
     ])
     func saysWhatToTypeInstead(url: String, expected: String) throws {
         #expect(ServerAddress.typed(try #require(URL(string: url))) == expected)
         let text = try #require(AurralError.leadsElsewhere(expected).errorDescription)
         #expect(text == "This address leads to \(expected), so your password wasn’t sent. If that’s your server, enter it as the address.")
+    }
+
+    /// Typing what the message says, folder and all, has to lead there.
+    @Test(arguments: ["/aurral", "/my%20music/a%2Fb", ""]) func whatItSaysToTypeWorks(folder: String) async throws {
+        let sites: [String: Network.Site] = ["https://old.example.com": .moved(301, "https://www.example.com"), "https://www.example.com": .folder(folder),
+                                             "https://safe.example.com": .moved(301, "http://safe.example.com"), "http://safe.example.com": .folder(folder)]
+        for (from, to) in [("old.example.com", "www.example.com"), ("safe.example.com", "http://safe.example.com")] {
+            do {
+                _ = try await signIn(from + folder, sites)
+                Issue.record("signed in at \(from)")
+            } catch AurralError.leadsElsewhere(let address), AurralError.switchesToHTTP(let address) {
+                #expect(address == to + folder)
+                #expect(try await signIn(address, sites) == (to.hasPrefix("http") ? to : "https://" + to) + folder)
+            }
+        }
     }
 
     /// One that only shows itself once the password is on its way.
@@ -124,7 +143,7 @@ import Testing
 
 /// Answers for a few made-up sites. Any other can't be reached.
 private final class Network: URLProtocol, @unchecked Sendable {
-    enum Site { case aurral, website, status(Int), moved(Int, String), movedSignIn(Int, String) }
+    enum Site { case aurral, folder(String), website, status(Int), moved(Int, String), movedSignIn(Int, String) }
     static let sites = Mutex<[String: Site]>([:]), passwords = Mutex<[String]>([])
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -136,11 +155,12 @@ private final class Network: URLProtocol, @unchecked Sendable {
         guard let found = Self.sites.withLock({ $0[site] }) else { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         if isSignIn, request.httpMethod == "POST" { Self.passwords.withLock { $0.append(site) } }
         switch found {
+        case .folder(let folder) where !url.path(percentEncoded: true).hasPrefix(folder + "/api/"): answer(404, "{}")
         case .website: answer(200, "<html></html>")
         case .status(let status): answer(status, "<html></html>")
-        case .moved(let status, let to): move(status, to + url.path())
+        case .moved(let status, let to): move(status, to + url.path(percentEncoded: true))
         case .movedSignIn(let status, let to) where isSignIn: move(status, to + url.path())
-        case .aurral, .movedSignIn:
+        case .aurral, .folder, .movedSignIn:
             // A 301 or 302 turns a POST into a GET, which Aurral has no answer for.
             if isSignIn, request.httpMethod != "POST" { return answer(404, "{}") }
             answer(200, isSignIn ? #"{"token": "t", "user": {"id": 1, "username": "demo", "role": "user", "permissions": {}}}"# : #"{"status": "ok", "authRequired": true, "onboardingRequired": false, "api": {"version": 2, "features": []}}"#)

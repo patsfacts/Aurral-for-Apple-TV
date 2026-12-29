@@ -80,7 +80,8 @@ struct StreamingTests {
         let door = try await Door(over: 18), player = makePlayer()
         defer { player.stop() }
         player.play([door.album()[0]])
-        try await wait("starts before it's all here", for: 14) { player.state == .playing && player.position > 0.1 }
+        // More than half of a file this small has to be here first, which takes 13 seconds. All of it takes at least 18.
+        try await wait("starts before it's all here", for: 17) { player.state == .playing && player.position > 0.1 }
         #expect(try await playsOn(player, for: 10.5))
     }
 

@@ -21,6 +21,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 **Changed:** a playlist's Edit button is now called More. Rename and Delete are still in it.
 
+**Fixed:** when the server came back after dropping out for a while, the app sometimes skipped the song it had been waiting to play and said the file couldn't be played. Now it plays it.
+
 ### Testing in one command
 
 **New:** `Tools/check.py` looks at what changed, says which tests that needs, and runs them. [TESTING.md](TESTING.md) explains how much to test for a small change and for a release, and when to test everything again.

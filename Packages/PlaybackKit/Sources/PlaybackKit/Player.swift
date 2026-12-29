@@ -357,7 +357,6 @@ public final class Player {
         setback.position = position
         setback.isTrying = false
         setback.tries += 1
-        if !isAway { setback.hiccups += 1 }
         self.setback = setback
         guard !wantsPause else { return waitForListener("Can’t reach the server. Press Play to try again.") }
         state = .loading
@@ -367,11 +366,12 @@ public final class Player {
         retry = Task { [weak self, tries = setback.tries, retryDelays] in
             try? await Task.sleep(for: .seconds(retryDelays[min(tries, retryDelays.count) - 1]))
             guard let self, !Task.isCancelled else { return }
-            if !isAway, setback.hiccups > 3 {
-                // The server is fine but this song isn't.
+            if !isAway {
                 let isUp = await isServerUp?() ?? true
                 guard !Task.isCancelled else { return }
-                if isUp { return skip(PlaybackError.unreadable) }
+                if isUp { self.setback?.hiccups += 1 }
+                // The server is fine but this song isn't.
+                if let setback = self.setback, setback.hiccups > 3 { return skip(PlaybackError.unreadable) }
             }
             guard ContinuousClock.now - setback.since < patience || tries == 1 else {
                 return waitForListener("Can’t reach the server. Press Play to try again.")

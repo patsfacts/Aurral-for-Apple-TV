@@ -67,6 +67,24 @@ struct OutageTests {
         #expect(player.current?.title == "A" && player.errorMessage == nil && !player.isReconnecting)
     }
 
+    /// The server can come back between a try that failed and asking whether it's
+    /// there. What went wrong while it was away says nothing about the song.
+    @Test(arguments: EngineKind.allCases)
+    func doesntBlameTheSongForAnOutage(kind: EngineKind) async throws {
+        let door = try await Door("dropped"), player = makePlayer(kind)
+        defer { player.stop() }
+        var isUp = false
+        player.isServerUp = { isUp }
+        player.play(door.album())
+        try await Task.sleep(for: .seconds(4))
+        #expect(player.current?.title == "A" && player.isReconnecting)
+        isUp = true
+        try await Task.sleep(for: .seconds(0.7))
+        try await door.become("ok")
+        try await wait("plays") { player.state == .playing && player.position > 0.3 }
+        #expect(player.current?.title == "A" && player.errorMessage == nil)
+    }
+
     @Test(arguments: EngineKind.allCases)
     func carriesOnFromTheSamePlace(kind: EngineKind) async throws {
         let door = try await Door(), player = makePlayer(kind)

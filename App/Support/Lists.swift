@@ -43,6 +43,9 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
     private(set) var request: AnyHashable?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var isLoading = false
+    /// Counts the lists asked for. The same one can be asked for twice in a row, and
+    /// what comes of the first, such as being cancelled, isn't about the second.
+    @ObservationIgnored private var round = 0
     @ObservationIgnored private var fetch: Fetch?
     /// Where each item is, and the furthest one that has been on screen.
     @ObservationIgnored private var places: [Item.ID: Int] = [:]
@@ -57,6 +60,7 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
     func load(_ request: AnyHashable, _ fetch: @escaping Fetch) async -> Bool {
         guard self.request != request || items.isEmpty else { return false }
         self.request = request
+        round += 1
         self.fetch = fetch
         items = []
         places = [:]
@@ -70,12 +74,12 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
 
     func loadMore() async {
         guard !isLoading, !isComplete, let fetch else { return }
-        let request = request
+        let round = round
         isLoading = true
         error = nil
         do {
             let result = try await fetch(page, items.count)
-            guard request == self.request else { return }
+            guard round == self.round else { return }
             // The library can change between pages and repeat an item.
             var new: [Item] = []
             for item in result.items where places[item.id] == nil {
@@ -86,14 +90,15 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID: Sendable {
             isComplete = !result.hasMore
             page += 1
         } catch is CancellationError {
-            if request == self.request { self.request = nil }
+            guard round == self.round else { return }
+            request = nil
         } catch {
-            guard request == self.request else { return }
+            guard round == self.round else { return }
             self.error = error.explanation
         }
         isLoading = false
         // The listener may have come closer to the end in the meantime.
-        if error == nil, self.request != nil, furthest > 0, items.count - furthest < ahead { await loadMore() }
+        if error == nil, request != nil, furthest > 0, items.count - furthest < ahead { await loadMore() }
     }
 
     /// Call as each item appears.

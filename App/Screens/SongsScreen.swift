@@ -53,7 +53,7 @@ struct SongsScreen: View {
             if await list.load(request, { [model] _, loaded in
                 let result = try await model.load { try await $0.songs(query, offset: start + loaded) }
                 return (result.songs, result.hasMore)
-            }) {
+            }), !Task.isCancelled {
                 opened = nil
                 if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
                 selectsFirst = false

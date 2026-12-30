@@ -159,7 +159,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
                 // The server only counts in whole pages.
                 let result = try await fetch(listed, start / 100 + page)
                 return (page == 1 ? Array(result.items.dropFirst(start % 100)) : result.items, result.hasMore)
-            }) {
+            }), !Task.isCancelled {
                 opened = nil
                 if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
                 selectsFirst = false

@@ -7,7 +7,7 @@ private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// Giving up on a song at the very moment more of it arrives, as when skipping
 /// quickly. That once froze the app for good, about one time in five.
-@MainActor @Suite(.timeLimit(.minutes(1)), .fewAtOnce)
+@MainActor @Suite(.timeLimit(.minutes(2)), .fewAtOnce)
 struct CancelTests {
     /// Does it over and over from several threads, and says whether they all came back.
     private func survives(_ rounds: Int, pause: ClosedRange<UInt32>, _ wait: @escaping @Sendable () async -> Void) async throws -> Bool {

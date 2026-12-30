@@ -18,7 +18,7 @@ final class CustomEngine: PlaybackEngine {
     private let files = TrackFileStore()
     /// Not private, so a test can freeze them.
     let engine = AVAudioEngine()
-    let node = AVAudioPlayerNode()
+    let node: AVAudioPlayerNode
     private let equalizer = AVAudioUnitEQ(numberOfBands: Equalizer.frequencies.count)
     private var settings = AudioSettings()
     private var isEqualizerConnected = false
@@ -49,7 +49,8 @@ final class CustomEngine: PlaybackEngine {
     var isMuted = false { didSet { engine.mainMixerNode.outputVolume = isMuted ? 0 : 1 } }
     private var cleanups = 0
 
-    init(output: AudioOutput, matchesSourceRate: @escaping () -> Bool) {
+    init(output: AudioOutput, matchesSourceRate: @escaping () -> Bool, node: AVAudioPlayerNode = AVAudioPlayerNode()) {
+        self.node = node
         self.output = output
         self.matchesSourceRate = matchesSourceRate
         engine.attach(node)
@@ -698,7 +699,8 @@ private final class RenderPump: @unchecked Sendable {
                 }
                 scheduled += 1
                 framesScheduled += AVAudioFramePosition(buffer.frameLength)
-                node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                // Not when it's been heard: with AirPlay that's seconds later, and by then it would have run dry.
+                node.scheduleBuffer(buffer, completionCallbackType: .dataRendered) { [weak self] _ in
                     self?.queue.async {
                         self?.scheduled -= 1
                         self?.fill()
@@ -710,10 +712,24 @@ private final class RenderPump: @unchecked Sendable {
         }
         if hasInput, !isStopped, !hasDrained, scheduled == 0 {
             hasDrained = true
-            if failure == nil, renderer.isStarving {
-                onStarved?(position(at: framesScheduled)?.time ?? 0)
-            } else {
-                onDrained?(failure)
+            finishOnceHeard()
+        }
+    }
+
+    /// Stopping now would cut off what's still on its way to the speakers. A last
+    /// moment of silence says when that's been heard.
+    private func finishOnceHeard() {
+        let silence = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!, frameCapacity: 64)!
+        silence.frameLength = 64
+        for channel in 0..<Int(silence.format.channelCount) { silence.floatChannelData![channel].update(repeating: 0, count: 64) }
+        node.scheduleBuffer(silence, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            self?.queue.async {
+                guard let self, !self.isStopped else { return }
+                if self.failure == nil, self.renderer.isStarving {
+                    self.onStarved?(self.position(at: self.framesScheduled)?.time ?? 0)
+                } else {
+                    self.onDrained?(self.failure)
+                }
             }
         }
     }

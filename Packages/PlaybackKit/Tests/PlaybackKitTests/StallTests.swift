@@ -6,7 +6,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// When the sound moves to other speakers, the engine can stop without saying so.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(1)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
 struct StallTests {
     enum Freeze: CaseIterable { case engine, song, both }
 

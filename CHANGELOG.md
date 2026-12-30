@@ -10,6 +10,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 30, 2026
 
+The first two are in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.
+
 ### When another device clears the queue
 
 **Fixed:**
@@ -22,8 +24,6 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 ### Silence with crossfade
 
 **Fixed:** with the custom player and crossfade on, changing what came next could leave minutes of silence after a song. It happened when the album's next track was replaced by one from another album, for example with Play next, Remove, or Clear and then Autoplay. The silence lasted as long as the replaced track. Earlier versions have this too.
-
-The rest of this day is in `save/51-library-queue`.
 
 ### Finding your way through a long library
 

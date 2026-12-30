@@ -1,0 +1,106 @@
+import XCTest
+
+/// Changes what's up next in every way the TV can, here and on another device.
+final class QueueTests: XCTestCase {
+    @MainActor private func songs(_ look: RemoteControl.Look?) -> [String] {
+        (look?.buttons.filter(\.isOneOfMany).sorted { $0.frame.minY < $1.frame.minY } ?? []).map(\.label)
+    }
+
+    @MainActor private func expect(_ expected: [String], _ what: String, _ robot: RemoteControl) {
+        if robot.wait(5, until: { Array(songs($0).prefix(expected.count)) == expected }) == nil { robot.note("\(what): \(songs(robot.look())) instead of \(expected)") }
+    }
+
+    /// Opens the menu that holding Select brings up, and picks from it.
+    @MainActor private func choose(_ action: String, on song: String, _ robot: RemoteControl) {
+        guard let now = robot.settle(5), let row = now.buttons.first(where: { $0.label.hasPrefix(song) }), robot.go(to: row, depth: now.status?.depth ?? 0) != nil else { return robot.note("couldn’t reach \(song)") }
+        robot.remote.press(.select, forDuration: 1.2)
+        sleep(1)
+        robot.pick(action)
+    }
+
+    @MainActor private func changeEverything(_ robot: RemoteControl, _ name: String) {
+        guard let opened = robot.wait(8, until: { songs($0).count > 5 && $0.focus != nil }) else { return robot.note("no queue: \(songs(robot.look()))") }
+        var order = Array(songs(opened).prefix(5))
+        if opened.focus?.label.hasPrefix(order[0]) != true { robot.note("opens on \(opened.focus?.label ?? "nothing") instead of the first track") }
+        let depth = opened.status?.depth ?? 0
+
+        choose("Move", on: order[0], robot)
+        robot.press(.down, 2)
+        robot.picture("\(name) moving")
+        robot.press(.select)
+        order.insert(order.remove(at: 0), at: 2)
+        expect(order, "after moving down twice", robot)
+        if robot.settle(3)?.focus?.label.hasPrefix(order[2]) != true { robot.note("after placing it, \(robot.look()?.focus?.label ?? "nothing") is selected") }
+
+        choose("Move", on: order[1], robot)
+        robot.press(.up)
+        robot.press(.menu)
+        expect(order, "after cancelling a move", robot)
+        if robot.look()?.status?.depth != depth { robot.note("Back closed Up next instead of cancelling") }
+
+        choose("Move to top", on: order[3], robot)
+        order.insert(order.remove(at: 3), at: 0)
+        expect(order, "after moving to the top", robot)
+
+        choose("Remove from queue", on: order[1], robot)
+        order.remove(at: 1)
+        expect(order, "after removing one", robot)
+    }
+
+    @MainActor private func clear(_ robot: RemoteControl, _ next: String) {
+        guard let now = robot.settle(3), let button = now.buttons.first(where: { $0.label == "Clear Up next" }), robot.go(to: button, depth: now.status?.depth ?? 0) != nil else {
+            return robot.note("couldn’t reach Clear, among \(robot.look()?.buttons.map(\.label) ?? [])")
+        }
+        robot.picture("\(robot.name) on clear")
+        robot.press(.select)
+        sleep(1)
+        robot.picture("\(robot.name) asks")
+        robot.pick("Cancel")
+        if robot.wait(4, until: { $0.focus?.label == "Clear Up next" }) == nil { robot.note("after Cancel, \(robot.look()?.focus?.label ?? "nothing") is selected") }
+        let before = songs(robot.look())
+        robot.press(.select)
+        sleep(1)
+        robot.pick("Clear")
+        if robot.wait(6, until: { look in !songs(look).contains { before.contains($0) } && look.focus?.label.hasPrefix(next) == true }) == nil {
+            robot.note("after clearing, it has \(songs(robot.look())), and \(robot.look()?.focus?.label ?? "nothing") is selected")
+        }
+        robot.picture("\(robot.name) cleared")
+    }
+
+    @MainActor func testChangesUpNext() async {
+        let robot = RemoteControl("queue")
+        await robot.reset()
+        robot.open("playlist?id=focus&title=Focus", ["-screensaverAfter", "0"])
+        _ = robot.wait(10) { $0.focus?.label == "Play" }
+        robot.press(.select)
+        _ = robot.wait(12) { $0.status?.page == "player" && $0.status?.state == "playing" }
+        // So that it doesn't go on to the next in the middle of all this.
+        robot.press(.playPause)
+        guard let button = robot.wait(8, until: { $0.buttons.contains { $0.label == "Up next" } })?.buttons.first(where: { $0.label == "Up next" }), robot.go(to: button, depth: robot.look()?.status?.depth ?? 0) != nil else {
+            robot.note("couldn’t reach Up next")
+            return robot.finish()
+        }
+        robot.press(.select)
+        changeEverything(robot, "queue")
+        clear(robot, "Sleep timer")
+        if robot.look()?.status?.title.isEmpty != false { robot.note("clearing also stopped the track that’s on") }
+        robot.finish()
+    }
+
+    @MainActor func testChangesAnotherDevicesQueue() async {
+        let robot = RemoteControl("remote queue")
+        await robot.reset()
+        robot.open("devices|control|upnext", ["-screensaverAfter", "0"])
+        changeEverything(robot, "remote queue")
+        let order = Array(songs(robot.settle(3)).prefix(4))
+        guard order.count == 4 else { return robot.finish() }
+        _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/refuse?token=demo-session")!)
+        choose("Move to top", on: order[2], robot)
+        if robot.wait(4, until: { $0.texts.contains { $0.hasPrefix("The queue on ") && $0.hasSuffix("changed, so nothing was moved. Try again.") } }) == nil { robot.note("doesn’t say that nothing was moved: \(robot.look()?.texts ?? [])") }
+        robot.picture("remote queue refused")
+        expect(order, "after the Mac refused", robot)
+        clear(robot, "Autoplay")
+        await robot.reset()
+        robot.finish()
+    }
+}

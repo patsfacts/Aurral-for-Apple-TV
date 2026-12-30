@@ -120,7 +120,8 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     private var isEmpty: Bool { list.items.isEmpty && list.isComplete }
 
     var body: some View {
-        PageFrame(title: title) {
+        // The buttons are over the last three covers of a row.
+        PageFrame(title: title, catchesUp: list.items.count < 4) {
             buttons
             if sortsWithLetters.contains(sort), !listed.isReversed, !isEmpty {
                 LetterMenu(jump: $jump) { [find, listed] in try await find($0, listed) } landed: { if !$0 { focusFirst() } else { selectsFirst = true } }
@@ -129,7 +130,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
             SortMenu(sort: $sort, sorts: sorts, isReversed: $isReversed)
         } content: {
             if list.items.isEmpty || jump.isLooking {
-                emptyState.frame(maxWidth: .infinity, minHeight: 600)
+                emptyState.frame(maxWidth: .infinity, minHeight: 600).focusSection()
             } else {
                 LazyVGrid(columns: columns, spacing: 60) {
                     ForEach(list.items) { item in
@@ -160,7 +161,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
                 return (page == 1 ? Array(result.items.dropFirst(start % 100)) : result.items, result.hasMore)
             }) {
                 opened = nil
-                if isFirst && tabRow?.isFocused != true || selectsFirst { focused = list.items.first?.id }
+                if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
                 selectsFirst = false
             }
         }
@@ -168,11 +169,13 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
 
     private var request: String { "\(listed) \(jump.start) \(reload)" }
 
+    /// A menu takes the focus back while it closes.
     private func focusFirst() {
         Task {
-            // Once the cards are back.
-            try? await Task.sleep(for: .milliseconds(50))
-            focused = list.items.first?.id
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                focused = list.items.first?.id
+            }
         }
     }
 

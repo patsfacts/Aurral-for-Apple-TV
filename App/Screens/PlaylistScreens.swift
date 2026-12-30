@@ -129,7 +129,7 @@ struct PlaylistScreen: View {
     var body: some View {
         page
             .onExitCommand(perform: moving == nil ? nil : { cancelMove() })
-            .overlay(alignment: .bottom) { if moving != nil { hint } }
+            .overlay(alignment: .bottom) { if moving != nil { MoveHint().padding(.bottom, 20) } }
             .animation(.smooth(duration: 0.25), value: moving?.id)
             // Nothing else on the page can have the focus until it's placed.
             .onChange(of: row) { if let moving, row != moving.id { row = moving.id } }
@@ -186,13 +186,6 @@ struct PlaylistScreen: View {
         .focused($row, equals: song.id)
         .disabled(moving != nil && moving?.id != song.id)
         .id(song.id)
-    }
-
-    private var hint: some View {
-        Text("Up or down to move, Select to place it, Back to cancel")
-            .font(.system(size: 27, weight: .medium)).padding(.horizontal, 36).frame(height: 76)
-            .glassEffect(.regular, in: .capsule).padding(.bottom, 20)
-            .transition(.move(edge: .bottom).combined(with: .opacity)).allowsHitTesting(false)
     }
 
     private var dialogs: PlaylistDialogs {

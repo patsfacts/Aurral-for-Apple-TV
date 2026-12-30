@@ -276,6 +276,16 @@ struct RowEnd: View {
     }
 }
 
+/// On the row that's being moved. Always there: when it came and went, VoiceOver lost track of the row.
+struct MovingMark: View {
+    let isOn: Bool
+
+    var body: some View {
+        Image(systemName: "arrow.up.arrow.down").font(.system(size: 28, weight: .semibold))
+            .frame(width: isOn ? 36 : 0).opacity(isOn ? 1 : 0).accessibilityHidden(true)
+    }
+}
+
 struct SongRow: View {
     let song: Song
     var showsAlbum = false
@@ -298,9 +308,7 @@ struct SongRow: View {
                 Text(song.album).font(.system(size: 25)).opacity(0.65).lineLimit(1).frame(width: 480, alignment: .leading)
             }
             HStack(spacing: 20) {
-                // Always there: when it came and went, VoiceOver lost track of the row.
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 28, weight: .semibold))
-                    .frame(width: isMoving ? 36 : 0).opacity(isMoving ? 1 : 0).padding(.trailing, isMoving ? 0 : -20).accessibilityHidden(true)
+                MovingMark(isOn: isMoving).padding(.trailing, isMoving ? 0 : -20)
                 if model.isCurrent(song) { PlayingBars(isPlaying: model.deck.isPlaying).font(.system(size: 26)) }
                 RowEnd(song: song)
             }
@@ -352,6 +360,16 @@ struct SongButton: View {
         if !edits.isFirst { Button("Move to top", systemImage: "arrow.up.to.line", action: edits.toTop) }
         if !edits.isLast { Button("Move to bottom", systemImage: "arrow.down.to.line", action: edits.toBottom) }
         Button("Remove from playlist", systemImage: "text.badge.minus", role: .destructive, action: edits.remove)
+    }
+}
+
+/// While a track is being moved.
+struct MoveHint: View {
+    var body: some View {
+        Text("Up or down to move, Select to place it, Back to cancel")
+            .font(.system(size: 27, weight: .medium)).padding(.horizontal, 36).frame(height: 76)
+            .glassEffect(.regular, in: .capsule)
+            .transition(.move(edge: .bottom).combined(with: .opacity)).allowsHitTesting(false)
     }
 }
 

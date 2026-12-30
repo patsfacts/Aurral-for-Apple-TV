@@ -36,6 +36,7 @@ ARTISTS = sorted({a[1] for a in ALBUMS})
 SIGN_IN = {}
 DELAY = [0]            # Seconds for each page of the library, one after another, as Aurral reads its database.
 QUEUED = threading.Lock()
+COMPLETE = [False]   # /api/mock/complete makes the library look like no album misses a track.
 VERSION = ["mock"]   # /api/mock/version?is=3.4.1 makes it look like an older server.
 HEARD = []       # The same, with when.
 PLAYS = []       # Track ids, newest last.
@@ -314,7 +315,7 @@ def album_rows():
 
 
 def has_status(album, status):
-    if status == "missing": return None in ALBUMS[album][3]
+    if status == "missing": return not COMPLETE[0] and None in ALBUMS[album][3]
     return (album % 3 == 0) == (status == "monitored")
 
 
@@ -512,6 +513,15 @@ class Connect:
         elif kind == "toggle_shuffle": m["shuffle"] = not m["shuffle"]
         elif kind == "toggle_repeat": m["repeat"] = {"off": "all", "all": "one", "one": "off"}[m["repeat"]]
         elif kind == "skip_to": self.move(c["playbackIndex"], playing=True)
+        elif kind in ("remove_entry", "reorder_upcoming", "clear_upcoming") and (c["revision"] != m["revision"] or m.pop("refuses", False)):
+            return {"ok": False, "error": "Queue changed on target device"}
+        elif kind == "reorder_upcoming":
+            place = {id: n for n, id in enumerate(c["entryIds"])}
+            m["queue"] = m["queue"][:m["index"] + 1] + sorted(m["queue"][m["index"] + 1:], key=lambda t: place[t["entryId"]])
+            m["revision"] += 1
+        elif kind == "clear_upcoming":
+            m["queue"] = m["queue"][:m["index"] + 1]
+            m["revision"] += 1
         elif kind == "remove_entry":
             m["queue"] = [t for t in m["queue"] if t["entryId"] != c["entryId"]]
             m["revision"] += 1
@@ -696,6 +706,7 @@ class Handler(BaseHTTPRequestHandler):
             ADDED.clear(), FOLLOWED.clear(), SAVED.clear(), REVIEWED.clear()
             PAUSED["since"] = None
             CONNECT.reset()
+            COMPLETE[0] = False
             DELAY[0] = 0
             FETCHED.clear()
             NO_SOURCE[0] = TASTE_BROKEN[0] = False
@@ -977,6 +988,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/taste":
             TASTE_BROKEN[0] = query.get("is") == "broken"
             return self.reply(200, {"excluded": EXCLUDED, "heard": HEARD_FROM})
+        if path == "/mock/complete":
+            COMPLETE[0] = True
+            return self.reply(200, {})
+        # The pretend Mac turns down the next change, as if its queue had changed.
+        if path == "/mock/refuse":
+            CONNECT.mac["refuses"] = True
+            return self.reply(200, {})
         if path == "/mock/version":
             VERSION[0] = query.get("is", "mock")
             return self.reply(200, {})

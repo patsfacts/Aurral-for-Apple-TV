@@ -27,7 +27,7 @@ final class Connect {
     @ObservationIgnored private var waiting: [String: CheckedContinuation<ConnectOutcome, Never>] = [:]
     @ObservationIgnored private var attachedID: String?
     @ObservationIgnored private var published = Published()
-    @ObservationIgnored private var undo: (token: String, revision: Int, queue: PlayQueue, position: Double, wasPlaying: Bool)?
+    @ObservationIgnored private var undo: (token: String, revision: Int, queue: PlayQueue, position: Double, wasPlaying: Bool, origin: AppModel.Origin)?
     @ObservationIgnored private var lastSave = Save()
     @ObservationIgnored private var hasPlayed = false
 
@@ -322,8 +322,11 @@ final class Connect {
 
     // MARK: Doing as told
 
+    /// As Aurral's own players say it.
+    fileprivate static let queueChanged = "Queue changed on target device"
+
     private func perform(_ command: ConnectCommand) async -> ConnectOutcome {
-        let changedElsewhere = ConnectOutcome(ok: false, error: "Queue changed on target device")
+        let changedElsewhere = ConnectOutcome(ok: false, error: Self.queueChanged)
         if ["skip_to", "remove_entry", "reorder_upcoming", "clear_queue", "clear_upcoming"].contains(command.type),
            let revision = command.revision, revision != player.revision { return changedElsewhere }
         switch command.type {
@@ -352,14 +355,16 @@ final class Connect {
             let order = player.queue.upNext.map { named.contains($0.id) ? moved.next() ?? $0.id : $0.id }
             guard player.reorderUpcoming(order) else { return changedElsewhere }
         case "clear_queue", "clear_upcoming":
-            let before = (player.queue, player.currentTime, player.isPlaying)
-            if command.type == "clear_queue" { model.clearQueue() } else { player.clearUpcoming() }
+            let before = (player.queue, player.currentTime, player.isPlaying, model.origin)
+            // The other device offers to undo it for a while, which only works on the same queue.
+            if command.type == "clear_queue" { model.clearQueue() } else { model.clearUpNext(autoplayAfter: .seconds(10)) }
             let token = UUID().uuidString
-            undo = (token, player.revision, before.0, before.1, before.2)
+            undo = (token, player.revision, before.0, before.1, before.2, before.3)
             return ConnectOutcome(ok: true, revision: player.revision, undoToken: token)
         case "undo_clear":
             guard let undo, undo.token == command.undoToken, undo.revision == player.revision else { return changedElsewhere }
             self.undo = nil
+            model.origin = undo.origin
             player.restore(undo.queue, at: player.current?.id == undo.queue.current?.id ? player.currentTime : undo.position, paused: !undo.wasPlaying)
             return ConnectOutcome(ok: true, revision: player.revision)
         case "play_queue":
@@ -450,10 +455,13 @@ final class RemoteDeck: Deck {
     deinit { ticker?.cancel() }
 
     fileprivate func update(_ new: ConnectState) {
-        let state = new.filled(from: state)
-        self.state = state
+        show(new.filled(from: state))
         receivedAt = .now
         position = currentTime
+    }
+
+    private func show(_ state: ConnectState) {
+        self.state = state
         var ordered = state.ordered
         if ordered.isEmpty, let only = state.currentTrack { ordered = [only] }
         guard ordered != tracks, connect != nil else { return }
@@ -498,8 +506,31 @@ final class RemoteDeck: Deck {
     }
     func remove(_ id: PlaybackItem.ID) {
         guard let place = items.firstIndex(where: { $0.id == id }), tracks.indices.contains(place) else { return }
-        send(ConnectCommand("remove_entry").with(\.entryId, tracks[place].entryId).with(\.revision, state?.revision ?? 0))
+        send(ConnectCommand("remove_entry").with(\.entryId, tracks[place].entryId).with(\.revision, state?.revision ?? 0), ifChanged: "removed")
     }
+    @discardableResult func reorderUpcoming(_ ids: [PlaybackItem.ID]) -> Bool {
+        guard let state, items.count == tracks.count else { return false }
+        let entries = Dictionary(zip(items.map(\.id), tracks)) { first, _ in first }
+        let coming = ids.compactMap { entries[$0] }
+        guard Set(ids) == Set(upNext.map(\.id)), coming.count == upNext.count else { return false }
+        let command = ConnectCommand("reorder_upcoming").with(\.entryIds, coming.map(\.entryId)).with(\.revision, state.revision)
+        // Shown at once. Until its queue arrives again, that's also what the rest of its messages are about.
+        var new = state
+        new.queue = Array(tracks.prefix(index + 1)) + coming
+        new.playbackOrder = nil
+        show(new)
+        send(command, ifChanged: "moved") { [weak self] in
+            // Its real queue may have come in meanwhile.
+            guard let self, self.state?.queue == new.queue, var now = self.state else { return }
+            now.queue = state.queue
+            now.playbackOrder = state.playbackOrder
+            show(now)
+        }
+        return true
+    }
+    func clearUpcoming() { send(ConnectCommand("clear_upcoming").with(\.revision, state?.revision ?? 0), ifChanged: "cleared") }
+    /// A long queue arrives in part, cut to one of these lengths.
+    var isPartOfQueue: Bool { [20, 60, 200, 1000].contains(tracks.count) }
     func toggleShuffle() { send(ConnectCommand("toggle_shuffle")) }
     func cycleRepeat() { send(ConnectCommand("toggle_repeat")) }
 
@@ -513,11 +544,18 @@ final class RemoteDeck: Deck {
         send(ConnectCommand("set_volume").with(\.volume, new))
     }
 
-    func send(_ command: ConnectCommand) {
+    /// `change` is what didn't happen when its queue turns out to be another by now.
+    func send(_ command: ConnectCommand, ifChanged change: String? = nil, undo: @escaping () -> Void = {}) {
         Task { [weak self] in
             guard let self, let connect else { return }
             let outcome = await connect.send(command, to: device.id)
-            if !outcome.ok { connect.notice = outcome.error ?? "\(device.name) couldn’t do that." }
+            guard !outcome.ok else { return }
+            undo()
+            if let change, outcome.error == Connect.queueChanged {
+                connect.notice = "The queue on \(device.shortName) changed, so nothing was \(change). Try again."
+            } else {
+                connect.notice = outcome.error ?? "\(device.name) couldn’t do that."
+            }
         }
     }
 

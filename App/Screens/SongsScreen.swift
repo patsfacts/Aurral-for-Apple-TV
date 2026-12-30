@@ -32,7 +32,7 @@ struct SongsScreen: View {
             SortMenu(sort: $sort, sorts: [.name, .artist, .newest, .played, .plays, .released], isReversed: $isReversed)
         } content: {
             if list.items.isEmpty || jump.isLooking {
-                emptyState.frame(maxWidth: .infinity, minHeight: 600)
+                emptyState.frame(maxWidth: .infinity, minHeight: 600).focusSection()
             } else {
                 LazyVStack(spacing: 4) {
                     ForEach(Array(list.items.enumerated()), id: \.element.id) { index, song in
@@ -55,7 +55,7 @@ struct SongsScreen: View {
                 return (result.songs, result.hasMore)
             }) {
                 opened = nil
-                if isFirst && tabRow?.isFocused != true || selectsFirst { focused = list.items.first?.id }
+                if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
                 selectsFirst = false
             }
         }
@@ -63,11 +63,13 @@ struct SongsScreen: View {
 
     private var request: String { "\(sort) \(isReversed) \(jump.start) \(reload)" }
 
+    /// A menu takes the focus back while it closes.
     private func focusFirst() {
         Task {
-            // Once the rows are back.
-            try? await Task.sleep(for: .milliseconds(50))
-            focused = list.items.first?.id
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                focused = list.items.first?.id
+            }
         }
     }
 

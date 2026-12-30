@@ -25,6 +25,8 @@ protocol Deck: AnyObject {
     func seek(to seconds: Double)
     func jump(to id: PlaybackItem.ID)
     func remove(_ id: PlaybackItem.ID)
+    /// Every song still to come, in their new order. False when it's not all of them.
+    @discardableResult func reorderUpcoming(_ ids: [PlaybackItem.ID]) -> Bool
     func toggleShuffle()
     func cycleRepeat()
 }

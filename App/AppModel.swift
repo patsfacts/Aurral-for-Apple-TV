@@ -328,6 +328,35 @@ final class AppModel {
         player.stop()
     }
 
+    /// Everything after the current song. The list it came from goes too, or its
+    /// next page would fill the queue again. Autoplay carries on, after `delay`.
+    func clearUpNext(autoplayAfter delay: Duration = .zero) {
+        forgetSource()
+        player.clearUpcoming()
+        guard delay > .zero else { return autoplay() }
+        extending = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            extending = nil
+            extendQueue()
+        }
+    }
+
+    /// Autoplay adds music by itself once the queue ends.
+    var willAutoplay: Bool { isAutoplayOn && player.queue.repeatMode == .off }
+    /// More of the list it came from follows than is in the queue yet.
+    var hasMoreToQueue: Bool { source != nil || station != nil }
+
+    /// Where the rest of the queue comes from, to put it back after an undo.
+    typealias Origin = (source: SongSource?, station: RadioSeed?)
+    var origin: Origin {
+        get { (source, station) }
+        set {
+            forgetSource()
+            (source, station) = newValue
+        }
+    }
+
     /// Something else decides what's in the queue now.
     func forgetSource() {
         extending?.cancel()

@@ -55,7 +55,7 @@ AREAS = [
     (r"App/Screens/LibraryScreen\.swift", "testLibrary"),
     (r"App/Screens/ListeningScreen\.swift", "testListening"),
     (r"App/Screens/LyricsScreen\.swift", "testLyrics"),
-    (r"App/Screens/NowPlayingScreen\.swift", "testPlayer testUpNext testSignalPath"),
+    (r"App/Screens/NowPlayingScreen\.swift", "testPlayer testUpNext testSignalPath lists"),
     (r"App/Screens/PlaylistScreens\.swift", "testPlaylists testPlaylist testFlows lists"),
     (r"App/Screens/Scrubber\.swift", "testPlayer"),
     (r"App/Screens/SearchScreen\.swift", "quick look"),

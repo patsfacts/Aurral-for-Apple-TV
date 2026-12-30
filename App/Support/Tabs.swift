@@ -181,6 +181,7 @@ struct PageFrame<Buttons: View, Content: View>: View {
     @ViewBuilder let buttons: Buttons
     @ViewBuilder let content: Content
     @Environment(\.tabRow) private var tabRow
+    @State private var buttonsWidth: CGFloat = 0
 
     var body: some View {
         if tabRow != nil {
@@ -197,11 +198,17 @@ struct PageFrame<Buttons: View, Content: View>: View {
             HStack(spacing: 20) {
                 Text(title).titleStyle(57)
                 Spacer()
-                buttons
+                Color.clear.frame(width: buttonsWidth, height: 1)
             }
             .frame(minHeight: 66)
-            // Under tabs, Up from the left goes straight to those.
-            .modifier(FocusSection(isOn: tabRow == nil || catchesUp))
+            .overlay(alignment: .trailing) {
+                HStack(spacing: 20) { buttons }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { buttonsWidth = $0 }
+                    // Under tabs, Up from the left goes straight to those. A width rather
+                    // than a section that comes and goes, which would drop the focus.
+                    .frame(maxWidth: tabRow == nil || catchesUp ? .infinity : nil, alignment: .trailing)
+                    .focusSection()
+            }
             content
         }
         .padding(.bottom, 60)

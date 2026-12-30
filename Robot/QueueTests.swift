@@ -132,4 +132,55 @@ final class QueueTests: XCTestCase {
         await robot.reset()
         robot.finish()
     }
+
+    /// A long list and a radio go on after what's in the queue, so the bottom isn't
+    /// the end of them. Also when another device cleared the queue, and undid that.
+    @MainActor func testLongListsHaveNoBottom() async {
+        let robot = RemoteControl("long lists")
+        await robot.reset()
+        for (link, button, isLong) in [("playlist?id=focus&title=Focus", "Play", false), ("tracks", "", true), ("album?id=5&title=Album", "Start radio", true)] {
+            robot.open(link, ["-screensaverAfter", "0", "-songSort", "name"])
+            guard let page = robot.wait(10, until: { $0.focus != nil && $0.buttons.contains { button.isEmpty ? $0.isOneOfMany : $0.label == button } }),
+                  let start = page.buttons.first(where: { button.isEmpty ? $0.isOneOfMany : $0.label == button }), robot.go(to: start, depth: page.status?.depth ?? 0) != nil else { robot.note("couldn’t reach what plays on \(link)"); continue }
+            robot.press(.select)
+            guard robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" }) != nil else { robot.note("\(link) doesn’t play"); continue }
+            robot.press(.playPause)
+            guard let up = robot.wait(8, until: { $0.buttons.contains { $0.label == "Up next" } })?.buttons.first(where: { $0.label == "Up next" }), robot.go(to: up, depth: robot.look()?.status?.depth ?? 0) != nil else { robot.note("couldn’t reach Up next from \(link)"); continue }
+            robot.press(.select)
+            guard let opened = robot.wait(8, until: { songs($0).count > 3 && $0.focus != nil }) else { robot.note("no queue from \(link)"); continue }
+            let order = Array(songs(opened).prefix(4))
+            offers(isLong, order[1], "\(link)", robot)
+            await tell(#"{"type":"clear_upcoming"}"#)
+            if robot.wait(5, until: { !songs($0).contains(order[1]) }) == nil { robot.note("another device couldn’t clear \(link)") }
+            await tell(#"{"type":"undo_clear","undoToken":"\#(await undoToken())"}"#)
+            expect(order, "after undoing the clear of \(link)", robot)
+            // Issue 57: nothing is selected until the next press.
+            sleep(2)
+            if robot.look()?.focus == nil { robot.press(.down) }
+            offers(isLong, order[1], "\(link) after the undo", robot)
+        }
+        robot.finish()
+    }
+
+    /// Holds a track that's neither first nor last, and looks at its menu.
+    @MainActor private func offers(_ isLong: Bool, _ song: String, _ what: String, _ robot: RemoteControl) {
+        guard let now = robot.settle(5), let row = now.buttons.first(where: { $0.label == song }), robot.go(to: row, depth: now.status?.depth ?? 0) != nil else { return robot.note("couldn’t reach \(song) in \(what)") }
+        robot.remote.press(.select, forDuration: 1.2)
+        guard let menu = robot.wait(5, until: { $0.buttons.contains { $0.label == "Move to top" } }) else { return robot.note("no menu in \(what): \(robot.look()?.buttons.map(\.label) ?? [])") }
+        if menu.buttons.contains(where: { $0.label == "Move to bottom" }) == isLong { robot.note("\(isLong ? "offers" : "doesn’t offer") Move to bottom in \(what)") }
+        robot.press(.menu)
+        sleep(1)
+    }
+
+    @MainActor private func tell(_ command: String) async {
+        _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/tell?token=demo-session&command=\(command.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!)
+        sleep(1)
+    }
+
+    /// What the app answered to the last clear.
+    @MainActor private func undoToken() async -> String {
+        guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/connect?token=demo-session")!),
+              let log = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return "" }
+        return log.last { $0["undoToken"] is String }?["undoToken"] as? String ?? ""
+    }
 }

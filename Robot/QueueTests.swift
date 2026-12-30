@@ -164,6 +164,8 @@ final class QueueTests: XCTestCase {
 
     /// Holds a track that's neither first nor last, and looks at its menu.
     @MainActor private func offers(_ isLong: Bool, _ song: String, _ what: String, _ robot: RemoteControl) {
+        // A radio fetches more after an undo, which can scroll the first ones away.
+        for _ in 0..<20 where robot.settle(3)?.buttons.contains(where: { $0.label == song }) == false { robot.press(.up) }
         guard let now = robot.settle(5), let row = now.buttons.first(where: { $0.label == song }), robot.go(to: row, depth: now.status?.depth ?? 0) != nil else { return robot.note("couldn’t reach \(song) in \(what)") }
         robot.remote.press(.select, forDuration: 1.2)
         guard let menu = robot.wait(5, until: { $0.buttons.contains { $0.label == "Move to top" } }) else { return robot.note("no menu in \(what): \(robot.look()?.buttons.map(\.label) ?? [])") }

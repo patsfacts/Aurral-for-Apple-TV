@@ -110,6 +110,13 @@ public enum LibrarySort: String, CaseIterable, Sendable, Identifiable {
     public var id: Self { self }
 }
 
+/// Only part of the library. The server takes one of these at a time.
+public enum LibraryStatus: String, CaseIterable, Sendable, Identifiable {
+    /// For an artist, missing means that one of their albums misses some tracks.
+    case monitored, unmonitored, missing
+    public var id: Self { self }
+}
+
 // MARK: - Wire format
 
 /// Library ids arrive as numbers or strings.

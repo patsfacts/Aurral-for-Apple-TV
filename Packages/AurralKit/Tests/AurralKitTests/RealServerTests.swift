@@ -38,6 +38,19 @@ private let servers = (ProcessInfo.processInfo.environment["REAL_SERVERS"] ?? ""
         await notes.check("songs by genre") { try await client.songs(SongQuery(sort: .name, genre: "Electronic")).songs.count == 9 }
         await notes.check("shuffled songs") { try await client.songs(SongQuery(sort: .name), limit: 20, shuffled: true).songs.count == 20 }
         await notes.check("first song by letter") { _ = try await client.firstSong(from: "S"); return true }
+        await notes.check("first album by letter") {
+            let names = try await client.albums(sort: .name, pageSize: 100).items.map { $0.title.lowercased() }
+            return try await client.firstAlbum(from: "S", sort: .name)?.index == names.firstIndex { $0 >= "s" }
+        }
+        await notes.check("library filters") {
+            let all = try await client.albums(sort: .name).total, monitored = try await client.albums(sort: .name, status: .monitored).total
+            _ = try await client.artists(sort: .name, status: .missing)
+            return try await client.albums(sort: .name, status: .unmonitored).total + monitored == all
+        }
+        await notes.check("reversed albums") {
+            let names = try await client.albums(sort: .name, pageSize: 100).items.map(\.title)
+            return try await client.albums(sort: .name, pageSize: 100, isReversed: true).items.map(\.title) == names.reversed()
+        }
         await notes.check("search") { try await !client.search("Sixteen").albums.isEmpty }
         await notes.check("search with accents") { try await !client.search("Ünïcode").albums.isEmpty }
 

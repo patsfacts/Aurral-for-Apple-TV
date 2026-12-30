@@ -113,6 +113,12 @@ public struct SongQuery: Hashable, Sendable {
     }
 }
 
+/// Where a letter begins in a sorted list, which can be another than was asked for.
+public struct LetterPlace: Equatable, Sendable {
+    public let index: Int
+    public let letter: Character
+}
+
 /// Library home's lists, each already in order.
 public struct LibraryHome: Sendable {
     public let played: [Album]
@@ -247,8 +253,9 @@ extension AurralClient {
         try await libraryPage("artists", sort: .name, page: 1, pageSize: 1, artistID: id).artists?.first?.artist
     }
 
-    public func artists(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, favoritesOnly: Bool = false) async throws -> Page<Artist> {
-        let wire = try await libraryPage("artists", sort: sort, page: page, pageSize: pageSize, favoritesOnly: favoritesOnly)
+    public func artists(sort: LibrarySort, page: Int = 1, pageSize: Int = 60, favoritesOnly: Bool = false, status: LibraryStatus? = nil,
+                        isReversed: Bool = false) async throws -> Page<Artist> {
+        let wire = try await libraryPage("artists", sort: sort, page: page, pageSize: pageSize, favoritesOnly: favoritesOnly, status: status, isReversed: isReversed)
         let artists = (wire.artists ?? []).map(\.artist)
         return Page(items: artists, total: wire.total ?? artists.count, hasMore: wire.hasMore ?? false)
     }
@@ -273,23 +280,52 @@ extension AurralClient {
         try await libraryPage("tracks", sort: .name, page: 1, pageSize: 1).total ?? 0
     }
 
-    /// Where a letter starts among songs sorted by name. The server has no way
-    /// to ask, so this narrows it down one song at a time.
-    public func firstSong(from letter: Character) async throws -> Int {
-        var low = 0, high = try await songCount()
+    /// Where a letter starts among songs sorted by name.
+    public func firstSong(from letter: Character) async throws -> LetterPlace? {
+        try await first(from: letter, of: songCount()) { try await songs(SongQuery(sort: .name), offset: $0, limit: 1).songs.first?.title }
+    }
+
+    /// Among albums sorted by name or by artist.
+    public func firstAlbum(from letter: Character, sort: LibrarySort, genre: String? = nil, status: LibraryStatus? = nil) async throws -> LetterPlace? {
+        try await first(from: letter, of: albums(sort: sort, pageSize: 1, genre: genre, status: status).total) {
+            let album = try await albums(sort: sort, page: $0 + 1, pageSize: 1, genre: genre, status: status).items.first
+            return sort == .artist ? album?.artist : album?.title
+        }
+    }
+
+    /// Among artists sorted by name.
+    public func firstArtist(from letter: Character, status: LibraryStatus? = nil) async throws -> LetterPlace? {
+        try await first(from: letter, of: artists(sort: .name, pageSize: 1, status: status).total) {
+            try await artists(sort: .name, page: $0 + 1, pageSize: 1, status: status).items.first?.name
+        }
+    }
+
+    /// With nothing under it, the next letter that has something, or else the
+    /// last one. Nil only when there's nothing at all.
+    private func first(from letter: Character, of count: Int, name: (Int) async throws -> String?) async throws -> LetterPlace? {
+        guard count > 0 else { return nil }
+        let index = try await search(for: letter, in: count, name)
+        if index < count { return LetterPlace(index: index, letter: try await name(index)?.first ?? letter) }
+        guard let last = try await name(count - 1)?.first else { return nil }
+        return LetterPlace(index: try await search(for: last, in: count, name), letter: last)
+    }
+
+    /// The server has no way to ask for a letter, so this narrows it down one
+    /// name at a time.
+    private func search(for letter: Character, in count: Int, _ name: (Int) async throws -> String?) async throws -> Int {
+        var low = 0, high = count
         while low < high {
             let middle = (low + high) / 2
-            let title = try await songs(SongQuery(sort: .name), offset: middle, limit: 1).songs.first?.title
-            if let title, Self.comes(title, before: letter) { low = middle + 1 } else { high = middle }
+            if let name = try await name(middle), Self.comes(name, before: letter) { low = middle + 1 } else { high = middle }
         }
         return low
     }
 
     /// The server sorts by character code, ignoring case for A to Z only.
     static func comes(_ title: String, before letter: Character) -> Bool {
-        guard let first = title.unicodeScalars.first, let target = letter.lowercased().unicodeScalars.first else { return true }
-        let code = first.isASCII ? String(first).lowercased().unicodeScalars.first! : first
-        return code < target
+        guard let first = title.unicodeScalars.first, let target = letter.unicodeScalars.first else { return true }
+        func folded(_ code: Unicode.Scalar) -> Unicode.Scalar { code.isASCII ? String(code).lowercased().unicodeScalars.first! : code }
+        return folded(first) < folded(target)
     }
 
     public func playlists() async throws -> [Playlist] {

@@ -9,9 +9,8 @@ struct SongsScreen: View {
     @AppStorage("songSort") private var sort = LibrarySort.name
     @AppStorage("songSortReversed") private var isReversed = false
     @State private var list = PagedList<Song>()
-    @State private var start = 0
-    @State private var letter: Character?
-    @State private var isJumping = false
+    @State private var jump = LetterJump()
+    @State private var selectsFirst = false
     @State private var reload = 0
     @State private var opened: Song.ID?
     @FocusState private var focused: Song.ID?
@@ -27,10 +26,12 @@ struct SongsScreen: View {
                 }
             }
             .disabled(list.items.isEmpty)
-            if sort == .name, !isReversed { letterMenu }
+            if sort == .name, !isReversed, !(list.items.isEmpty && list.isComplete) {
+                LetterMenu(jump: $jump) { [model] letter in try await model.load { try await $0.firstSong(from: letter) } } landed: { if !$0 { focusFirst() } else { selectsFirst = true } }
+            }
             SortMenu(sort: $sort, sorts: [.name, .artist, .newest, .played, .plays, .released], isReversed: $isReversed)
         } content: {
-            if list.items.isEmpty || isJumping {
+            if list.items.isEmpty || jump.isLooking {
                 emptyState.frame(maxWidth: .infinity, minHeight: 600)
             } else {
                 LazyVStack(spacing: 4) {
@@ -45,43 +46,28 @@ struct SongsScreen: View {
             }
         }
         .defaultFocus($focused, opened ?? list.items.first?.id, priority: .userInitiated)
-        .onChange(of: query) {
-            start = 0
-            letter = nil
-        }
+        .onChange(of: query) { jump = LetterJump() }
         .task(id: request) {
             let isFirst = list.request == nil
-            let query = query, start = start
+            let query = query, start = jump.start
             if await list.load(request, { [model] _, loaded in
                 let result = try await model.load { try await $0.songs(query, offset: start + loaded) }
                 return (result.songs, result.hasMore)
             }) {
                 opened = nil
-                if isFirst || letter != nil, tabRow?.isFocused != true { focused = list.items.first?.id }
+                if isFirst && tabRow?.isFocused != true || selectsFirst { focused = list.items.first?.id }
+                selectsFirst = false
             }
         }
     }
 
-    private var request: String { "\(sort) \(isReversed) \(start) \(reload)" }
+    private var request: String { "\(sort) \(isReversed) \(jump.start) \(reload)" }
 
-    private var letterMenu: some View {
-        Menu(letter.map { "From " + String($0) } ?? "Jump to letter") {
-            if letter != nil { Button("Beginning") { letter = nil; start = 0 } }
-            ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), id: \.self) { choice in
-                Button(String(choice)) { jump(to: choice) }
-            }
-        }
-        .disabled(isJumping)
-    }
-
-    private func jump(to choice: Character) {
-        isJumping = true
+    private func focusFirst() {
         Task {
-            if let index = try? await model.load({ try await $0.firstSong(from: choice) }) {
-                letter = choice
-                start = index
-            }
-            isJumping = false
+            // Once the rows are back.
+            try? await Task.sleep(for: .milliseconds(50))
+            focused = list.items.first?.id
         }
     }
 
@@ -90,11 +76,11 @@ struct SongsScreen: View {
         // A few songs back, so Previous works too.
         let first = max(0, index - 20)
         model.play(Array(list.items[first...]), from: index - first,
-                   then: AppModel.SongSource(query: query, offset: start + list.items.count))
+                   then: AppModel.SongSource(query: query, offset: jump.start + list.items.count))
     }
 
     @ViewBuilder private var emptyState: some View {
-        if isJumping {
+        if jump.isLooking {
             ProgressView()
         } else if let error = list.error {
             LoadFailure(title: "Couldn’t load your tracks", message: error) { reload += 1 }

@@ -313,6 +313,11 @@ def album_rows():
     return [album_row(i) for i in [*range(len(ALBUMS) - 1, OWNED - 1, -1), *range(OWNED)] if any(ALBUMS[i][3])]
 
 
+def has_status(album, status):
+    if status == "missing": return None in ALBUMS[album][3]
+    return (album % 3 == 0) == (status == "monitored")
+
+
 def ordered(rows, sort, direction, name, artist, plays):
     """The server's sorts. Rows start out newest first."""
     if sort == "name": rows = sorted(rows, key=lambda r: name(r).lower())
@@ -1084,9 +1089,16 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [r for r in rows if str(r["artistId"]) == artist]
             if genre := query.get("genre"):
                 rows = rows[:dict(GENRES).get(genre, 0)]
+            if status := query.get("status"):
+                rows = [r for r in rows if has_status(int(r["id"]) - 1, status)]
             rows = ordered(rows, *order, lambda r: r["title"], lambda r: r["albumArtist"], album_plays)
         elif kind == "artists":
-            rows = ordered([artist_row(i) for i in range(len(ARTISTS)) if query.get("artistId", str(i + 1)) == str(i + 1)], *order, lambda r: r["name"], lambda r: r["name"], lambda r: (0, 0))
+            theirs = lambda i: [n for n, album in enumerate(ALBUMS) if album[1] == ARTISTS[i] and any(album[3])]
+            rows = [artist_row(i) for i in range(len(ARTISTS)) if query.get("artistId", str(i + 1)) == str(i + 1)]
+            if status := query.get("status"):
+                has = lambda i, status: any(has_status(n, status) for n in theirs(i))
+                rows = [r for r in rows if (not has(r["id"] - 1, "monitored") if status == "unmonitored" else has(r["id"] - 1, status))]
+            rows = ordered(rows, *order, lambda r: r["name"], lambda r: r["name"], lambda r: (0, 0))
         elif "albumId" not in query:
             rows = all_songs()
         else:

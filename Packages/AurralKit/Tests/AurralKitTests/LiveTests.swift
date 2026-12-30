@@ -145,8 +145,50 @@ private let mock = ProcessInfo.processInfo.environment["MOCK_SERVER"].flatMap(Se
     @Test func findsWhereALetterStarts() async throws {
         let client = try await signedIn()
         let songs = try await client.songs(SongQuery(sort: .name)).songs
-        #expect(try await client.firstSong(from: "A") == 1)
-        #expect(try await client.firstSong(from: "H") == songs.firstIndex { $0.title.hasPrefix("H") })
+        #expect(try await client.firstSong(from: "A")?.index == 1)
+        let first = try #require(songs.firstIndex { $0.title.hasPrefix("H") })
+        #expect(try await client.firstSong(from: "H") == LetterPlace(index: first, letter: "H"))
+    }
+
+    @Test func findsLettersAmongAlbumsAndArtists() async throws {
+        let client = try await signedIn()
+        func all<Item>(_ fetch: (Int) async throws -> Page<Item>) async throws -> [Item] {
+            var items: [Item] = [], page = 1
+            while true {
+                let next = try await fetch(page)
+                items += next.items
+                guard next.hasMore else { return items }
+                page += 1
+            }
+        }
+        let byName = try await all { try await client.albums(sort: .name, page: $0, pageSize: 100) }.map(\.title)
+        let byArtist = try await all { try await client.albums(sort: .artist, page: $0, pageSize: 100) }.map(\.artist)
+        let artists = try await all { try await client.artists(sort: .name, page: $0, pageSize: 100) }.map(\.name)
+        func place(of letter: String, in names: [String]) -> LetterPlace? {
+            let next = names.firstIndex { $0.lowercased() >= letter.lowercased() } ?? names.firstIndex { $0.first == names.last?.first }
+            return next.map { LetterPlace(index: $0, letter: names[$0].first!) }
+        }
+        // Some of these have nothing, and Z is past the end.
+        for letter in ["A", "F", "G", "M", "T", "Z"] {
+            let character = Character(letter)
+            #expect(try await client.firstAlbum(from: character, sort: .name) == place(of: letter, in: byName))
+            #expect(try await client.firstAlbum(from: character, sort: .artist) == place(of: letter, in: byArtist))
+            #expect(try await client.firstArtist(from: character) == place(of: letter, in: artists))
+        }
+    }
+
+    @Test func filtersAndReversesTheLibrary() async throws {
+        let client = try await signedIn()
+        let missing = try await client.albums(sort: .name, status: .missing).items
+        #expect(missing.map(\.title) == ["Missing Pieces"])
+        #expect(try await client.artists(sort: .name, status: .missing).items.map(\.name) == ["Lost Files"])
+        let all = try await client.albums(sort: .name, pageSize: 1).total
+        let monitored = try await client.albums(sort: .name, pageSize: 1, status: .monitored).total, not = try await client.albums(sort: .name, pageSize: 1, status: .unmonitored).total
+        #expect(monitored > 0 && not > 0 && monitored + not == all)
+        #expect(try await client.firstAlbum(from: "A", sort: .name, status: .missing) == LetterPlace(index: 0, letter: "M"))
+        #expect(try await client.firstAlbum(from: "Z", sort: .name, status: .missing) == LetterPlace(index: 0, letter: "M"))
+        let first = try await client.albums(sort: .name, pageSize: 1).items, last = try await client.albums(sort: .name, page: all, pageSize: 1).items
+        #expect(try await client.albums(sort: .name, pageSize: 1, isReversed: true).items == last && first != last)
     }
 
     @Test func readsPlaylistsAndTheirSongs() async throws {

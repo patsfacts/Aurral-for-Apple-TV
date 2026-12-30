@@ -47,6 +47,34 @@ final class QueueTests: XCTestCase {
         expect(order, "after removing one", robot)
     }
 
+    /// Another device skips to the next track while one is being moved.
+    @MainActor private func goesOnWhileMoving(_ robot: RemoteControl) async {
+        func skip() async {
+            let command = #"{"type":"next"}"#.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+            _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/tell?token=demo-session&command=\(command)")!)
+            sleep(2)
+        }
+        var order = Array(songs(robot.settle(3)).prefix(5))
+        guard order.count == 5 else { return robot.note("too few tracks to move: \(order)") }
+        choose("Move", on: order[2], robot)
+        robot.press(.down)
+        await skip()
+        robot.press(.select)
+        order.swapAt(2, 3)
+        order.removeFirst()
+        expect(order, "when the next track starts during a move", robot)
+
+        choose("Move", on: order[0], robot)
+        robot.press(.down, 2)
+        await skip()
+        order.removeFirst()
+        expect(order, "when the track being moved starts", robot)
+        guard let now = robot.settle(3) else { return }
+        if now.focus?.label.hasPrefix(order[0]) != true { robot.note("when the track being moved starts, \(now.focus?.label ?? "nothing") is selected") }
+        if now.texts.contains(where: { $0.hasPrefix("Up or down to move") }) { robot.note("the hint stays after the track being moved starts") }
+        robot.press(.playPause)
+    }
+
     @MainActor private func clear(_ robot: RemoteControl, _ next: String) {
         guard let now = robot.settle(3), let button = now.buttons.first(where: { $0.label == "Clear Up next" }), robot.go(to: button, depth: now.status?.depth ?? 0) != nil else {
             return robot.note("couldn’t reach Clear, among \(robot.look()?.buttons.map(\.label) ?? [])")
@@ -82,6 +110,7 @@ final class QueueTests: XCTestCase {
         }
         robot.press(.select)
         changeEverything(robot, "queue")
+        await goesOnWhileMoving(robot)
         clear(robot, "Sleep timer")
         if robot.look()?.status?.title.isEmpty != false { robot.note("clearing also stopped the track that’s on") }
         robot.finish()

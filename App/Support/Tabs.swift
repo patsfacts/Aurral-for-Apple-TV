@@ -16,6 +16,7 @@ enum TopLine {
     static let center: CGFloat = 82
     /// Down to where a page begins.
     static let height: CGFloat = 132
+    static let trailingEdge: CGFloat = 1840
 }
 
 /// A main item with its pages as tabs, on one line with what's playing. Moving
@@ -122,6 +123,7 @@ private struct WithPlayingButton: ViewModifier {
     @Environment(\.pageMenu) private var menu
     @State private var place = PagePlace()
     @State private var isReady = false
+    @State private var overhang: CGFloat = 0
     /// It opened the page that's over this one, so Back comes back to it.
     @State private var wasOpened = false
     @FocusState private var isOnButton: Bool
@@ -129,6 +131,8 @@ private struct WithPlayingButton: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.pagePlace, place)
+            // Under tabs, a page long enough to scroll reaches the edge of the screen.
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).maxX - TopLine.trailingEdge) } action: { overhang = $0 }
             .overlay(alignment: .topTrailing) {
                 if isShown {
                     PlayingButton { wasOpened = true }
@@ -139,6 +143,7 @@ private struct WithPlayingButton: ViewModifier {
                         .frame(maxWidth: isAlone ? .infinity : nil, alignment: .trailing)
                         .modifier(FocusSection(isOn: isAlone))
                         .frame(height: TopLine.center * 2)
+                        .padding(.trailing, overhang)
                         .ignoresSafeArea(edges: .top)
                 }
             }
@@ -203,6 +208,7 @@ struct PageFrame<Buttons: View, Content: View>: View {
             .frame(minHeight: 66)
             .overlay(alignment: .trailing) {
                 HStack(spacing: 20) { buttons }
+                    .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { buttonsWidth = $0 }
                     // Under tabs, Up from the left goes straight to those. A width rather
                     // than a section that comes and goes, which would drop the focus.

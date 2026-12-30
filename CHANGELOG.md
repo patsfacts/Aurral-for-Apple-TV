@@ -10,6 +10,24 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 30, 2026
 
+### Finding your way through a long library
+
+**Added**, in the Library's Albums and Artists:
+
+- **Jump to letter**, as Tracks already had, when they're sorted by name or by artist. Genres have it too. If nothing starts with that letter, it goes to the next one that has something.
+- **Show:** everything, only what's monitored, what's not monitored, or what's missing tracks. It goes back to everything when you leave the tab.
+- **Reverse order**, at the bottom of the Sort menu.
+
+Names sort the way Aurral does it, so The Beatles are under T.
+
+**Fixed:** in Tracks, choosing a letter after the last track showed an empty page. "Playing on" at the top right touched the edge of the screen on some pages. A row in a list stayed slightly smaller after its menu had been open.
+
+### Changing what's up next
+
+**Added:** hold Select on a track in Up next to move it, or to send it to the top or bottom. The new button beside the title clears the list, after asking. The track that's playing carries on, and so does Autoplay if it's on. It all works for another device's queue too, while you control it from the TV.
+
+**Fixed:** when another device cleared this TV's queue, the list the music came from could fill it again a few tracks later.
+
 ### Audio starts without holding up the screen
 
 **Fixed:** the app got the Apple TV's audio ready on the same thread that draws the screen, each time a song started or resumed. If tvOS was slow to answer, the screen could freeze for a moment. Now the screen carries on meanwhile, and Pause, Next and jumping to another place all work during the wait. The next song doesn't ask again while music is playing. Wrapped and the music quiz do the same.

@@ -308,6 +308,8 @@ private struct UpNextPanel: View {
                 }
             }
             .frame(minHeight: 66)
+            // In line with the rows below.
+            .padding(.horizontal, 8)
             .focusSection()
             ScrollViewReader { list in
                 ScrollView {

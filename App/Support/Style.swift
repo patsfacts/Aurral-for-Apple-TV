@@ -41,6 +41,7 @@ struct RowButtonStyle: ButtonStyle {
         let configuration: Configuration
         @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
+        @State private var isPressed = false
 
         var body: some View {
             configuration.label
@@ -50,9 +51,15 @@ struct RowButtonStyle: ButtonStyle {
                 .background(isFocused ? AnyShapeStyle(Color(white: 0.95)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 16))
                 // Otherwise the text casts a shadow of its own.
                 .compositingGroup()
-                .scaleEffect(configuration.isPressed ? 0.98 : isFocused ? 1.02 : 1)
+                .scaleEffect(isPressed ? 0.98 : isFocused ? 1.02 : 1)
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 20, y: 12)
                 .animation(.easeOut(duration: 0.15), value: isFocused)
+                // Holding opens a menu, and after that tvOS never says it was let go.
+                .task(id: configuration.isPressed) {
+                    isPressed = configuration.isPressed
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if !Task.isCancelled { isPressed = false }
+                }
         }
     }
 }

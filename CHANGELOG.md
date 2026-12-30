@@ -14,6 +14,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 **Fixed:** with the custom player, music on a HomePod or other AirPlay speakers dropped out for a moment every few seconds. The app only prepared more music once the last piece had been heard, and AirPlay is heard about two seconds late, so it kept running out. It had done this since the first version. Apple's player was never affected.
 
+**Fixed:** with the custom player, a song could be skipped when headphones or speakers disconnected and the sound took a moment to move elsewhere. Now the song keeps its place and carries on once there's something to play on. After about 20 seconds without anything, it pauses, and Play carries on from there.
+
 ### Big files start faster: `save/49-big-files`
 
 **Changed:** with the custom player, a song starts while it's still downloading, instead of after. On a 48 Mbit/s connection, a 100 MB song started in 0.4 seconds in a test on a Mac, where it took 18.5 before.

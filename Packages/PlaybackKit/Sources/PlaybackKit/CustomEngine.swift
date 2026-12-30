@@ -17,7 +17,7 @@ final class CustomEngine: PlaybackEngine {
     private let matchesSourceRate: () -> Bool
     private let files = TrackFileStore()
     /// Not private, so a test can freeze them.
-    let engine = AVAudioEngine()
+    let engine: AVAudioEngine
     let node: AVAudioPlayerNode
     private let equalizer = AVAudioUnitEQ(numberOfBands: Equalizer.frequencies.count)
     private var settings = AudioSettings()
@@ -45,11 +45,14 @@ final class CustomEngine: PlaybackEngine {
     private var hasLostOutput = false
     /// Speakers on the network can take a while to begin, so each try waits twice as long.
     private static let longestStall = 3.0, mostStalls = 2
+    /// Since when there's been nothing to play on. See `waitForOutput`.
+    private var outputLostAt: ContinuousClock.Instant?
     /// For tests, which shouldn't be heard.
     var isMuted = false { didSet { engine.mainMixerNode.outputVolume = isMuted ? 0 : 1 } }
     private var cleanups = 0
 
-    init(output: AudioOutput, matchesSourceRate: @escaping () -> Bool, node: AVAudioPlayerNode = AVAudioPlayerNode()) {
+    init(output: AudioOutput, matchesSourceRate: @escaping () -> Bool, engine: AVAudioEngine = AVAudioEngine(), node: AVAudioPlayerNode = AVAudioPlayerNode()) {
+        self.engine = engine
         self.node = node
         self.output = output
         self.matchesSourceRate = matchesSourceRate
@@ -85,6 +88,7 @@ final class CustomEngine: PlaybackEngine {
         current = item
         currentFile = nil
         source = nil
+        outputLostAt = nil
         heldTime = seconds
         isPaused = paused
         onEvent?(.state(.loading))
@@ -143,21 +147,21 @@ final class CustomEngine: PlaybackEngine {
     func resume() {
         guard isPaused else { return }
         isPaused = false
-        guard pump != nil else {
-            onEvent?(.state(.loading))
-            return
-        }
         if hasLostOutput {
             engine.stop()
             renderRate = 0
             return seek(to: heldTime)
+        }
+        guard pump != nil else {
+            onEvent?(.state(.loading))
+            return
         }
         do {
             try engine.start()
             try node.playAudio()
             onEvent?(.state(.playing))
         } catch {
-            onEvent?(.failed(error))
+            waitForOutput(at: heldTime)
         }
     }
 
@@ -324,14 +328,43 @@ final class CustomEngine: PlaybackEngine {
                 try node.playAudio()
                 onEvent?(.state(.playing))
             }
+            outputLostAt = nil
             heardFrames = 0
             heardAt = .now
             startTicker()
             if !track.isFinished { fetchRest(of: track) }
         } catch {
+            // The file is open by now, so it's not the song's fault.
             (file as? StreamingFile)?.cancel()
-            onEvent?(.failed(error is PlaybackError ? error : PlaybackError.unreadable))
+            waitForOutput(at: seconds)
         }
+    }
+
+    /// There's nothing to play on, such as when headphones have gone and the sound
+    /// hasn't moved yet. Keeps the place, and tries again until there is.
+    private func waitForOutput(at seconds: Double) {
+        halt()
+        engine.stop()
+        renderRate = 0
+        heldTime = seconds
+        let lostAt = outputLostAt ?? .now
+        guard !isPaused, ContinuousClock.now - lostAt < .seconds(20) else { return giveUp(at: seconds) }
+        outputLostAt = lostAt
+        onEvent?(.state(.loading))
+        loading = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            if isPaused { giveUp(at: seconds) } else { seek(to: seconds) }
+        }
+    }
+
+    /// Pauses instead of pretending. Play tries again.
+    private func giveUp(at seconds: Double) {
+        stalls = 0
+        outputLostAt = nil
+        if isPaused { onEvent?(.state(.paused)) } else { pause() }
+        heldTime = seconds
+        hasLostOutput = true
     }
 
     /// Losing the server for a moment goes unnoticed, as long as it's back before
@@ -470,11 +503,7 @@ final class CustomEngine: PlaybackEngine {
         stalls += 1
         // Nothing to play on, so don't pretend.
         guard stalls <= Self.mostStalls else {
-            stalls = 0
-            pause()
-            heldTime = pump.position(at: heardFrames, in: markerIndex)?.time ?? heldTime
-            hasLostOutput = true
-            return
+            return giveUp(at: pump.position(at: heardFrames, in: markerIndex)?.time ?? heldTime)
         }
         startOver()
     }

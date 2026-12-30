@@ -191,6 +191,7 @@ public final class Player {
     public func pause() {
         pausedByInterruption = false
         wantsPause = true
+        ranOut = false
         guard waitingPosition == nil else { return waitForListener() }
         if resuming != nil {
             stopResuming()

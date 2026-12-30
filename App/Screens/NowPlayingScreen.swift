@@ -376,6 +376,7 @@ private struct UpNextPanel: View {
                 .focused($row, equals: .sleep)
                 .padding(.top, isFirst ? 0 : 20)
             }
+            .id(Row.sleep)
         }
         Button { if let remote = model.connect.remote { remote.setAutoplay(!isAutoplayOn) } else { model.isAutoplayOn.toggle() } } label: {
             HStack {
@@ -390,6 +391,7 @@ private struct UpNextPanel: View {
         }
         .buttonStyle(RowButtonStyle())
         .focused($row, equals: .autoplay)
+        .id(Row.autoplay)
     }
 
     /// The first row after the queue.
@@ -420,15 +422,23 @@ private struct UpNextPanel: View {
             }
         }
         // The button for it has gone.
-        if new.isEmpty, lastRow == .clear { return select(firstOther) }
-        // Several songs above these rows push them out of sight, and the selection with them.
-        if lastRow == .sleep || lastRow == .autoplay {
-            let added = player.upNext.filter { !$0.isAutoplay && !old.contains($0.id) }.map(\.id)
-            guard added.count > 1, let first = added.first else { return }
-            let next = cleared.flatMap { added.contains($0) ? $0 : nil } ?? first
-            cleared = nil
-            list.scrollTo(next)
-            return select(.song(next))
+        if new.isEmpty, lastRow == .clear {
+            cleared = old.first
+            return select(firstOther)
+        }
+        if let lastRow, lastRow == .sleep || lastRow == .autoplay {
+            // The clear was undone.
+            if let back = cleared, new.contains(back) {
+                cleared = nil
+                list.scrollTo(back)
+                return select(.song(back))
+            }
+            // Songs above these rows push them out of sight, and the selection with them.
+            guard new.count > old.count else { return }
+            list.scrollTo(lastRow)
+            // With its choices open, it gets the selection back when they close.
+            if !choosesSleep { hold(lastRow, list) }
+            return
         }
         guard case .song(let id) = lastRow, !new.contains(id) else { return }
         cleared = new.isEmpty ? id : nil
@@ -447,6 +457,20 @@ private struct UpNextPanel: View {
             row = nil
             try? await Task.sleep(for: .milliseconds(50))
             row = next
+        }
+    }
+
+    /// Keeps a row selected and in view while the list around it changes. The
+    /// focus leaves a row that's out of sight, even for a moment.
+    private func hold(_ target: Row, _ list: ScrollViewProxy) {
+        Task {
+            for turn in 0..<10 {
+                list.scrollTo(target)
+                try? await Task.sleep(for: .milliseconds(50))
+                if row == target, turn > 3 { return }
+                row = target
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
     }
 

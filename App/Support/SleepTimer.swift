@@ -38,6 +38,7 @@ final class SleepTimer {
     func label(at now: Date) -> String {
         if player.stopsAfterTrack { return "After this track" }
         guard let ends else { return "Off" }
-        return "\(max(1, Int((ends.timeIntervalSince(now) / 60).rounded(.up)))) min"
+        // A clock that ticks once a minute can be behind.
+        return "\(max(1, Int((ends.timeIntervalSince(max(now, .now)) / 60).rounded(.up)))) min"
     }
 }

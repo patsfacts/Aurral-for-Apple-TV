@@ -267,14 +267,14 @@ final class QueueTests: XCTestCase {
         robot.picture("timer choices after adding")
         robot.pick("30 minutes")
         sleep(1)
-        print("ROBOT-LOG timer choices: afterwards \(robot.look()?.focus?.label ?? "nothing") is selected")
+        if robot.wait(4, until: { $0.focus?.label.hasPrefix("Sleep timer") == true }) == nil { robot.note("after choosing, \(robot.look()?.focus?.label ?? "nothing") is selected") }
         robot.picture("timer chosen after adding")
         guard selectSleepTimer(robot) else { return robot.finish() }
         if robot.look()?.focus?.label.contains("30 min") != true { robot.note("the timer isn’t set: \(robot.look()?.focus?.label ?? "nothing")") }
         await addSome()
         sleep(2)
-        print("ROBOT-LOG timer choices: added with Sleep timer selected, and \(robot.look()?.focus?.label ?? "nothing") is selected")
-        if robot.look()?.focus == nil { robot.note("nothing is selected after adding") }
+        if robot.look()?.focus?.label.hasPrefix("Sleep timer") != true { robot.note("after adding, \(robot.look()?.focus?.label ?? "nothing") is selected") }
+        robot.picture("timer selected after adding")
         await robot.reset()
         robot.finish()
     }

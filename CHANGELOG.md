@@ -16,6 +16,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 - The music goes on with Autoplay when another device clears this TV's queue near the end of a song. It used to stop there.
 - With Up next open, a track is selected again after the other device undoes that. Nothing was selected before, until you pressed Up or Down.
+- When another device adds tracks while Sleep timer or Autoplay is selected in Up next, that row stays selected and in view.
+- The sleep timer says "30 min" right after you choose 30 minutes, not "31 min".
+
+### Silence with crossfade
+
+**Fixed:** with the custom player and crossfade on, changing what came next could leave minutes of silence after a song. It happened when the album's next track was replaced by one from another album, for example with Play next, Remove, or Clear and then Autoplay. The silence lasted as long as the replaced track. Earlier versions have this too.
 
 The rest of this day is in `save/51-library-queue`.
 

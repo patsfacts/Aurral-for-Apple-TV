@@ -52,7 +52,7 @@ final class CrossfadeRenderer: Renderer {
     var isStarving: Bool { voices.last?.renderer.isStarving ?? false }
 
     func append(_ file: any AudioSource, at seconds: Double, gain: Float, overlap: Double) {
-        let length = AVAudioFramePosition(max(0, Double(file.length) / file.processingFormat.sampleRate - seconds) * format.sampleRate)
+        let length = file.frames(from: seconds, at: format.sampleRate)
         if let last = voices.last, overlap <= 0 || last.isFinished {
             last.renderer.append(file, at: seconds, gain: gain)
             last.end += length
@@ -80,8 +80,11 @@ final class CrossfadeRenderer: Renderer {
         guard let last = voices.last else { return false }
         if last.start > position, voices.count > 1 {
             voices.removeLast()
+            voices.last?.renderer.expectsMore = expectsMore
             return true
         }
+        // Or a song that fades in later would wait for the end of these.
+        last.end -= last.renderer.pendingFrames
         return last.renderer.removePending()
     }
 

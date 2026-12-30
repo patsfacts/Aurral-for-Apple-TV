@@ -13,6 +13,13 @@ protocol AudioSource: AnyObject {
     func next(_ count: AVAudioFrameCount) throws -> Samples
 }
 
+extension AudioSource {
+    /// How many frames the rest of it becomes at another rate.
+    func frames(from seconds: Double, at rate: Double) -> AVAudioFramePosition {
+        AVAudioFramePosition(max(0, Double(length) / processingFormat.sampleRate - seconds) * rate)
+    }
+}
+
 enum Samples {
     case audio(AVAudioPCMBuffer)
     /// Nothing yet, but the file goes on.

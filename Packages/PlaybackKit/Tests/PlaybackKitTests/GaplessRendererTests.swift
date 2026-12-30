@@ -176,6 +176,21 @@ private func level(_ value: Float, frames: Int, rate: Double = 48000) throws -> 
         #expect(try drain(renderer)[0] == Array(repeating: 0.5, count: 48_000))
     }
 
+    /// The next song of the album was lined up, but another one comes first after all.
+    @Test(arguments: [0.0, 0.2]) func fadesIntoAnotherChoiceInTime(overlap: Double) throws {
+        let renderer = CrossfadeRenderer(sampleRate: 48000)
+        renderer.append(try level(0.5, frames: 48_000), at: 0, gain: 1, overlap: 0)
+        _ = try renderer.render(frames: 4096)
+        for _ in 0..<2 {
+            renderer.append(try level(0.1, frames: 96_000, rate: 44100), at: 0.5, gain: 1, overlap: 0)
+            #expect(renderer.removePending())
+        }
+        renderer.append(try level(0.5, frames: 48_000), at: 0, gain: 1, overlap: overlap)
+        let fade = Int(overlap * 48000), rest = try drain(renderer)[0]
+        #expect(rest.count == 96_000 - 4096 - fade && renderer.markers.map(\.outputFrame) == [0, 48_000 - AVAudioFramePosition(fade)])
+        #expect(rest.allSatisfy { $0 >= 0.49 && $0 < 0.72 })
+    }
+
     @Test func levelsDownButNeverUp() throws {
         var settings = AudioSettings()
         #expect(settings.gain(forLoudness: -8) == 1)

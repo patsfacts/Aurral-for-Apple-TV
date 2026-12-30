@@ -8,9 +8,9 @@ import Testing
 ///     MOCK_SERVER=http://localhost:3901 swift test --package-path Packages/PlaybackKit
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
-private func item(_ path: String, title: String, seconds: Double, rate: Double = 44100) -> PlaybackItem {
+private func item(_ path: String, title: String, seconds: Double, rate: Double = 44100, album: String = "") -> PlaybackItem {
     let base = "\(server ?? "http://localhost")/api/library/stream/\(path)?token=demo-session"
-    return PlaybackItem(mediaKey: path, title: title, artist: "", album: "", albumID: "", artworkPath: nil, duration: seconds,
+    return PlaybackItem(mediaKey: path, title: title, artist: "", album: "", albumID: album, artworkPath: nil, duration: seconds,
                         sampleRate: rate, fileExtension: "flac", fileRequest: URLRequest(url: URL(string: base)!),
                         streamURL: URL(string: base + "&format=mp4")!)
 }
@@ -85,6 +85,21 @@ struct PlayerTests {
         player.settings = AudioSettings()
         try await wait("carries on untouched") { player.current?.title == "B" && player.state == .playing && player.position > 1 }
         #expect(player.levelingGain == nil && player.errorMessage == nil)
+    }
+
+    /// With the album's next song already lined up, one from elsewhere comes first.
+    @Test(arguments: [0.0, 4]) func playsAnotherChoiceWithoutAGap(crossfade: Double) async throws {
+        let player = makePlayer(.custom)
+        defer { player.stop() }
+        player.settings.crossfade = crossfade
+        player.play([item("1/1-0", title: "A", seconds: 12, album: "1"), item("1/1-1", title: "B", seconds: 12, album: "1")])
+        try await wait("starts") { player.position > 0.3 }
+        player.seek(to: 4)
+        // Time for the next one to be fetched and joined on.
+        try await wait("goes on") { player.position > 5.5 }
+        player.playNext([item("5/5-0", title: "D", seconds: 30, album: "5")])
+        try await wait("comes in before A would have ended", for: 7) { player.current?.title == "D" }
+        try await wait("is heard") { player.position > crossfade + 0.5 && (player.levels?.max() ?? 0) > 0.3 }
     }
 
     @Test(arguments: [EngineKind.custom, .system]) func stopsAfterTheTrack(kind: EngineKind) async throws {

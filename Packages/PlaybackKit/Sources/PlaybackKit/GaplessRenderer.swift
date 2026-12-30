@@ -31,10 +31,13 @@ final class GaplessRenderer: Renderer {
     private struct Input {
         let file: any AudioSource
         let startFrame: AVAudioFramePosition
+        let outputFrames: AVAudioFramePosition
         /// 1 leaves the samples alone.
         let gain: Float
     }
     private var pending: [Input] = []
+    /// How much the files that haven't started will add to the output.
+    var pendingFrames: AVAudioFramePosition { pending.reduce(0) { $0 + $1.outputFrames } }
     private var current: (any AudioSource)?
     private var gain: Float = 1
     private var converter: AVAudioConverter?
@@ -51,7 +54,7 @@ final class GaplessRenderer: Renderer {
 
     func append(_ file: any AudioSource, at seconds: Double = 0, gain: Float = 1) {
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
-        pending.append(Input(file: file, startFrame: min(max(0, frame), file.length), gain: gain))
+        pending.append(Input(file: file, startFrame: min(max(0, frame), file.length), outputFrames: file.frames(from: seconds, at: format.sampleRate), gain: gain))
     }
 
     /// Drops files that haven't started. Returns false if there were none, which

@@ -51,6 +51,12 @@ struct RanOutTests {
         sleepy.append([others[1]], carryingOn: true)
         #expect(sleepy.state == .idle)
 
+        let (paused, rest) = try await playToTheEnd(.custom)
+        defer { paused.stop() }
+        paused.pause()
+        paused.append([rest[1]], carryingOn: true)
+        #expect(paused.state == .idle)
+
         let (stopped, more) = try await playToTheEnd(.custom)
         stopped.stop()
         stopped.append([more[1]], carryingOn: true)

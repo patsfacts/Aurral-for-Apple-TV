@@ -1,5 +1,6 @@
 import AurralKit
 import AVFoundation
+import PlaybackKit
 import SwiftUI
 
 /// Guess the song, alone or passing the remote around.
@@ -531,8 +532,8 @@ final class GuessGame {
 
     private func play(_ player: AVPlayer?) async {
         guard let player else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        await Player.prepareAudio()
+        guard !Task.isCancelled else { return }
         player.play()
         for _ in 0..<160 {
             if player.timeControlStatus == .playing { return hasSound = true }

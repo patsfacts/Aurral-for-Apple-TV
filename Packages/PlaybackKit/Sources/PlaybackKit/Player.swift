@@ -81,6 +81,9 @@ public final class Player {
     @ObservationIgnored private var setback: Setback?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var wantsPause = false
+    /// Where to begin, while the system gets the audio ready.
+    @ObservationIgnored private var opening: (position: Double, start: Task<Void, Never>)?
+    @ObservationIgnored private var resuming: Task<Void, Never>?
     /// How long to wait for the server before leaving it to the listener, and
     /// between tries. Changed for tests.
     @ObservationIgnored var patience = Duration.seconds(300)
@@ -88,7 +91,8 @@ public final class Player {
 
     /// For tests, which shouldn't be heard.
     @ObservationIgnored public var isMuted = false
-    @ObservationIgnored private let output = AudioOutput()
+    /// Not private, so a test can be slow to get the audio ready.
+    @ObservationIgnored let output = AudioOutput()
     @ObservationIgnored private var rateWatch = RateWatch()
     @ObservationIgnored private var engine: (any PlaybackEngine)?
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -128,7 +132,7 @@ public final class Player {
     /// Not observable, so ask for it on a timer.
     public var currentTime: Double { state == .idle ? 0 : waitingPosition ?? engine?.currentTime ?? position }
     /// Where to carry on from, while nothing is loaded.
-    private var waitingPosition: Double? { setback.flatMap { $0.isTrying ? nil : $0.position } }
+    private var waitingPosition: Double? { opening?.position ?? setback.flatMap { $0.isTrying ? nil : $0.position } }
     /// The engine has something to follow on from.
     private var engineIsActive: Bool { state != .idle && waitingPosition == nil }
 
@@ -183,6 +187,11 @@ public final class Player {
         pausedByInterruption = false
         wantsPause = true
         guard waitingPosition == nil else { return waitForListener() }
+        if resuming != nil {
+            stopResuming()
+            state = .paused
+            return updateNowPlaying()
+        }
         engine?.pause()
     }
 
@@ -193,10 +202,26 @@ public final class Player {
         guard state != .idle else { return playCurrent() }
         wantsPause = false
         if let waitingPosition { return playCurrent(at: waitingPosition, isNew: false) }
-        // The session may have been taken away while paused.
-        try? output.activate()
-        engine?.resume()
+        guard resuming == nil else { return }
+        guard state == .paused else { return engine?.resume() ?? () }
+        // The audio may have been taken away while paused.
+        state = .loading
+        resuming = Task { [weak self, output] in
+            try? await output.activate()
+            guard let self, !Task.isCancelled else { return }
+            resuming = nil
+            engine?.resume()
+        }
+        updateNowPlaying()
     }
+
+    private func stopResuming() {
+        resuming?.cancel()
+        resuming = nil
+    }
+
+    /// For sound that isn't in the queue, such as the music quiz.
+    public static func prepareAudio() async { try? await AudioOutput.takeAudio() }
 
     public func next() {
         failures = 0
@@ -218,6 +243,7 @@ public final class Player {
         guard current != nil, state != .idle else { return }
         let target = min(max(0, seconds), max(0, duration - 0.5))
         position = target
+        opening?.position = target
         if waitingPosition != nil { setback?.position = target } else { engine?.seek(to: target) }
         updateNowPlaying()
     }
@@ -282,16 +308,34 @@ public final class Player {
         wantsPause = paused
         position = seconds
         source = nil
-        do {
-            try output.activate()
-        } catch {
-            errorMessage = "Apple TV’s audio isn’t available right now."
-            if isRetry { waitForListener(errorMessage) }
-            return
-        }
+        stopResuming()
+        opening?.start.cancel()
+        opening = nil
+        // While something plays, the audio is still ours.
+        guard state != .playing else { return begin(item, at: seconds) }
+        opening = (seconds, Task { [weak self, output] in
+            do {
+                try await output.activate()
+            } catch {
+                if !Task.isCancelled { self?.waitForListener("Apple TV’s audio isn’t available right now.") }
+                return
+            }
+            // The listener may have moved to another place by now.
+            guard let self, !Task.isCancelled, let place = opening?.position else { return }
+            opening = nil
+            begin(item, at: place)
+        })
+        // Whatever it was still busy with.
+        engine?.pause()
+        state = .loading
+        startTicker()
+        updateNowPlaying()
+    }
+
+    private func begin(_ item: PlaybackItem, at seconds: Double) {
         let engine = engine ?? makeEngine()
         self.engine = engine
-        engine.play(item, at: seconds, paused: paused)
+        engine.play(item, at: seconds, paused: wantsPause)
         engine.setNext(upcoming)
         startTicker()
         updateNowPlaying()
@@ -310,6 +354,8 @@ public final class Player {
     }
 
     private func handle(_ event: EngineEvent) {
+        // About the song before.
+        guard opening == nil else { return }
         switch event {
         case .state(let new):
             state = new
@@ -383,6 +429,7 @@ public final class Player {
     /// Paused in place, with nothing loaded. Play tries again.
     private func waitForListener(_ message: String? = nil) {
         retry?.cancel()
+        opening?.start.cancel()
         isReconnecting = false
         setback?.isTrying = false
         errorMessage = message
@@ -431,6 +478,9 @@ public final class Player {
 
     private func endReached() {
         forgetSetback()
+        stopResuming()
+        opening?.start.cancel()
+        opening = nil
         engine?.stop()
         ticker?.cancel()
         state = .idle
@@ -455,7 +505,7 @@ public final class Player {
                 listen()
                 if let setback, position > setback.origin + 5 || position < setback.origin { forgetSetback() }
             }
-            if source != engine.source { source = engine.source }
+            if opening == nil, source != engine.source { source = engine.source }
             let gain = (engine as? CustomEngine)?.levelingGain
             if gain != levelingGain { levelingGain = gain }
         }

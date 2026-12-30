@@ -8,6 +8,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
+## December 30, 2026
+
+### Audio starts without holding up the screen
+
+**Fixed:** the app got the Apple TV's audio ready on the same thread that draws the screen, each time a song started or resumed. If tvOS was slow to answer, the screen could freeze for a moment. Now the screen carries on meanwhile, and Pause, Next and jumping to another place all work during the wait. The next song doesn't ask again while music is playing. Wrapped and the music quiz do the same.
+
 ## December 29, 2026
 
 ### AirPlay and moving the sound: `save/50-airplay`

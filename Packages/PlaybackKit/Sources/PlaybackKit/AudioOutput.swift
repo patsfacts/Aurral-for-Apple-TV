@@ -10,12 +10,15 @@ final class AudioOutput {
     var onShouldResume: (() -> Void)?
     private(set) var requestedRate: Double?
     private var observers: [NSObjectProtocol] = []
+    /// Changed for tests.
+    var getReady: @Sendable () async throws -> Void = AudioOutput.takeAudio
 
     #if os(macOS)
     // macOS has no audio session. This exists so the package can be tested there.
     var actualRate: Double { 48000 }
     var route: OutputRoute { OutputRoute(rate: actualRate, channels: 2) }
-    func activate() throws {}
+    func activate() async throws { try await getReady() }
+    @concurrent static func takeAudio() async throws {}
     func request(rate: Double?) { requestedRate = rate }
     #else
     private let session = AVAudioSession.sharedInstance()
@@ -48,9 +51,16 @@ final class AudioOutput {
         }
     }
 
-    func activate() throws {
+    /// The system can take a while over this, so the screen mustn't wait for it.
+    @concurrent static func takeAudio() async throws {
+        let session = AVAudioSession.sharedInstance(), began = ContinuousClock.now
         try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try session.setActive(true)
+        _ = try await session.activate(options: [])
+        Logger(subsystem: "xyz.patmcd.aurral-tv", category: "output").notice("Audio ready in \((ContinuousClock.now - began) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms")
+    }
+
+    func activate() async throws {
+        try await getReady()
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         observers = [

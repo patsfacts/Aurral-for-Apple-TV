@@ -1,5 +1,6 @@
 import AurralKit
 import AVFoundation
+import PlaybackKit
 import SwiftUI
 
 /// The year in music, told a page at a time. Left and right turn the pages,
@@ -214,10 +215,9 @@ private final class Soundtrack {
         let old = player, next = AVPlayer(url: url)
         next.volume = 0
         player = next
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
         fading?.cancel()
         fading = Task {
+            await Player.prepareAudio()
             // Into the song, where it's more itself. A clip already starts there.
             if let length = try? await next.currentItem?.asset.load(.duration).seconds, length > 60 { await next.seek(to: CMTime(seconds: length * 0.3, preferredTimescale: 600)) }
             if !Task.isCancelled { next.play() }

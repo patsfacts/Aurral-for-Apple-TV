@@ -6,9 +6,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
+- **Clearing the queue from another device late in a song:** if that's in its last 10 seconds or so, the music stops when the song ends, even with Autoplay on.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
 ## December 30, 2026
+
+Everything from this day is in `save/51-library-queue`.
 
 ### Finding your way through a long library
 

@@ -10,7 +10,7 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 29, 2026
 
-### No more dropouts on AirPlay speakers
+### AirPlay and moving the sound: `save/50-airplay`
 
 **Fixed:** with the custom player, music on a HomePod or other AirPlay speakers dropped out for a moment every few seconds. The app only prepared more music once the last piece had been heard, and AirPlay is heard about two seconds late, so it kept running out. It had done this since the first version. Apple's player was never affected.
 

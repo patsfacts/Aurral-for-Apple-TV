@@ -53,7 +53,9 @@ final class ImageStore {
     }
     #endif
 
-    private func key(_ path: String, _ size: Size) -> String { "\(size.rawValue) \(path)" }
+    /// With the server, as the next person's can have another picture at the same
+    /// path, and one for the last person may still be on its way.
+    private func key(_ path: String, _ size: Size) -> String { "\(size.rawValue) \(client?.server.url.absoluteString ?? "") \(path)" }
 
     @concurrent
     nonisolated private static func load(_ request: URLRequest, pixels: Int) async -> CGImage? {

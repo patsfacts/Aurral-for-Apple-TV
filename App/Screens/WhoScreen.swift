@@ -36,7 +36,8 @@ struct WhoScreen: View {
                         .focused($focused, equals: .add)
                 }
                 .padding(.vertical, 40)
-                .padding(.horizontal, 80)
+                // The ring around the first one is wider than its circle.
+                .padding(.horizontal, 110)
                 .frame(minWidth: 1920)
             }
             .scrollClipDisabled()
@@ -76,7 +77,7 @@ struct WhoScreen: View {
         VStack(spacing: 8) {
             name(person.name)
             Group {
-                if model.people.servers > 1 { Text(person.session.server.url.host() ?? "") }
+                if let server = model.people.server(of: person) { Text(server) }
                 if person.needsSignIn { Text("Sign in again").foregroundStyle(.orange) } else if isPlaying, person.id == model.people.currentID { Text("Listening now") }
             }
             .font(.system(size: 24))

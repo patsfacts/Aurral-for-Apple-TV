@@ -29,7 +29,14 @@ struct People: Codable, Equatable {
     private(set) var currentID: Person.ID?
 
     var current: Person? { currentID.flatMap { self[$0] } }
-    var servers: Int { Set(list.map(\.session.server)).count }
+    /// The name of somebody's server, when there are several. With more of it when
+    /// two are on the same computer.
+    func server(of person: Person) -> String? {
+        let own = person.session.server, others = Set(list.map(\.session.server)).subtracting([own])
+        guard !others.isEmpty, let host = own.url.host() else { return nil }
+        guard others.contains(where: { $0.url.host() == host }) else { return host }
+        return host + (own.url.port.map { ":\($0)" } ?? "") + own.url.path()
+    }
 
     subscript(id: Person.ID) -> Person? { list.first { $0.id == id } }
 

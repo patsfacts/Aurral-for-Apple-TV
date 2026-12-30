@@ -342,7 +342,7 @@ final class AppModel {
     }
 
     private func sessionChanged() {
-        // Another server can have other pictures at the same addresses.
+        // Nobody else here needs the pictures of another server.
         if images.client?.server != client?.server { images.reset() }
         images.client = client
         TVTopShelfContentProvider.topShelfContentDidChange()

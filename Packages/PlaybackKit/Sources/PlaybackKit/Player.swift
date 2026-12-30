@@ -47,6 +47,9 @@ public final class Player {
     }
     private var upcoming: PlaybackItem? { stopsAfterTrack ? nil : queue.following }
 
+    /// The last song ended or was skipped, and nobody asked for the music to stop.
+    @ObservationIgnored private var ranOut = false
+
     /// Loads artwork for the system's Now Playing display.
     @ObservationIgnored public var artworkLoader: ((String) async -> CGImage?)?
 
@@ -145,11 +148,13 @@ public final class Player {
         playCurrent()
     }
 
-    /// Adds to the end, without disturbing what's playing.
-    public func append(_ items: [PlaybackItem]) {
+    /// Adds to the end, without disturbing what's playing. If the queue ran out
+    /// before they came, `carryingOn` starts them.
+    public func append(_ items: [PlaybackItem], carryingOn: Bool = false) {
         guard !items.isEmpty, current != nil else { return }
         let following = queue.following?.id
         queue.append(items)
+        if carryingOn, ranOut { return next() }
         if engineIsActive, queue.following?.id != following { engine?.setNext(upcoming) }
     }
 
@@ -225,7 +230,10 @@ public final class Player {
 
     public func next() {
         failures = 0
-        if queue.skipForward() { playCurrent() } else { endReached() }
+        if queue.skipForward() { playCurrent() } else {
+            endReached()
+            ranOut = true
+        }
     }
 
     /// Restarts the track, or goes back one when it has only just begun.
@@ -300,6 +308,7 @@ public final class Player {
 
     private func playCurrent(at seconds: Double = 0, paused: Bool = false, isNew: Bool = true, isRetry: Bool = false) {
         guard let item = current else { return }
+        ranOut = false
         if isNew { startedSong() }
         if isRetry { setback?.isTrying = true } else {
             forgetSetback()
@@ -376,6 +385,8 @@ public final class Player {
             if stopsAfterTrack {
                 stopsAfterTrack = false
                 _ = queue.skipForward()
+            } else {
+                ranOut = true
             }
         case .failed(let error): failed(error)
         }
@@ -477,6 +488,7 @@ public final class Player {
     }
 
     private func endReached() {
+        ranOut = false
         forgetSetback()
         stopResuming()
         opening?.start.cancel()

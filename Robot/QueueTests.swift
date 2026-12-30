@@ -150,15 +150,35 @@ final class QueueTests: XCTestCase {
             guard let opened = robot.wait(8, until: { songs($0).count > 3 && $0.focus != nil }) else { robot.note("no queue from \(link)"); continue }
             let order = Array(songs(opened).prefix(4))
             offers(isLong, order[1], "\(link)", robot)
+            guard let selected = robot.settle(5)?.focus?.label else { robot.note("nothing is selected after the menu in \(link)"); continue }
             await tell(#"{"type":"clear_upcoming"}"#)
             if robot.wait(5, until: { !songs($0).contains(order[1]) }) == nil { robot.note("another device couldn’t clear \(link)") }
             await tell(#"{"type":"undo_clear","undoToken":"\#(await undoToken())"}"#)
             expect(order, "after undoing the clear of \(link)", robot)
-            // Issue 57: nothing is selected until the next press.
-            sleep(2)
-            if robot.look()?.focus == nil { robot.press(.down) }
+            if robot.wait(5, until: { $0.focus?.label == selected }) == nil { robot.note("after undoing the clear of \(link), \(robot.look()?.focus?.label ?? "nothing") is selected instead of \(selected)") }
             offers(isLong, order[1], "\(link) after the undo", robot)
         }
+        robot.finish()
+    }
+
+    /// Another device clears the queue just before the song ends, which leaves
+    /// Autoplay little time. The music goes on, unless it's to stop after this track.
+    @MainActor func testClearedJustBeforeTheEnd() async {
+        let robot = RemoteControl("late clear")
+        for left in [8, 3, 1] {
+            await robot.reset()
+            robot.open("album?id=1&title=Album", ["-screensaverAfter", "0"])
+            _ = robot.wait(10) { $0.focus?.label == "Play" }
+            robot.press(.select)
+            guard let playing = robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" })?.status?.title else { robot.note("the album doesn’t play"); continue }
+            // The first track is 12 seconds long.
+            await tell(#"{"type":"seek","position":\#(12 - left)}"#)
+            await tell(#"{"type":"clear_upcoming"}"#)
+            if robot.wait(20, until: { $0.status?.state == "playing" && $0.status?.title != playing }) == nil {
+                robot.note("cleared with \(left) seconds left, it’s \(robot.look()?.status?.state ?? "gone") on \(robot.look()?.status?.title ?? "nothing")")
+            }
+        }
+        await robot.reset()
         robot.finish()
     }
 

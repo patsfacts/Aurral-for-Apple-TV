@@ -329,16 +329,20 @@ final class AppModel {
     }
 
     /// Everything after the current song. The list it came from goes too, or its
-    /// next page would fill the queue again. Autoplay carries on, after `delay`.
+    /// next page would fill the queue again. Autoplay carries on, after `delay` or
+    /// just before the song ends.
     func clearUpNext(autoplayAfter delay: Duration = .zero) {
         forgetSource()
         player.clearUpcoming()
         guard delay > .zero else { return autoplay() }
+        let end = ContinuousClock.now + delay, wasOn = player.state != .idle
         extending = Task {
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
+            while ContinuousClock.now < end, !wasOn || player.state != .idle, player.duration - player.currentTime > player.settings.crossfade + 5 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+            }
             extending = nil
-            extendQueue()
+            autoplay(carryingOn: wasOn)
         }
     }
 
@@ -428,19 +432,21 @@ final class AppModel {
     }
 
     /// Starts with the last chosen song, then keeps a couple ahead, as Aurral's
-    /// other players do.
-    private func autoplay() {
+    /// other players do. If the last song ends before there's an answer, the music
+    /// still goes on.
+    private func autoplay(carryingOn: Bool? = nil) {
         let upNext = player.queue.upNext
         guard isAutoplayOn, !isAuditioning, extending == nil, player.current != nil, player.queue.repeatMode == .off, upNext.count <= 2, upNext.allSatisfy(\.isAutoplay) else { return }
         let queue = player.queue.items.compactMap { song(for: $0) }
         let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
         let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)
+        let carriesOn = carryingOn ?? (player.state != .idle)
         extending = Task {
             let songs = try? await load { try await $0.radio(RadioSeed(seeds), excluding: queue.compactMap(\.trackID)) }
             guard !Task.isCancelled, let client else { return }
             extending = nil
             guard let songs, isAutoplayOn, player.queue.repeatMode == .off else { return }
-            player.append(songs.map { item($0, client, isAutoplay: true) })
+            player.append(songs.map { item($0, client, isAutoplay: true) }, carryingOn: carriesOn)
         }
     }
 

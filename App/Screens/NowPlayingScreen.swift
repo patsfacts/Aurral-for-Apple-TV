@@ -281,6 +281,8 @@ private struct UpNextPanel: View {
     @FocusState private var row: Row?
     /// Kept when its song goes, which takes the focus with it.
     @State private var lastRow: Row?
+    /// The song that was selected when the queue was cleared, for when that's undone.
+    @State private var cleared: PlaybackItem.ID?
     @State private var moving: Move?
     @State private var choosesSleep = false
     @State private var confirmsClear = false
@@ -333,9 +335,10 @@ private struct UpNextPanel: View {
                 }
                 .padding(.horizontal, -40)
                 .onMoveCommand { step($0, list) }
+                .onChange(of: player.upNext.map(\.id)) { old, new in queueChanged(from: old, to: new, list) }
             }
         }
-        .defaultFocus($row, queued.first.map { .song($0.id) } ?? (model.connect.remote == nil ? .sleep : .autoplay), priority: .userInitiated)
+        .defaultFocus($row, queued.first.map { .song($0.id) } ?? firstOther, priority: .userInitiated)
         .overlay(alignment: .bottom) { if moving != nil { MoveHint().padding(.bottom, -22) } }
         .animation(.smooth(duration: 0.25), value: moving?.id)
         .onExitCommand(perform: moving == nil ? nil : { withAnimation(.smooth(duration: 0.25)) { moving = nil } })
@@ -344,7 +347,6 @@ private struct UpNextPanel: View {
             if let moving, row != .song(moving.id) { row = .song(moving.id) }
             if let row { lastRow = row }
         }
-        .onChange(of: player.upNext.map(\.id)) { old, new in queueChanged(from: old, to: new) }
         .confirmationDialog("Stop playing after", isPresented: $choosesSleep, titleVisibility: .visible) {
             ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in Button("\(minutes) minutes") { model.sleepTimer.start(minutes: minutes) } }
             Button("This track") { model.sleepTimer.stopAfterTrack() }
@@ -390,6 +392,8 @@ private struct UpNextPanel: View {
         .focused($row, equals: .autoplay)
     }
 
+    /// The first row after the queue.
+    private var firstOther: Row { model.connect.remote == nil ? .sleep : .autoplay }
     private var isAutoplayOn: Bool { model.connect.remote?.isAutoplayOn ?? model.isAutoplayOn }
     private var musicFollows: Bool { model.connect.remote.map { $0.isAutoplayOn && $0.repeatMode == .off } ?? model.willAutoplay }
     private var isWholeQueue: Bool { model.connect.remote.map { !$0.isPartOfQueue } ?? !model.hasMoreToQueue }
@@ -402,7 +406,7 @@ private struct UpNextPanel: View {
         }
     }
 
-    private func queueChanged(from old: [PlaybackItem.ID], to new: [PlaybackItem.ID]) {
+    private func queueChanged(from old: [PlaybackItem.ID], to new: [PlaybackItem.ID], _ list: ScrollViewProxy) {
         if let id = moving?.id {
             if new.contains(id) {
                 // What has played goes, and what was added comes last.
@@ -416,11 +420,21 @@ private struct UpNextPanel: View {
             }
         }
         // The button for it has gone.
-        if new.isEmpty, lastRow == .clear { return select(model.connect.remote == nil ? .sleep : .autoplay) }
+        if new.isEmpty, lastRow == .clear { return select(firstOther) }
+        // Several songs above these rows push them out of sight, and the selection with them.
+        if lastRow == .sleep || lastRow == .autoplay {
+            let added = player.upNext.filter { !$0.isAutoplay && !old.contains($0.id) }.map(\.id)
+            guard added.count > 1, let first = added.first else { return }
+            let next = cleared.flatMap { added.contains($0) ? $0 : nil } ?? first
+            cleared = nil
+            list.scrollTo(next)
+            return select(.song(next))
+        }
         guard case .song(let id) = lastRow, !new.contains(id) else { return }
+        cleared = new.isEmpty ? id : nil
         // Played or removed. The one that followed takes its place.
         let follower = old.drop { $0 != id }.first(where: new.contains) ?? new.first
-        select(follower.map(Row.song) ?? .sleep, insteadOf: .song(id))
+        select(follower.map(Row.song) ?? firstOther, insteadOf: .song(id))
     }
 
     /// Once the row has gone, or the focus goes with it. Until it's cleared, it

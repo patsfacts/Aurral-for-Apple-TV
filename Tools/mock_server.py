@@ -14,7 +14,9 @@ HOST = os.environ.get("HOST", "127.0.0.1")   # Another of this Mac's addresses l
 NOTES = os.environ.get("NOTES")  # Where soak.py keeps what the app says, and what it's told.
 TOKEN = "demo-session"
 # Whose session is whose. Each signs in with their name as the password.
-PEOPLE = {TOKEN: (1, "demo"), "alex-session": (2, "alex"), "jo.reed-session": (3, "jo.reed")}
+PEOPLE = {TOKEN: (1, os.environ.get("FIRST_NAME", "demo")), "alex-session": (2, "alex"), "jo.reed-session": (3, "jo.reed")}
+SLOWLY = {}              # Seconds to wait, as in /api/mock/slowly?cover=9&queue=3&fav-demo=14.
+HEARTS, STARS = [], {}   # What was liked and by whom, for /api/mock/hearts.
 ENDED = set()            # Sessions that are over, until the next sign-in or /mock/reset.
 SEEN = {}                # How often each session asked who it belongs to.
 HEARD_BY = []            # Titles, with who played them.
@@ -261,6 +263,8 @@ def made_audio(album, index, kind):
 def cover(album, side=600):
     """Two-colour circles, different for each album or name."""
     seed = zlib.crc32((album if isinstance(album, str) else ALBUMS[album][0]).encode())
+    # Another server can have other pictures at the same addresses.
+    if os.environ.get("RED"): seed = 0x00007F
     back, front = [bytes((seed >> s & 0x7F) + b for s in (0, 8, 16)) for b in (0x10, 0x70)]
     rows = bytearray()
     for y in range(side):
@@ -616,6 +620,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def stars(self, query={}):
+        """What each person likes. Lists only mark demo's."""
+        who = self.person(query)
+        return STARRED if who == TOKEN else STARS.setdefault(who, set())
+
     def person(self, query={}):
         """The session a request came with, if it's still good."""
         token = (self.headers.get("Authorization") or "").removeprefix("Bearer ") or query.get("token")
@@ -658,13 +667,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/wrapped/playlist":
             return self.reply(201, {"id": "wrapped", "trackCount": 5, "missingCount": 0})
         if path == "/play-queue":
+            time.sleep(SLOWLY.get("queue", 0))
             known = {q["streamPath"]: q for q in all_songs()}
             tracks = [known[p] for p in body["streamPaths"] if p in known]
             now = body["streamPaths"][body["current"]]
             CONNECT.saved[self.person()] = {"changed": int(time.time() * 1000), "changedBy": body["device"], "tracks": tracks, "currentIndex": next((n for n, t in enumerate(tracks) if t["streamPath"] == now), 0), "positionMs": body["positionMs"]}
             return self.reply(200, {"changed": CONNECT.saved[self.person()]["changed"]})
         if path == "/library/favorites":
-            (STARRED.update if body["starred"] else STARRED.difference_update)(body["ids"])
+            (self.stars().update if body["starred"] else self.stars().difference_update)(body["ids"]); HEARTS.append([PEOPLE[self.person()][1], body["ids"], body["starred"]])
             return self.reply(200, {"changedIds": body["ids"]})
         if path == "/play-events/taste-exclusions" and self.command == "PUT":
             if TASTE_BROKEN[0]: return self.reply(500, {"error": "Not now"})
@@ -730,7 +740,7 @@ class Handler(BaseHTTPRequestHandler):
             FETCHED.clear()
             NO_SOURCE[0] = TASTE_BROKEN[0] = False
             EXCLUDED.clear(), HEARD_FROM.clear(), REFUSED.clear()
-            ENDED.clear(), SEEN.clear(), HEARD_BY.clear()
+            ENDED.clear(), SEEN.clear(), HEARD_BY.clear(), SLOWLY.clear(), HEARTS.clear(), STARS.clear()
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -989,6 +999,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Authorization") or "token" in query:
                 LEAKS.append(path)
             return self.file(audio(4, 0, "m4a"), "audio/mp4")
+        if path == "/mock/slowly":
+            SLOWLY.clear(); SLOWLY.update({k: float(v) for k, v in query.items() if k != "token"})
+            return self.reply(200, SLOWLY)
+        if path == "/mock/hearts":
+            return self.reply(200, HEARTS)
         if path == "/mock/door":
             return self.reply(200, {"port": Door.use(int(query.get("port", 0)), query.get("mode", "ok"), query.get("to", "localhost"), float(query.get("over", 0)))})
         # How people sign in, such as ?googleLoginEnabled=1. Nothing means only a password.
@@ -1091,7 +1106,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/library/home":
             return self.home()
         if path == "/library/favorites/tracks":
-            return self.reply(200, {t: {"id": f"song:song-key:{t}", "active": f"song:song-key:{t}" in STARRED} for t in query["ids"].split(",")})
+            time.sleep(SLOWLY.get("fav-" + PEOPLE[self.person(query)][1], 0))
+            return self.reply(200, {t: {"id": f"song:song-key:{t}", "active": f"song:song-key:{t}" in self.stars(query)} for t in query["ids"].split(",")})
         if path == "/search/library":
             return self.search(query["q"])
         if path == "/playlists/status":
@@ -1120,6 +1136,7 @@ class Handler(BaseHTTPRequestHandler):
         if match := re.fullmatch(r"/library/artists/(\d+)/cover", path):
             return self.reply(200, cover(next(n for n, a in enumerate(ALBUMS) if a[1] == ARTISTS[int(match[1]) - 1])), "image/png")
         if match := re.fullmatch(r"/library/albums/(\d+)/cover", path):
+            time.sleep(SLOWLY.get("cover", 0))
             return self.reply(200, cover(int(match[1]) - 1), "image/png")
         if match := re.fullmatch(r"/library/stream/(\d+)/\d+-(\d+)", path):
             album, index = int(match[1]) - 1, int(match[2])

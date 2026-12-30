@@ -280,12 +280,53 @@ final class QueueTests: XCTestCase {
         robot.finish()
     }
 
+    /// Whatever another device does above it, the selected track stays selected and in
+    /// view. An undo leaves the selection of somebody who has moved on alone.
+    @MainActor func testKeepsTheSelection() async {
+        let robot = RemoteControl("selection")
+        guard await opensUpNext("playlist?id=focus&title=Focus", robot) else { return robot.finish() }
+        await tell(#"{"type":"pause"}"#)
+        robot.press(.down, 4)
+        guard let selected = robot.settle(3)?.focus?.label else { robot.note("nothing is selected"); return robot.finish() }
+        func expectSelected(_ what: String) {
+            sleep(2)
+            let focus = robot.look()?.focus
+            if focus?.label != selected { robot.note("\(what), \(focus?.label ?? "nothing") is selected instead of \(selected)") }
+            if let frame = focus?.frame, frame.minY < 150 || frame.maxY > 1020 { robot.note("\(what), the selected track is out of view, at \(frame)") }
+        }
+        await addSome("queue_next")
+        expectSelected("after three were added above")
+        await addSome("queue_next")
+        expectSelected("after three more")
+        robot.picture("selection after adding above")
+        await tell(#"{"type":"next"}"#)
+        await tell(#"{"type":"pause"}"#)
+        expectSelected("after the next track started")
+
+        for (what, press) in [("moving to Autoplay", XCUIRemote.Button.down), ("opening the sleep timer", .select)] {
+            await tell(#"{"type":"clear_upcoming"}"#)
+            // The second time it stays on Autoplay, where the first ended.
+            if press == .select { robot.press(.up) }
+            if robot.wait(5, until: { $0.focus?.label.hasPrefix("Sleep timer") == true }) == nil { robot.note("after a clear, \(robot.look()?.focus?.label ?? "nothing") is selected") }
+            sleep(1)
+            robot.press(press)
+            sleep(1)
+            let chosen = robot.look()?.focus?.label
+            await tell(#"{"type":"undo_clear","undoToken":"\#(await undoToken())"}"#)
+            sleep(2)
+            if robot.look()?.focus?.label != chosen { robot.note("after \(what), the undo moves the selection from \(chosen ?? "nothing") to \(robot.look()?.focus?.label ?? "nothing")") }
+            robot.picture("selection undone after \(what)")
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
     /// Another device adds three tracks, which are ones that are in the queue.
-    @MainActor private func addSome() async {
+    @MainActor private func addSome(_ command: String = "add_to_queue") async {
         guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/connect?token=demo-session")!),
               let log = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let queue = log.compactMap({ ($0["state"] as? [String: Any])?["queue"] as? [[String: Any]] }).last(where: { $0.count > 3 }),
-              let command = try? JSONSerialization.data(withJSONObject: ["type": "add_to_queue", "tracks": Array(queue.prefix(3))]) else { return }
-        await tell(String(decoding: command, as: UTF8.self))
+              let message = try? JSONSerialization.data(withJSONObject: ["type": command, "tracks": Array(queue.prefix(3))]) else { return }
+        await tell(String(decoding: message, as: UTF8.self))
     }
 }

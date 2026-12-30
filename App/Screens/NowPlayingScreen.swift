@@ -269,6 +269,7 @@ private struct ProgressBar: View {
 
 private struct UpNextPanel: View {
     private enum Row: Hashable { case clear, song(PlaybackItem.ID), sleep, autoplay }
+    private static let wholeList = "whole list"
 
     /// The song being moved, the order on screen, and the one to go back to.
     /// The queue stays as it is until it's placed.
@@ -281,8 +282,9 @@ private struct UpNextPanel: View {
     @FocusState private var row: Row?
     /// Kept when its song goes, which takes the focus with it.
     @State private var lastRow: Row?
-    /// The song that was selected when the queue was cleared, for when that's undone.
-    @State private var cleared: PlaybackItem.ID?
+    /// What was selected when the queue was cleared, for when that's undone. Forgotten
+    /// once the listener does anything else.
+    @State private var beforeClear: Row?
     @State private var moving: Move?
     @State private var choosesSleep = false
     @State private var confirmsClear = false
@@ -332,6 +334,7 @@ private struct UpNextPanel: View {
                     }
                     .padding(.vertical, 12)
                     .padding(.horizontal, 20)
+                    .id(Self.wholeList)
                 }
                 .padding(.horizontal, -40)
                 .onMoveCommand { step($0, list) }
@@ -346,6 +349,7 @@ private struct UpNextPanel: View {
             // Nothing else can have the focus until it's placed.
             if let moving, row != .song(moving.id) { row = .song(moving.id) }
             if let row { lastRow = row }
+            if let row, row != firstOther { beforeClear = nil }
         }
         .confirmationDialog("Stop playing after", isPresented: $choosesSleep, titleVisibility: .visible) {
             ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in Button("\(minutes) minutes") { model.sleepTimer.start(minutes: minutes) } }
@@ -364,7 +368,10 @@ private struct UpNextPanel: View {
     @ViewBuilder private func others(isFirst: Bool) -> some View {
         if model.connect.remote == nil {
             TimelineView(.everyMinute) { time in
-                Button { choosesSleep = true } label: {
+                Button {
+                    beforeClear = nil
+                    choosesSleep = true
+                } label: {
                     HStack {
                         Text("Sleep timer").font(.system(size: 29, weight: .semibold))
                         Spacer()
@@ -378,7 +385,10 @@ private struct UpNextPanel: View {
             }
             .id(Row.sleep)
         }
-        Button { if let remote = model.connect.remote { remote.setAutoplay(!isAutoplayOn) } else { model.isAutoplayOn.toggle() } } label: {
+        Button {
+            beforeClear = nil
+            if let remote = model.connect.remote { remote.setAutoplay(!isAutoplayOn) } else { model.isAutoplayOn.toggle() }
+        } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Autoplay").font(.system(size: 29, weight: .semibold))
@@ -423,40 +433,62 @@ private struct UpNextPanel: View {
         }
         // The button for it has gone.
         if new.isEmpty, lastRow == .clear {
-            cleared = old.first
-            return select(firstOther)
+            select(firstOther, list)
+            return remember(.clear)
         }
-        if let lastRow, lastRow == .sleep || lastRow == .autoplay {
+        guard let lastRow, moving == nil else { return }
+        guard case .song(let id) = lastRow else {
+            guard lastRow != .clear, new.count != old.count else { return }
             // The clear was undone.
-            if let back = cleared, new.contains(back) {
-                cleared = nil
-                list.scrollTo(back)
-                return select(.song(back))
+            if old.isEmpty, !new.isEmpty, let back = beforeClear {
+                beforeClear = nil
+                switch back {
+                case .song(let id) where new.contains(id): return select(back, list)
+                case .clear: return select(back, list)
+                default: break
+                }
             }
-            // Songs above these rows push them out of sight, and the selection with them.
-            guard new.count > old.count else { return }
-            list.scrollTo(lastRow)
             // With its choices open, it gets the selection back when they close.
-            if !choosesSleep { hold(lastRow, list) }
+            return choosesSleep ? show(lastRow, list) : hold(lastRow, list)
+        }
+        if let place = new.firstIndex(of: id) {
+            // Songs that come or go above it push it out of sight, and the selection
+            // with it. One, as when the next song starts, only moves it a little.
+            let moved = abs(place - (old.firstIndex(of: id) ?? place))
+            if moved == 1 { list.scrollTo(id) } else if moved > 1 { hold(lastRow, list) }
             return
         }
-        guard case .song(let id) = lastRow, !new.contains(id) else { return }
-        cleared = new.isEmpty ? id : nil
+        if new.isEmpty { remember(lastRow) }
         // Played or removed. The one that followed takes its place.
         let follower = old.drop { $0 != id }.first(where: new.contains) ?? new.first
-        select(follower.map(Row.song) ?? firstOther, insteadOf: .song(id))
+        select(follower.map(Row.song) ?? firstOther, list, insteadOf: .song(id))
     }
 
     /// Once the row has gone, or the focus goes with it. Until it's cleared, it
     /// still says the old one.
-    private func select(_ next: Row, insteadOf old: Row? = nil) {
+    private func select(_ next: Row, _ list: ScrollViewProxy, insteadOf old: Row? = nil) {
         lastRow = next
         Task {
             try? await Task.sleep(for: .milliseconds(100))
-            guard old == nil || row == nil || row == old else { return }
+            guard old == nil || row == nil || row == old || row == next else { return }
             row = nil
+            // A shorter list can leave it scrolled past its end, where nothing is drawn.
+            show(next, list)
             try? await Task.sleep(for: .milliseconds(50))
             row = next
+        }
+    }
+
+    private func show(_ row: Row, _ list: ScrollViewProxy) {
+        // Rows that aren't drawn yet can only be found if they're songs.
+        if player.upNext.isEmpty { list.scrollTo(Self.wholeList, anchor: .top) } else if case .song(let id) = row { list.scrollTo(id) } else { list.scrollTo(row) }
+    }
+
+    /// Once the selection has settled on the row that's left.
+    private func remember(_ row: Row) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if player.upNext.isEmpty, self.row == firstOther, !choosesSleep { beforeClear = row }
         }
     }
 
@@ -465,7 +497,7 @@ private struct UpNextPanel: View {
     private func hold(_ target: Row, _ list: ScrollViewProxy) {
         Task {
             for turn in 0..<10 {
-                list.scrollTo(target)
+                show(target, list)
                 try? await Task.sleep(for: .milliseconds(50))
                 if row == target, turn > 3 { return }
                 row = target

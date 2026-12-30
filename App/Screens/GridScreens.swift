@@ -114,6 +114,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     @State private var opened: Item.ID?
     @State private var selectsFirst = false
     @FocusState private var focused: Item.ID?
+    @FocusState private var isOnLetters: Bool
 
     private var columns: [GridItem] { (tabRow == nil ? SixAcross.full : .main).columns }
     private var listed: LibraryList { LibraryList(sort: sort, isReversed: isReversed && sort != .random, status: status) }
@@ -124,12 +125,12 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
         PageFrame(title: title, catchesUp: list.items.count < 4) {
             buttons
             if sortsWithLetters.contains(sort), !listed.isReversed, !isEmpty {
-                LetterMenu(jump: $jump) { [find, listed] in try await find($0, listed) } landed: { if !$0 { focusFirst() } else { selectsFirst = true } }
+                LetterMenu(jump: $jump, isFocused: $isOnLetters) { [find, listed] in try await find($0, listed) } landed: { focusFirst(from: $isOnLetters) }
             }
             if isFiltered { ShowMenu(status: $status) }
             SortMenu(sort: $sort, sorts: sorts, isReversed: $isReversed)
         } content: {
-            if list.items.isEmpty || jump.isLooking {
+            if list.items.isEmpty || jump.search != nil {
                 emptyState.frame(maxWidth: .infinity, minHeight: 600).focusSection()
             } else {
                 LazyVGrid(columns: columns, spacing: 60) {
@@ -161,7 +162,11 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
                 return (page == 1 ? Array(result.items.dropFirst(start % 100)) : result.items, result.hasMore)
             }), !Task.isCancelled {
                 opened = nil
-                if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
+                if jump.search != nil {
+                    guard list.error == nil else { return jump.stop() }
+                    jump.finish()
+                    focusFirst(from: $isOnLetters)
+                } else if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
                 selectsFirst = false
             }
         }
@@ -169,9 +174,11 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
 
     private var request: String { "\(listed) \(jump.start) \(reload)" }
 
-    /// A menu takes the focus back while it closes.
-    private func focusFirst() {
+    /// A menu takes the focus back while it closes. Whoever has gone on from
+    /// `button` meanwhile stays where they are.
+    private func focusFirst(from button: FocusState<Bool>.Binding? = nil) {
         Task {
+            if let button, await !button.returns() { return }
             for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(100))
                 focused = list.items.first?.id
@@ -180,7 +187,7 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
     }
 
     @ViewBuilder private var emptyState: some View {
-        if jump.isLooking {
+        if jump.search != nil {
             ProgressView()
         } else if let error = list.error {
             LoadFailure(title: "Couldn’t load your \(title.lowercased())", message: error) { reload += 1 }
@@ -209,38 +216,82 @@ private struct LibraryGrid<Item: Identifiable & Sendable, Label: View, Buttons: 
 
 /// Where a list begins, when a letter was chosen.
 struct LetterJump: Equatable {
-    var letter: Character?
-    var start = 0
-    var isLooking = false
+    /// On its way to a letter. It's looked up first, and then the list loads from there.
+    struct Search: Equatable {
+        let choice: Character
+        /// What to go back to if that fails.
+        let letter: Character?
+        let start: Int
+        var isFound = false
+    }
+
+    private(set) var letter: Character?
+    private(set) var start = 0
+    private(set) var search: Search?
+
+    mutating func look(for choice: Character) { search = Search(choice: choice, letter: letter, start: start) }
+
+    /// False when the list already begins there.
+    mutating func found(_ place: LetterPlace) -> Bool {
+        letter = place.letter.uppercased().first ?? place.letter
+        defer { start = place.index }
+        guard place.index != start else {
+            search = nil
+            return false
+        }
+        search?.isFound = true
+        return true
+    }
+
+    mutating func finish() { search = nil }
+
+    /// As it was before.
+    mutating func stop() {
+        guard let search else { return }
+        self = LetterJump()
+        (letter, start) = (search.letter, search.start)
+    }
 }
 
 struct LetterMenu: View {
     @Binding var jump: LetterJump
+    let isFocused: FocusState<Bool>.Binding
     let find: (Character) async throws -> LetterPlace?
-    /// Whether the list begins somewhere else now, and so loads again.
-    let landed: (_ isElsewhere: Bool) -> Void
+    /// The list is there already. Otherwise it loads again.
+    let landed: () -> Void
 
     var body: some View {
-        Menu(jump.letter.map { "From " + String($0) } ?? "Jump to letter") {
-            if jump.letter != nil { Button("Beginning") { jump = LetterJump() } }
-            ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), id: \.self) { choice in
-                Button(String(choice)) { look(for: choice) }
+        // Never disabled, or the focus would leave it.
+        Menu(jump.search.map { "Finding \($0.choice)…" } ?? jump.letter.map { "From \($0)" } ?? "Jump to letter") {
+            if jump.search == nil {
+                if jump.letter != nil { Button("Beginning") { jump = LetterJump() } }
+                ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), id: \.self) { choice in
+                    Button(String(choice)) { jump.look(for: choice) }
+                }
             }
         }
-        .disabled(jump.isLooking)
-    }
-
-    private func look(for choice: Character) {
-        let before = jump
-        jump.isLooking = true
-        Task {
-            let place = try? await find(choice)
-            // Another order or filter was chosen meanwhile.
-            guard jump.isLooking else { return }
-            guard let place else { return jump = before }
-            landed(place.index != before.start)
-            jump = LetterJump(letter: place.letter.uppercased().first ?? place.letter, start: place.index)
+        .accessibilityLabel(jump.search.map { "Finding \($0.choice)" } ?? jump.letter.map { "From \($0)" } ?? "Jump to letter")
+        .focused(isFocused)
+        // Another order or filter, or leaving, cancels it.
+        .task(id: jump.search?.choice) {
+            guard let search = jump.search, !search.isFound else { return }
+            let place = try? await find(search.choice)
+            guard !Task.isCancelled else { return }
+            guard let place else { return jump.stop() }
+            if !jump.found(place) { landed() }
         }
+        .onDisappear { jump.stop() }
+    }
+}
+
+extension FocusState<Bool>.Binding {
+    /// Waits for a button to have the focus back from its menu. False if it's gone elsewhere.
+    func returns() async -> Bool {
+        for _ in 0..<10 {
+            if wrappedValue { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
     }
 }
 

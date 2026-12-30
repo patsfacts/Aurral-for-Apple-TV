@@ -10,10 +10,10 @@ struct SongsScreen: View {
     @AppStorage("songSortReversed") private var isReversed = false
     @State private var list = PagedList<Song>()
     @State private var jump = LetterJump()
-    @State private var selectsFirst = false
     @State private var reload = 0
     @State private var opened: Song.ID?
     @FocusState private var focused: Song.ID?
+    @FocusState private var isOnLetters: Bool
 
     private var query: SongQuery { SongQuery(sort: sort, isReversed: isReversed) }
 
@@ -27,11 +27,11 @@ struct SongsScreen: View {
             }
             .disabled(list.items.isEmpty)
             if sort == .name, !isReversed, !(list.items.isEmpty && list.isComplete) {
-                LetterMenu(jump: $jump) { [model] letter in try await model.load { try await $0.firstSong(from: letter) } } landed: { if !$0 { focusFirst() } else { selectsFirst = true } }
+                LetterMenu(jump: $jump, isFocused: $isOnLetters) { [model] letter in try await model.load { try await $0.firstSong(from: letter) } } landed: { focusFromLetters() }
             }
             SortMenu(sort: $sort, sorts: [.name, .artist, .newest, .played, .plays, .released], isReversed: $isReversed)
         } content: {
-            if list.items.isEmpty || jump.isLooking {
+            if list.items.isEmpty || jump.search != nil {
                 emptyState.frame(maxWidth: .infinity, minHeight: 600).focusSection()
             } else {
                 LazyVStack(spacing: 4) {
@@ -55,17 +55,22 @@ struct SongsScreen: View {
                 return (result.songs, result.hasMore)
             }), !Task.isCancelled {
                 opened = nil
-                if selectsFirst { focusFirst() } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
-                selectsFirst = false
+                if jump.search != nil {
+                    guard list.error == nil else { return jump.stop() }
+                    jump.finish()
+                    focusFromLetters()
+                } else if isFirst, tabRow?.isFocused != true { focused = list.items.first?.id }
             }
         }
     }
 
     private var request: String { "\(sort) \(isReversed) \(jump.start) \(reload)" }
 
-    /// A menu takes the focus back while it closes.
-    private func focusFirst() {
+    /// A menu takes the focus back while it closes. Whoever has gone on from it
+    /// meanwhile stays where they are.
+    private func focusFromLetters() {
         Task {
+            guard await $isOnLetters.returns() else { return }
             for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(100))
                 focused = list.items.first?.id
@@ -82,7 +87,7 @@ struct SongsScreen: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if jump.isLooking {
+        if jump.search != nil {
             ProgressView()
         } else if let error = list.error {
             LoadFailure(title: "Couldn’t load your tracks", message: error) { reload += 1 }

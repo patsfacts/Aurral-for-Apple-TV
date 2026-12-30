@@ -19,6 +19,46 @@ final class LibraryTests: XCTestCase {
         if robot.wait(8, until: condition) == nil { robot.note("\(what): \(robot.look()?.focus?.label ?? "nothing") is selected, among \(robot.look()?.buttons.map(\.label) ?? [])") }
     }
 
+    /// A slow server takes a while to find a letter. The button says so, and keeps the selection.
+    @MainActor func testFindsALetterSlowly() async {
+        let robot = RemoteControl("slow letters")
+        await robot.reset()
+        func slow(_ seconds: Double) async { _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/library?delay=\(seconds)")!) }
+        for (link, sort) in [("albums", "albumSort"), ("artists", "artistSort")] {
+            await slow(0)
+            robot.open(link, ["-\(sort)", "name"])
+            guard reach("Jump to letter", robot) else { continue }
+            await slow(1)
+            robot.press(.select)
+            sleep(1)
+            robot.pick("G")
+            expect("\(link): the button doesn’t say it’s finding G, or isn’t selected", robot) { $0.focus?.label.hasPrefix("Finding G") == true }
+            robot.picture("slow letters \(link) finding")
+            robot.press(.select)
+            sleep(1)
+            if robot.look()?.focus?.label.hasPrefix("Finding") != true { robot.note("\(link): Select while it’s finding leads to \(robot.look()?.focus?.label ?? "nothing")") }
+            if robot.wait(30, until: { look in look.buttons.contains { $0.label.hasPrefix("From ") } && look.focus?.label.hasPrefix("Finding") == false && look.focus?.label.hasPrefix("From") == false }) == nil { robot.note("\(link): \(robot.look()?.focus?.label ?? "nothing") is selected after it’s found, among \(robot.look()?.buttons.map(\.label) ?? [])") }
+            robot.picture("slow letters \(link) found")
+        }
+
+        // Going on to something else leaves the selection there.
+        await slow(0)
+        robot.open("albums", ["-albumSort", "name"])
+        if reach("Jump to letter", robot) {
+            await slow(1)
+            robot.press(.select)
+            sleep(1)
+            robot.pick("H")
+            expect("the button doesn’t say it’s finding H", robot) { $0.focus?.label.hasPrefix("Finding H") == true }
+            robot.press(.right)
+            if robot.wait(30, until: { look in look.buttons.contains { $0.label.hasPrefix("From ") } }) == nil { robot.note("doesn’t find H") }
+            sleep(2)
+            if robot.look()?.focus?.label != "Show: All" { robot.note("after moving on, \(robot.look()?.focus?.label ?? "nothing") is selected instead of Show") }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
     @MainActor func testLettersAndFilters() async {
         let robot = RemoteControl("letters")
         await robot.reset()

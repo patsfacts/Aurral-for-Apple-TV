@@ -24,6 +24,7 @@ struct DiscoverScreen: View {
     /// Banners can turn up late. They wait until nobody is on the page.
     @State private var showsOffer = false
     @State private var showsWrapped = false
+    @State private var hasOffered = false
     @FocusState private var isInside: Bool
     @FocusState private var offerIsFocused: Bool
 
@@ -40,6 +41,7 @@ struct DiscoverScreen: View {
             }
         }
         .task(id: attempt) { await load() }
+        .onChange(of: done.contains(.home)) { if done.contains(.home) { model.isFirstPageReady = true } }
     }
 
     private func has(_ parts: Part...) -> Bool { done.isSuperset(of: parts) }
@@ -66,6 +68,15 @@ struct DiscoverScreen: View {
         .onChange(of: [offer != nil, recap != nil, isInside], initial: true) {
             showsOffer = offer != nil && (showsOffer || !isInside)
             showsWrapped = recap != nil && (showsWrapped || !isInside)
+        }
+        // Somebody who has just come back most likely wants to go on.
+        .task(id: showsOffer && !model.isCovered) {
+            guard showsOffer, !model.isCovered, model.visit > 0, !hasOffered else { return }
+            hasOffered = true
+            for _ in 0..<10 where !Task.isCancelled {
+                offerIsFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 

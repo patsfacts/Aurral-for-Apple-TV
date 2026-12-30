@@ -10,7 +10,27 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 30, 2026
 
-The first two are in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.
+### Several people on one TV
+
+**Added:** everybody can have their own account on the TV, with their own favorites, playlists, history and recommendations.
+
+- **Add a person** in Settings. After that, a circle at the top of the menu shows who's on, and choosing it switches to somebody else. No password is needed to switch.
+- **Who's listening?** also comes up when you open the app after four hours or more away, but never while music is playing. Settings can make it ask every time, or never.
+- **The music stops when somebody switches.** The queue is kept for whoever it belongs to, and offered as "Pick up where you left off" when they return.
+- **Autoplay, Skip previews and the order of each list** belong to the person. All other settings belong to the TV.
+- **On the Home Screen**, the albums say whose they are, and open as that person.
+- **Remove from this TV** signs somebody out. Hold Select on their circle, or choose them in Settings. Coming back takes their password.
+- If somebody's session ends, "Sign in again" appears under their name, and nobody else is affected.
+
+With one person, nothing changes, except that Settings can add another.
+
+### Finding a letter on a slow server
+
+**Changed:** while the Library looks for a letter, the button says "Finding S…" and stays selected. The selection used to jump to the first tab. When the letter is found, the first cover is selected, unless you've moved on to something else. If it can't be found, the list goes back to how it was.
+
+In Up next, a selected track now stays selected and in view when others come or go above it. Undoing a clear only moves the selection back if you haven't pressed anything since. And the list no longer goes blank when another device clears the queue while you're far down in it.
+
+The next two are in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.
 
 ### When another device clears the queue
 

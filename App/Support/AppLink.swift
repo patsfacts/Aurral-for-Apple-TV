@@ -10,6 +10,11 @@ enum AppLink {
     case control(play: Bool)
     case pickUp, moveThere, wrapped
 
+    /// Whose album it was on the Home Screen.
+    static func person(_ url: URL) -> Person.ID? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "person" }?.value
+    }
+
     init?(_ url: URL) {
         guard url.scheme == "aurral-tv", let kind = url.host() else { return nil }
         let fields = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $1 }

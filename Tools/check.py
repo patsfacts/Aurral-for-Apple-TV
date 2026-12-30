@@ -34,7 +34,7 @@ OUT = ROOT / "build/check"
 AREAS = [
     (r"Tools/(check|tv_copy|real_servers|testflight)\..*|docs/.*|\.github/.*|icon/.*|[^/]*\.md|LICENSE|\.gitignore", "docs"),
     (r"Tools/soak\.py|Robot/SoakTests\.swift", "soak"),
-    (r"Tools/mock_server\.py|Robot/(Open|Play|Playlist|SignIn|Scroll|Menu|Preview)Tests\.swift", "quick"),
+    (r"Tools/mock_server\.py|Robot/(Open|Play|Playlist|SignIn|Scroll|Menu|Preview|People)Tests\.swift", "quick"),
     (r"Robot/RealServerTests\.swift", "real"),
     (r"Tools/robot\.sh|Robot/.*|App/Support/Robot\.swift", "shared"),
     (r"Packages/.*/Tests/.*", "unit"),
@@ -65,7 +65,7 @@ AREAS = [
     (r"App/Screens/(Visualizer|Wrapped)Screen\.swift", "quick look"),
     (r"App/Support/(Weather|Snowbank|Drift|DriftingSong|CoverWall|VisualizerView|VisualizerHint|Screensaver)\.swift", "quick look"),
     (r"App/Support/ActivityMonitor\.swift", "testActivity lists"),
-    (r"App/Support/(PlayReporter|Connect|SleepTimer)\.swift", "playback"),
+    (r"App/Support/(PlayReporter|Connect|SleepTimer|LeftOff)\.swift", "playback"),
     (r"App/Support/ImageStore\.swift", "memory"),
     (r"App/Resources/.*|TopShelf/.*", "quick look"),
 

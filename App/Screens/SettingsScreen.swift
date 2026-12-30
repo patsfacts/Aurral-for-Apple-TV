@@ -8,7 +8,11 @@ struct SettingsScreen: View {
     @AppStorage(Screensaver.key) private var screensaver = Screensaver.standard
     @State private var choosesScreensaver = false
     @AppStorage("surprises") private var surprises = true
+    @AppStorage(AppModel.AskWho.key) private var askWho = AppModel.AskWho.later
+    @State private var choosesAskWho = false
     @State private var confirmsSignOut = false
+    @State private var chosen: Person?
+    @State private var removing: Person?
 
     var body: some View {
         @Bindable var model = model
@@ -16,7 +20,7 @@ struct SettingsScreen: View {
             VStack(alignment: .leading, spacing: 50) {
                 Text("Settings").titleStyle(57)
                 SettingsSection("Playback", note: "These change the sound, so they’re off until you turn them on. Signal path shows what’s in use.") { SoundControls() }
-                SettingsSection("Queue") {
+                SettingsSection("Queue", note: model.isAlone ? nil : model.people.current.map { "Only for \($0.name). Everything else on this page is for anyone using this TV." }) {
                     SettingRow(title: "Autoplay", detail: "Similar music when the queue ends", value: model.isAutoplayOn ? "On" : "Off") { model.isAutoplayOn.toggle() }
                     SettingRow(title: "Skip previews", detail: "In albums and playlists where you have some of the tracks", value: model.skipsPreviews ? "On" : "Off") { model.skipsPreviews.toggle() }
                 }
@@ -33,15 +37,13 @@ struct SettingsScreen: View {
                 if let recap = model.wrapped {
                     SettingsSection("Wrapped") { SettingRow(title: "Your \(String(recap.year)) Wrapped", detail: "Your year in music", value: "Watch") { openPage(.wrapped(recap)) } }
                 }
-                if let session = model.session {
-                    SettingsSection("Account") {
-                        SettingRow(title: "Your listening", detail: "What you’ve played, and when", value: "Open") { openPage(.listening) }
-                        if let version = model.oldServer {
-                            SettingRow(title: "Aurral \(version)", detail: "Activity, Explore and hearts on songs need \(Bootstrap.fullVersion) or later", value: "Check again") { Task { await model.checkVersion() } }
-                        }
-                        SettingRow(title: session.user.username, detail: session.server.url.absoluteString, value: "Sign out") { confirmsSignOut = true }
+                SettingsSection("Account") {
+                    SettingRow(title: "Your listening", detail: "What you’ve played, and when", value: "Open") { openPage(.listening) }
+                    if let version = model.oldServer {
+                        SettingRow(title: "Aurral \(version)", detail: "Activity, Explore and hearts on songs need \(Bootstrap.fullVersion) or later", value: "Check again") { Task { await model.checkVersion() } }
                     }
                 }
+                people
             }
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -52,7 +54,43 @@ struct SettingsScreen: View {
         .pageScroll()
         .background { Color.black.ignoresSafeArea() }
         .confirmationDialog("Sign out of this server?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { model.signOut() }
+            Button("Sign out", role: .destructive) { model.people.currentID.map(model.remove) }
+        }
+        .confirmationDialog(chosen?.name ?? "", isPresented: Binding { chosen != nil } set: { if !$0 { chosen = nil } }, titleVisibility: .visible, presenting: chosen) { person in
+            if person.id != model.people.currentID { Button("Switch to \(person.name)") { model.choose(person.id) } }
+            Button("Remove from this TV", role: .destructive) {
+                // Once this dialog has closed, or the next one doesn't open.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    removing = person
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { person in
+            Text(person.session.server.url.absoluteString + (person.id != model.people.currentID && model.player.isPlaying ? "\nChanging person stops the music." : ""))
+        }
+        .removesPerson($removing)
+    }
+
+    private var people: some View {
+        SettingsSection("People") {
+            ForEach(model.people.list) { person in
+                let isOn = person.id == model.people.currentID, address = person.session.server.url.absoluteString
+                if model.isAlone {
+                    SettingRow(title: person.name, detail: address, value: "Sign out") { confirmsSignOut = true }
+                } else {
+                    SettingRow(title: person.name, detail: address, value: person.needsSignIn ? "Sign in again" : isOn ? "Listening now" : "", person: person) { chosen = person }
+                }
+            }
+            if !model.isAlone {
+                SettingRow(title: "Ask who’s listening", detail: "When Aurral opens on this TV", value: askWho.rawValue) { choosesAskWho = true }
+                    .confirmationDialog("Ask who’s listening", isPresented: $choosesAskWho, titleVisibility: .visible) {
+                        ForEach(AppModel.AskWho.allCases, id: \.self) { choice in
+                            Button(choice.rawValue + (choice == askWho ? "  ✓" : "")) { askWho = choice }
+                        }
+                    }
+            }
+            SettingRow(title: "Add a person", detail: "Everyone keeps their own favorites, playlists and history", value: "Add") { model.signingIn = AppModel.SigningIn() }
         }
     }
 }
@@ -82,10 +120,11 @@ struct SettingRow: View {
     let title: String
     var detail: String?
     let value: String
+    var person: Person?
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { SettingLabel(title: title, detail: detail, value: value) }
+        Button(action: action) { SettingLabel(title: title, detail: detail, value: value, person: person) }
             .buttonStyle(RowButtonStyle())
             .background(.white.opacity(0.08), in: .rect(cornerRadius: 16))
     }
@@ -95,9 +134,11 @@ private struct SettingLabel: View {
     let title: String
     let detail: String?
     let value: String
+    let person: Person?
 
     var body: some View {
         HStack(spacing: 30) {
+            if let person { PersonCircle(person: person, size: 56).padding(.trailing, -6) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).lineLimit(1)
                 if let detail { Text(detail).font(.system(size: 23, weight: .regular)).opacity(0.6).lineLimit(1) }

@@ -2,11 +2,19 @@ import AurralKit
 import SwiftUI
 
 struct SignInScreen: View {
+    enum Kind: Equatable {
+        /// Nobody is on this TV, or one person whose session ended.
+        case first
+        case another
+        case again(Person)
+    }
+
     private enum Field { case address, username, password, submit }
 
+    let kind: Kind
     @Environment(AppModel.self) private var model
-    @State private var address = UserDefaults.standard.string(forKey: "lastServer") ?? ""
-    @State private var username = UserDefaults.standard.string(forKey: "lastUsername") ?? ""
+    @State private var address = ""
+    @State private var username = ""
     @State private var password = ""
     @State private var message: String?
     @State private var isBusy = false
@@ -15,8 +23,9 @@ struct SignInScreen: View {
     var body: some View {
         HStack(alignment: .center, spacing: 120) {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Sign in to your server").titleStyle(76)
-                Text("Use the same address, username and password as Aurral on the web.")
+                Text(kind == .another ? "Add a person" : "Sign in to your server").titleStyle(76)
+                Text(kind == .another ? "Everyone keeps their own favorites, playlists and history. No password is needed to switch." : "Use the same address, username and password as Aurral on the web.")
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
                 Label("Typing is easier on your iPhone. When a field is open, the Apple TV keyboard appears there.", systemImage: "iphone")
                     .fixedSize(horizontal: false, vertical: true)
@@ -38,7 +47,7 @@ struct SignInScreen: View {
                     .textContentType(.password)
                     .focused($focus, equals: .password)
                     .onSubmit { if canSubmit { signIn() } }
-                if let message = message ?? model.signInNotice {
+                if let message = message ?? (kind == .first ? model.signInNotice : nil) {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 26))
                         .foregroundStyle(.orange)
@@ -58,6 +67,30 @@ struct SignInScreen: View {
         }
         .frame(maxHeight: .infinity)
         .background { Color(white: 0.09).ignoresSafeArea() }
+        .onAppear(perform: fillIn)
+        .defaultFocus($focus, kind == .another ? .username : kind == .first ? .address : .password)
+        // Back to the page it was opened from. A first sign-in has none.
+        .onExitCommand(perform: kind == .first ? nil : { if !isBusy { model.signingIn = nil } })
+        .task {
+            guard kind != .first else { return }
+            for _ in 0..<10 where focus == nil {
+                focus = kind == .another ? .username : .password
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    private func fillIn() {
+        let defaults = UserDefaults.standard
+        switch kind {
+        case .first:
+            address = defaults.string(forKey: "lastServer") ?? ""
+            username = defaults.string(forKey: "lastUsername") ?? ""
+            // The only one here, whose session ended.
+            if let person = model.people.list.first { (address, username) = (person.session.server.url.absoluteString, person.name) }
+        case .another: address = (model.people.current ?? model.people.list.first)?.session.server.url.absoluteString ?? defaults.string(forKey: "lastServer") ?? ""
+        case .again(let person): (address, username) = (person.session.server.url.absoluteString, person.name)
+        }
     }
 
     private var canSubmit: Bool { !isBusy && !address.isEmpty && !username.isEmpty && !password.isEmpty }

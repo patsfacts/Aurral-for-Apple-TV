@@ -28,6 +28,23 @@ enum Robot {
         return Session(server: server, token: token, user: user)
     }()
 
+    /// More of them with `-robotPeople alex,jo.reed`, who the pretend server knows too.
+    static let people: People? = {
+        // Read before `session` puts the settings back to those of a new install.
+        let defaults = UserDefaults.standard
+        let names = defaults.string(forKey: "robotPeople")?.split(separator: ",").map(String.init) ?? [], away = defaults.double(forKey: "robotAway")
+        guard let session else { return nil }
+        var people = People()
+        people.choose(people.add(session))
+        for (index, name) in names.enumerated() {
+            guard let user = try? JSONDecoder().decode(User.self, from: Data(#"{"id":\#(index + 2),"username":"\#(name)"}"#.utf8)) else { continue }
+            _ = people.add(Session(server: session.server, token: "\(name)-session", user: user))
+        }
+        // How long ago the app was left, in seconds.
+        if away > 0 { defaults.set(Date.now - away, forKey: "leftAt") }
+        return people
+    }()
+
     /// Notes how the app is doing every two seconds, for `Tools/soak.py` to
     /// judge. Kept apart from the screens, so it goes on whatever they show.
     static func watch(_ model: AppModel) {

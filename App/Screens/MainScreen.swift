@@ -36,6 +36,8 @@ enum Page: Hashable {
 struct MainScreen: View {
     enum Place: String, Hashable {
         case search, discover, favorites, library, flows, playlists, activity, settings
+        /// Not a page: it asks who's listening.
+        case who
         /// Tabs of Discover and Library, and the player, for links.
         case nowPlaying, explore, releases, trending, artists, albums, songs = "tracks", genres
     }
@@ -87,13 +89,16 @@ struct MainScreen: View {
             }
         }
         .environment(\.openPage, OpenPage(navigator: navigator))
-        .onOpenURL { open($0) }
+        .onChange(of: model.pendingLink, initial: true) { model.takeLink().map(open) }
         #if DEBUG
         // For trying one screen: simctl launch … -link "play?id=1|upnext"
         .task { await Robot.follow(open) }
         .task {
+            // Not again for the next person.
+            guard model.visit == 0 else { return }
             for link in UserDefaults.standard.string(forKey: "link")?.split(separator: "|") ?? [] {
-                URL(string: "aurral-tv://" + link).map(open)
+                // One for somebody goes the way it does from the Home Screen.
+                if let url = URL(string: "aurral-tv://" + link) { if AppLink.person(url) == nil { open(url) } else { model.open(url) } }
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -106,7 +111,11 @@ struct MainScreen: View {
         .overlay(alignment: .bottomLeading) { RobotStatus(place: place.rawValue, path: navigator.path, isMenuOpen: menu.isOpen) }
         #endif
         .onPlayPauseCommand { model.deck.togglePlayPause() }
-        .onChange(of: phase) { if phase == .active { model.refreshAbilities() } }
+        // Nothing here can take the focus from what's over it.
+        .disabled(model.isCovered)
+        .accessibilityHidden(model.isCovered)
+        .onAppear { model.willCover = { menu.cover(place) } }
+        .onChange(of: model.isCovered) { if !model.isCovered { menu.uncover() } }
         .task(id: phase == .active) { if phase == .active { await model.activity.watch() } }
     }
 
@@ -115,6 +124,7 @@ struct MainScreen: View {
         if Robot.handles(url, model) { return }
         #endif
         switch AppLink(url) {
+        case .place(.who): go(to: .who)
         case .place(let new):
             navigator.path = []
             go(to: new)
@@ -153,6 +163,8 @@ struct MainScreen: View {
         } else if let tab = inLibrary[new] {
             libraryTab = tab
             place = .library
+        } else if new == .who {
+            model.who = AppModel.Who(selected: model.people.currentID)
         } else if new == .nowPlaying {
             navigator.path = [model.deck.current == nil ? .devices : .player]
         } else {
@@ -165,8 +177,8 @@ struct MainScreen: View {
             page(place)
                 .safeAreaPadding(.leading, MenuStrip.room)
                 // Nothing on the page can take the focus while the menu is open.
-                .disabled(menu.isOpen)
-                .accessibilityHidden(menu.isOpen)
+                .disabled(menu.isOpen || model.isCovered)
+                .accessibilityHidden(menu.isOpen || model.isCovered)
                 .overlay { Color.black.opacity(menu.isOpen ? 0.42 : 0).ignoresSafeArea().allowsHitTesting(false).animation(MenuStrip.ease, value: menu.isOpen) }
                 .environment(\.pageMenu, PageMenu(menu: menu, place: place))
                 .environment(\.openPage, OpenPage(navigator: navigator))
@@ -174,7 +186,9 @@ struct MainScreen: View {
                 .environment(model.player)
                 .environment(model.images)
         } strip: {
-            MenuStrip(items: items, menu: menu, place: $place) {
+            MenuStrip(items: items, person: model.isAlone ? nil : model.people.current, menu: menu, place: $place) {
+                model.who = AppModel.Who(selected: model.people.currentID)
+            } goHome: {
                 switch place {
                 case .discover: discoverTab = .home
                 case .library: libraryTab = .overview
@@ -182,6 +196,8 @@ struct MainScreen: View {
                 default: break
                 }
             }
+            .disabled(model.isCovered)
+            .accessibilityHidden(model.isCovered)
         }
         .ignoresSafeArea()
         .onChange(of: model.abilities.usesFlows) { if !model.abilities.usesFlows, place == .flows { place = .discover } }

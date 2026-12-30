@@ -22,6 +22,9 @@ final class Connect {
 
     @ObservationIgnored private unowned let model: AppModel
     @ObservationIgnored private var client: AurralClient?
+    @ObservationIgnored private var person: Person.ID?
+    /// The TV has just been handed to them, so what they left here comes first.
+    @ObservationIgnored private var isBack = false
     @ObservationIgnored private var socket: ConnectSocket?
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var waiting: [String: CheckedContinuation<ConnectOutcome, Never>] = [:]
@@ -58,8 +61,10 @@ final class Connect {
 
     // MARK: Connection
 
-    func use(_ client: AurralClient?) {
+    func use(_ client: AurralClient?, for person: Person.ID?, isBack: Bool = false) {
         running?.cancel()
+        // Whatever is being controlled plays on by itself.
+        remote = nil
         disconnected()
         others = []
         saved = nil
@@ -67,6 +72,8 @@ final class Connect {
         lastSave = Save()
         hasPlayed = false
         self.client = client
+        self.person = person
+        self.isBack = isBack
         guard let client else { return }
         running = Task { [weak self] in
             await self?.lookForSavedQueue()
@@ -157,6 +164,7 @@ final class Connect {
     /// Something to pick up, when nothing has been chosen here.
     var offer: Offer? {
         guard player.isIdle, remote == nil else { return nil }
+        if isBack, let saved, saved.writerID == writerID { return .saved(saved) }
         if let watched, watched.device.isPlaying || saved == nil, watched.current != nil { return .live(watched) }
         return saved.map(Offer.saved)
     }
@@ -217,7 +225,7 @@ final class Connect {
 
     func pickUpSaved() {
         guard let saved, let song = saved.song else { return }
-        self.saved = nil
+        dismissSaved()
         let items = model.items(saved.songs)
         guard let index = items.firstIndex(where: { $0.mediaKey == song.streamPath }) else { return }
         model.forgetSource()
@@ -227,7 +235,10 @@ final class Connect {
     /// Such as "Pick up from Mac".
     var savedTitle: String { saved.map { $0.writerID == writerID ? "Pick up where you left off" : "Pick up from \($0.shortName)" } ?? "" }
 
-    func dismissSaved() { saved = nil }
+    func dismissSaved() {
+        saved = nil
+        if let person { LeftOff.forget(person) }
+    }
 
     private func pickUp(_ snapshot: ConnectSnapshot, playing: Bool) -> Bool {
         // One item for each track, so turning shuffle off still finds its place.
@@ -407,7 +418,14 @@ final class Connect {
     // MARK: Leaving off
 
     private func lookForSavedQueue() async {
-        guard let client, let found = try? await client.savedQueue(), client.token == self.client?.token else { return }
+        guard let client, let person else { return }
+        var found = try? await client.savedQueue()
+        guard client.token == self.client?.token else { return }
+        if let copy = LeftOff.queue(for: person) {
+            // Another player can have saved a newer one since.
+            if let found, found.changed >= copy.changed { LeftOff.forget(person) } else { found = copy }
+        }
+        guard let found else { return }
         // Not worth offering once something has been played here, or from long ago.
         let isLive = others.contains { $0.writerId == found.writerID }
         saved = !isLive && !(hasPlayed && found.writerID == writerID) && found.song != nil && found.changed.timeIntervalSinceNow > -7 * 86400 ? found : nil
@@ -425,6 +443,20 @@ final class Connect {
         let songs = player.queue.items.compactMap { model.song(for: $0) }
         guard songs.count == player.queue.items.count, model.song(for: player.current)?.isPreview == false else { return }
         Task { try? await client.save(queue: songs, index: index, position: position, writerID: writerID) }
+    }
+
+    /// Keeps what's playing for `person`, as somebody else is next. Nobody waits
+    /// for the server: until that has it, there's a copy here.
+    func leave(_ person: Person.ID) -> Task<Void, Never>? {
+        guard let client, player.current != nil, !player.isIdle else { return nil }
+        let songs = player.queue.items.compactMap { model.song(for: $0) }, index = player.queue.index, position = player.currentTime
+        guard songs.count == player.queue.items.count else { return nil }
+        LeftOff.keep(SavedQueue(changed: .now, writerID: writerID, songs: songs, index: index, position: position), for: person)
+        guard !songs[index].isPreview else { return nil }
+        return Task { [writerID] in
+            guard (try? await client.save(queue: songs, index: index, position: position, writerID: writerID)) != nil else { return }
+            LeftOff.forget(person)
+        }
     }
 }
 

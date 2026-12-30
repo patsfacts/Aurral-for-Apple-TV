@@ -517,13 +517,28 @@ struct Incoming: Decodable {
 // MARK: - The saved queue
 
 /// Where someone left off, kept by the server after the player has gone.
-public struct SavedQueue: Equatable, Sendable {
+public struct SavedQueue: Equatable, Codable, Sendable {
     public let changed: Date
     /// The `writerId` of the device that saved it.
     public let writerID: String
     public let songs: [Song]
     public let index: Int
     public let position: Double
+
+    /// As much of it as the server would keep.
+    public init(changed: Date, writerID: String, songs: [Song], index: Int, position: Double) {
+        let kept = Self.kept(of: songs.count, around: index)
+        self.changed = changed
+        self.writerID = writerID
+        self.songs = Array(songs[kept])
+        self.index = index - kept.lowerBound
+        self.position = position
+    }
+
+    static func kept(of count: Int, around index: Int) -> Range<Int> {
+        let start = max(0, min(index - 20, count - 1000))
+        return start..<min(count, start + 1000)
+    }
 
     public var song: Song? { songs.indices.contains(index) ? songs[index] : nil }
     /// Aurral's own players sign with their name and eight random digits.
@@ -552,10 +567,10 @@ extension AurralClient {
 
     public func save(queue: [Song], index: Int, position: Double, writerID: String) async throws {
         struct Body: Encodable { let streamPaths: [String]; let current: Int; let positionMs: Int; let device: String }
-        let start = max(0, min(index - 20, queue.count - 1000))
+        let kept = SavedQueue.kept(of: queue.count, around: index)
         // Previews can't be saved, and one long address would refuse them all.
-        let paths = queue.dropFirst(start).prefix(1000).map { song in song.isPreview ? "" : song.streamPath.flatMap { $0.count <= 500 ? $0 : nil } ?? "" }
-        try await post("/play-queue", Body(streamPaths: Array(paths), current: index - start, positionMs: Int(max(0, position) * 1000), device: writerID), method: "PUT")
+        let paths = queue[kept].map { song in song.isPreview ? "" : song.streamPath.flatMap { $0.count <= 500 ? $0 : nil } ?? "" }
+        try await post("/play-queue", Body(streamPaths: Array(paths), current: index - kept.lowerBound, positionMs: Int(max(0, position) * 1000), device: writerID), method: "PUT")
     }
 
     /// More of what another player was working through.

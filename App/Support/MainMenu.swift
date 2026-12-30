@@ -14,6 +14,7 @@ final class MainMenu {
     private(set) var isOpen = false
     @ObservationIgnored weak var host: PageHostController?
     @ObservationIgnored private var last: [MainScreen.Place: Last] = [:]
+    @ObservationIgnored private var covered = Last()
 
     /// Over `place`, from `item` or wherever the focus is.
     func open(over place: MainScreen.Place, from item: UIFocusItem? = nil) {
@@ -39,6 +40,37 @@ final class MainMenu {
             try? await Task.sleep(for: .milliseconds(60))
             host?.returnToTop()
             await focusPage(nil)
+        }
+    }
+
+    /// Something comes over the pages. The circle in the menu isn't a place to
+    /// come back to, so then it's wherever the page was before.
+    func cover(_ place: MainScreen.Place) {
+        guard let item = host.flatMap({ UIFocusSystem.focusSystem(for: $0)?.focusedItem }) else { return covered = last[place] ?? Last() }
+        covered = host?.menu.contains(item) == true ? last[place] ?? Last() : Last(item: item)
+    }
+
+    /// It has gone again, and the focus returns to where it was.
+    func uncover() {
+        let item = covered.item
+        Task {
+            for attempt in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(attempt < 10 ? 20 : 100))
+                guard !isOpen, let host, let system = UIFocusSystem.focusSystem(for: host) else { return }
+                if let item, attempt < 10 {
+                    if system.focusedItem === item { return }
+                    if host.contains(item) {
+                        host.focusPage(item)
+                    } else {
+                        // On a page that's open over the main ones.
+                        system.requestFocusUpdate(to: item)
+                        system.updateFocusIfNeeded()
+                    }
+                } else {
+                    if system.focusedItem != nil { return }
+                    host.focusPage(nil)
+                }
+            }
         }
     }
 
@@ -83,8 +115,11 @@ struct MenuStrip: View {
     static let ease = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.2)
 
     let items: [MenuItem]
+    /// Who's listening, with two or more to choose from.
+    let person: Person?
     let menu: MainMenu
     @Binding var place: MainScreen.Place
+    let askWho: () -> Void
     /// Shows the first tab of the page that's open.
     let goHome: () -> Void
 
@@ -121,6 +156,19 @@ struct MenuStrip: View {
 
     private var strip: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let person {
+                Button {
+                    guard menu.isOpen else { return menu.open(over: place) }
+                    menu.close(to: place)
+                    askWho()
+                } label: { Text(person.name) }
+                    .buttonStyle(MenuRowStyle(person: person, isCurrent: false, isOpen: menu.isOpen))
+                    .focused($focused, equals: .who)
+                    .disabled(!menu.isOpen)
+                    .accessibilityLabel("\(person.name), change who’s listening")
+                    .accessibilityHidden(!menu.isOpen)
+                    .padding(.bottom, 8)
+            }
             ForEach(items) { item in
                 Button { choose(item.id) } label: { Text(item.title) }
                     .buttonStyle(MenuRowStyle(symbol: item.symbol, isCurrent: item.id == place, isOpen: menu.isOpen))
@@ -161,7 +209,8 @@ private extension Notification {
 }
 
 private struct MenuRowStyle: ButtonStyle {
-    let symbol: String
+    var symbol = ""
+    var person: Person?
     let isCurrent: Bool
     let isOpen: Bool
 
@@ -174,11 +223,14 @@ private struct MenuRowStyle: ButtonStyle {
 
         var body: some View {
             HStack(spacing: 14) {
-                Image(systemName: style.symbol).font(.system(size: 28, weight: .medium)).frame(width: 56, height: 56)
+                Group {
+                    if let person = style.person { PersonCircle(person: person, size: 46) } else { Image(systemName: style.symbol).font(.system(size: 28, weight: .medium)) }
+                }
+                .frame(width: 56, height: 56)
                 configuration.label
                     .font(.system(size: 29, weight: .semibold))
                     .lineLimit(1)
-                    .fixedSize()
+                    .frame(width: 236, alignment: .leading)
                     .opacity(style.isOpen ? 1 : 0)
             }
             .foregroundStyle(isFocused ? .black : .white.opacity(style.isOpen || style.isCurrent ? 1 : 0.8))

@@ -20,10 +20,20 @@ final class PlayReporter {
     private(set) var counted = 0
     var waiting: Int { unsent.count }
 
-    func use(_ client: AurralClient?, session: Session?) {
+    func use(_ client: AurralClient?, for person: Person.ID?) {
         self.client = client
-        account = session.map { "\($0.server.url.absoluteString) \($0.user.id)" } ?? ""
+        account = person ?? ""
         send()
+    }
+
+    /// For somebody who's leaving this TV. What the server doesn't take now waits
+    /// until they sign in here again.
+    func sendLast(for account: String, with client: AurralClient) -> Task<Void, Never> {
+        let earlier = sending
+        return Task {
+            await earlier?.value
+            await deliver(for: account, with: client) { true }
+        }
     }
 
     /// Only for showing what's on right now, so a failure doesn't matter.
@@ -48,23 +58,29 @@ final class PlayReporter {
         guard sending == nil, let client else { return }
         let account = account
         sending = Task {
-            defer { sending = nil }
-            while account == self.account, let next = unsent.first(where: { $0.account == account }) {
-                do {
-                    try await client.report(next.play)
-                    sent += 1
-                    TVTopShelfContentProvider.topShelfContentDidChange()
-                } catch let error as AurralError where error.isTemporary {
-                    return
-                } catch AurralError.server(let status, _) where (400..<500).contains(status) {
-                    // The server will never take this one, so don't let it block the rest.
-                } catch {
-                    return
-                }
-                var left = unsent
-                if let index = left.firstIndex(where: { $0.account == account && $0.play == next.play }) { left.remove(at: index) }
-                unsent = left
+            await deliver(for: account, with: client) { account == self.account }
+            sending = nil
+            // The next person's have waited for this.
+            if account != self.account { send() }
+        }
+    }
+
+    private func deliver(for account: String, with client: AurralClient, while isWanted: () -> Bool) async {
+        while isWanted(), let next = unsent.first(where: { $0.account == account }) {
+            do {
+                try await client.report(next.play)
+                sent += 1
+                TVTopShelfContentProvider.topShelfContentDidChange()
+            } catch let error as AurralError where error.isTemporary {
+                return
+            } catch AurralError.server(let status, _) where (400..<500).contains(status) {
+                // The server will never take this one, so don't let it block the rest.
+            } catch {
+                return
             }
+            var left = unsent
+            if let index = left.firstIndex(where: { $0.account == account && $0.play == next.play }) { left.remove(at: index) }
+            unsent = left
         }
     }
 

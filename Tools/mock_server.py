@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in Aurral server for trying the app without a real library.
 
-Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo.
+Usage: python3 Tools/mock_server.py [port]     Sign in as demo / demo, alex / alex or jo.reed / jo.reed.
 Serves made-up albums of quiet test tones. Needs macOS's afconvert.
 """
 import base64, hashlib, json, math, os, random, re, socket, struct, subprocess, sys, tempfile, threading, time, uuid, wave, zlib
@@ -13,6 +13,11 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 3901
 HOST = os.environ.get("HOST", "127.0.0.1")   # Another of this Mac's addresses lets a real Apple TV in.
 NOTES = os.environ.get("NOTES")  # Where soak.py keeps what the app says, and what it's told.
 TOKEN = "demo-session"
+# Whose session is whose. Each signs in with their name as the password.
+PEOPLE = {TOKEN: (1, "demo"), "alex-session": (2, "alex"), "jo.reed-session": (3, "jo.reed")}
+ENDED = set()            # Sessions that are over, until the next sign-in or /mock/reset.
+SEEN = {}                # How often each session asked who it belongs to.
+HEARD_BY = []            # Titles, with who played them.
 ONLY = os.environ.get("ONLY_ALBUM")  # Deals shuffled songs from one album, to try the quiz with those.
 WORK = Path(tempfile.mkdtemp(prefix="aurral-mock-"))
 
@@ -428,14 +433,14 @@ class Connect:
     on Mac" is always there: a pretend device with a queue that does as it's told."""
 
     def __init__(self):
-        self.lock, self.clients, self.log, self.saved = threading.RLock(), {}, [], None
+        self.lock, self.clients, self.log, self.saved = threading.RLock(), {}, [], {}
         self.reset()
 
     def reset(self):
         self.mac = {"hello": {"writerId": "Aurral on Mac 0a1b2c3d", "name": "Aurral on Mac", "kind": "desktop", "canSetVolume": True, "outputLabel": "Studio Display"},
                     "queue": [self.track(q, f"mac-{n}") for n, q in enumerate(all_songs()[:12])], "index": 2, "at": time.time(),
                     "position": 0, "playing": True, "volume": 0.6, "revision": 1, "shuffle": False, "repeat": "off", "autoplay": True}
-        self.saved = None
+        self.saved = {}
 
     @staticmethod
     def track(q, entry):
@@ -467,8 +472,10 @@ class Connect:
             now = state and state.get("currentTrack")
             return {"clientId": id, **{k: hello[k] for k in ("writerId", "name", "kind", "canSetVolume")}, "outputLabel": (state or hello)["outputLabel"],
                     "hasQueue": bool(now), "isPlaying": bool(state and state["isPlaying"]), "trackTitle": now and now["title"], "trackArtist": now and now["artist"]}
-        rows = [row("ws_mac", self.mac["hello"], self.state())] + [row(i, c["hello"], c["state"]) for i, c in self.clients.items() if c["hello"]]
-        for id in self.clients:
+        # The Mac is demo's. Nobody sees anybody else's devices.
+        for id, client in list(self.clients.items()):
+            rows = [row("ws_mac", self.mac["hello"], self.state())] if client["user"] == TOKEN else []
+            rows += [row(i, c["hello"], c["state"]) for i, c in self.clients.items() if c["hello"] and c["user"] == client["user"]]
             self.tell(id, {"type": "player_roster", "selfClientId": id, "devices": rows})
 
     def tell(self, id, message, channel="player-connect"):
@@ -543,7 +550,7 @@ class Connect:
         else: return {"ok": False, "error": f"The pretend Mac can't {kind}"}
         return {"ok": True}
 
-    def serve(self, handler):
+    def serve(self, handler, user):
         key = handler.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         handler.send_response(101)
         for name, value in ("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()):
@@ -558,7 +565,7 @@ class Connect:
                 with writing: handler.connection.sendall(bytes([0x80 | code]) + size + data)
             except OSError: pass
 
-        with self.lock: self.clients[id] = {"send": send, "hello": None, "state": None, "attached": None}
+        with self.lock: self.clients[id] = {"send": send, "hello": None, "state": None, "attached": None, "user": user}
         send(json.dumps({"type": "connected", "clientId": id, "subscriptions": ["status"], "version": "mock"}))
         message = b""
         try:
@@ -609,20 +616,31 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def person(self, query={}):
+        """The session a request came with, if it's still good."""
+        token = (self.headers.get("Authorization") or "").removeprefix("Bearer ") or query.get("token")
+        return token if token in PEOPLE and token not in ENDED else None
+
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self.path == "/api/auth/login":
-            if json.loads(body) == {"username": "demo", "password": "demo"}:
-                return self.reply(200, {"token": TOKEN, "expiresAt": 4102444800000,
-                                        "user": {"id": 1, "username": "demo", "role": "user", "permissions": {}}})
+            asked = json.loads(body)
+            for token, (id, name) in PEOPLE.items():
+                if asked == {"username": name, "password": name}:
+                    ENDED.discard(token)
+                    return self.reply(200, {"token": token, "expiresAt": 4102444800000, "user": {"id": id, "username": name, "role": "user", "permissions": {}}})
             return self.reply(401, {"error": "Invalid username or password"})
         path = self.path.removeprefix("/api")
         if NOTES and path.startswith("/mock/beats?launch="):
             with open(Path(NOTES, f"app-{int(path.partition('=')[2])}.jsonl"), "ab") as notes:
                 notes.write(body)
             return self.reply(200, {})
-        if TOKEN != (self.headers.get("Authorization") or "").removeprefix("Bearer "):
+        if not self.person():
             return self.reply(401, {"error": "Unauthorized"})
+        # Demo's never ends this way, as so many tests share it.
+        if path == "/auth/logout":
+            if self.person() != TOKEN: ENDED.add(self.person())
+            return self.reply(200, {"success": True})
         body = json.loads(body or b"{}")
         refresh()
         if (found := self.adding(path, body)) is not None:
@@ -643,8 +661,8 @@ class Handler(BaseHTTPRequestHandler):
             known = {q["streamPath"]: q for q in all_songs()}
             tracks = [known[p] for p in body["streamPaths"] if p in known]
             now = body["streamPaths"][body["current"]]
-            CONNECT.saved = {"changed": int(time.time() * 1000), "changedBy": body["device"], "tracks": tracks, "currentIndex": next((n for n, t in enumerate(tracks) if t["streamPath"] == now), 0), "positionMs": body["positionMs"]}
-            return self.reply(200, {"changed": CONNECT.saved["changed"]})
+            CONNECT.saved[self.person()] = {"changed": int(time.time() * 1000), "changedBy": body["device"], "tracks": tracks, "currentIndex": next((n for n, t in enumerate(tracks) if t["streamPath"] == now), 0), "positionMs": body["positionMs"]}
+            return self.reply(200, {"changed": CONNECT.saved[self.person()]["changed"]})
         if path == "/library/favorites":
             (STARRED.update if body["starred"] else STARRED.difference_update)(body["ids"])
             return self.reply(200, {"changedIds": body["ids"]})
@@ -662,6 +680,7 @@ class Handler(BaseHTTPRequestHandler):
             PLAYS.append(body["trackId"])
             HEARD.append((body["trackId"], body["playedAt"]))
             HEARD_FROM.append([body["title"], body.get("playlistKey")])
+            HEARD_BY.append([body["title"], PEOPLE[self.person()][1]])
             return self.reply(201, {"event": body})
         self.reply(200, {"success": True})
 
@@ -669,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if TOKEN != (self.headers.get("Authorization") or "").removeprefix("Bearer "):
+        if not self.person():
             return self.reply(401, {"error": "Unauthorized"})
         match = re.fullmatch(r"/api/playlists/static-playlists/([\w-]+)(?:/tracks/([\w-]+))?", self.path)
         found = match and next((p for p in PLAYLISTS if p[0] == match[1]), None)
@@ -711,6 +730,7 @@ class Handler(BaseHTTPRequestHandler):
             FETCHED.clear()
             NO_SOURCE[0] = TASTE_BROKEN[0] = False
             EXCLUDED.clear(), HEARD_FROM.clear(), REFUSED.clear()
+            ENDED.clear(), SEEN.clear(), HEARD_BY.clear()
             return 200, {}
         if path == "/library/albums/lookup/batch":
             known = library_mbids()
@@ -816,7 +836,9 @@ class Handler(BaseHTTPRequestHandler):
             if view == "group": jobs = [j for j in jobs if j["group"] == query["group"] and j["status"] in (*ACTIVE, "completed")]
             return 200, {"total": len(jobs), "items": jobs[start:start + 25]}
         if path == "/auth/me":
-            return 200, {"user": {"id": 1, "username": "demo", "role": "admin", "permissions": {
+            id, name = PEOPLE[self.person(query)]
+            SEEN[name] = SEEN.get(name, 0) + 1
+            return 200, {"user": {"id": id, "username": name, "role": "admin", "permissions": {
                 "accessPlaylists": True, "accessFlows": True, "addArtist": True, "addAlbum": True, "changeMonitoring": True, "deleteAlbum": False}}, "expiresAt": None}
         if path == "/discover/home":
             fresh = sorted((c for c in catalog_albums().values() if c[3] > "2026"), key=lambda c: c[3])
@@ -961,8 +983,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path.removeprefix("/api")
-        if path == "/ws" and query.get("token") == TOKEN:
-            return CONNECT.serve(self)
+        if path == "/ws" and self.person(query):
+            return CONNECT.serve(self, self.person(query))
         if path == "/elsewhere/clip.m4a":
             if self.headers.get("Authorization") or "token" in query:
                 LEAKS.append(path)
@@ -1001,7 +1023,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health/bootstrap":
             return self.reply(200, {"status": "ok", "authRequired": True, "onboardingRequired": False, **SIGN_IN,
                                     "appVersion": VERSION[0], "api": {"version": 2, "features": []}})
-        if TOKEN not in (query.get("token"), (self.headers.get("Authorization") or "").removeprefix("Bearer ")):
+        # Who has done what, and ?end=alex or ?begin=alex for their session.
+        if path == "/mock/people":
+            for token, (_, name) in PEOPLE.items():
+                if query.get("end") == name: ENDED.add(token)
+                if query.get("begin") == name: ENDED.discard(token)
+            queues = {PEOPLE[t][1]: {"by": q["changedBy"], "title": q["tracks"][q["currentIndex"]]["title"] if q["tracks"] else None, "position": q["positionMs"] / 1000} for t, q in CONNECT.saved.items()}
+            return self.reply(200, {"queues": queues, "ended": [PEOPLE[t][1] for t in ENDED], "seen": SEEN, "heard": HEARD_BY,
+                                    "players": [PEOPLE[c["user"]][1] for c in CONNECT.clients.values() if c["hello"]]})
+        if not self.person(query):
             return self.reply(401, {"error": "Unauthorized"})
         refresh()
         if (found := self.discover(path, query)) is not None:
@@ -1037,7 +1067,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/wrapped":
             return self.reply(200, wrapped())
         if path == "/play-queue":
-            return self.reply(200, {"queue": CONNECT.saved})
+            return self.reply(200, {"queue": CONNECT.saved.get(self.person(query))})
         if path == "/mock/leaks":
             return self.reply(200, LEAKS)
         if re.fullmatch(r"/playlists/staging-stream/.+", path):

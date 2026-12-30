@@ -6,8 +6,21 @@ import TVServices
 
 @Observable
 final class AppModel {
-    private(set) var session: Session?
+    private(set) var people = People()
+    /// Of whoever is on. Nil when they have to sign in first.
+    var session: Session? { people.current.flatMap { $0.needsSignIn ? nil : $0.session } }
     private(set) var signInNotice: String?
+    var who: Who? { willSet { if newValue != nil, !isCovered { willCover?() } } }
+    var signingIn: SigningIn? { willSet { if newValue != nil, !isCovered { willCover?() } } }
+    /// While the focus is still where it's to come back to.
+    @ObservationIgnored var willCover: (() -> Void)?
+    /// Changes with whoever is on, whose pages all start over.
+    private(set) var visit = 0
+    /// Set by Discover, or by there being something else to open.
+    @ObservationIgnored var isFirstPageReady = false
+    private(set) var pendingLink: URL?
+    @ObservationIgnored private var openedAt = Date.distantPast
+    @ObservationIgnored private var isAway = true
     let player = Player()
     let images = ImageStore()
     let favorites = Favorites()
@@ -49,7 +62,7 @@ final class AppModel {
     @ObservationIgnored private var isAuditioning = false
     @ObservationIgnored private var extending: Task<Void, Never>?
     /// Carries on with similar music when the queue ends.
-    var isAutoplayOn = UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true {
+    var isAutoplayOn = AppModel.autoplaySetting {
         didSet {
             UserDefaults.standard.set(isAutoplayOn, forKey: "autoplay")
             if isAutoplayOn { extendQueue() } else { player.removeAutoplay() }
@@ -57,18 +70,26 @@ final class AppModel {
     }
 
     /// Leaves previews out of a list that also has whole songs.
-    var skipsPreviews = UserDefaults.standard.bool(forKey: "skipsPreviews") {
+    var skipsPreviews = AppModel.previewSetting {
         didSet { UserDefaults.standard.set(skipsPreviews, forKey: "skipsPreviews") }
     }
 
+    private static var autoplaySetting: Bool { UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true }
+    private static var previewSetting: Bool { UserDefaults.standard.bool(forKey: "skipsPreviews") }
+
     init() {
         #if DEBUG
-        let robot = Robot.session
+        let robot = Robot.people
         #else
-        let robot: Session? = nil
+        let robot: People? = nil
         #endif
         if robot == nil { Keychain.share() }
-        session = robot ?? Keychain.load()
+        people = robot ?? Keychain.load()
+        if let id = people.currentID { PersonalSettings.use(for: id) }
+        #if DEBUG
+        // The robot has just put them back to those of a new install.
+        if robot != nil { (isAutoplayOn, skipsPreviews) = (Self.autoplaySetting, Self.previewSetting) }
+        #endif
         player.artworkLoader = { [images] path in await images.image(path, size: .large) }
         player.onListening = { [weak self] item in self?.song(for: item).map { if !$0.isPreview { self?.plays.listening(to: $0) } } }
         player.onPlayed = { [weak self] item in self?.song(for: item).map { self?.plays.played($0) } }
@@ -81,6 +102,7 @@ final class AppModel {
         }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
         sessionChanged()
+        askIfNobodyIsOn()
         #if DEBUG
         if robot != nil { Robot.watch(self) }
         #endif
@@ -90,7 +112,44 @@ final class AppModel {
         session.map { AurralClient(server: $0.server, token: $0.token) }
     }
 
-    // MARK: Session
+    // MARK: People
+
+    /// Asks who's listening, over the pages.
+    struct Who: Equatable {
+        /// Whoever is on, unless something was opened for another.
+        var selected: Person.ID?
+        /// The app asked, or nobody is on, so Back leaves it.
+        var isAsked = false
+        /// What to open, once the one it's for is chosen.
+        var link: URL?
+        /// Their first page is still loading.
+        var chosen: Person.ID?
+    }
+
+    /// The sign-in page, over whatever was there. For somebody whose session
+    /// ended, or somebody new.
+    struct SigningIn: Equatable {
+        var person: Person.ID?
+        var link: URL?
+    }
+
+    var isCovered: Bool { who != nil || signingIn != nil }
+    /// The usual sign-in page: nobody else is here to choose from.
+    var isAlone: Bool { people.list.count < 2 }
+
+    /// `link` opens as them.
+    func choose(_ id: Person.ID, then link: URL? = nil) {
+        guard let person = people[id] else { return }
+        if person.needsSignIn {
+            signingIn = SigningIn(person: id, link: link)
+        } else if id == people.currentID, session != nil {
+            who = nil
+            if let link { pendingLink = link }
+        } else {
+            leave()
+            begin(id, then: link)
+        }
+    }
 
     func signIn(address: String, username: String, password: String) async throws {
         #if DEBUG
@@ -98,37 +157,200 @@ final class AppModel {
         #endif
         let (client, about) = try await AurralClient.find(address)
         let session = try await client.signIn(username: username, password: password, to: about)
-        Keychain.save(session)
         UserDefaults.standard.set(client.server.url.absoluteString, forKey: "lastServer")
         UserDefaults.standard.set(username, forKey: "lastUsername")
+        let known = people.person(with: session), link = signingIn?.link
+        if let known, known.id == people.currentID, self.session != nil {
+            // They're on already, and their music needs the session it has.
+            Task { try? await AurralClient(server: session.server, token: session.token).signOut() }
+            signingIn = nil
+            who = nil
+            return
+        }
+        // Only now, so a wrong password doesn't stop the music.
+        leave()
+        // With nobody else here, it's as if the last one had signed out.
+        if signingIn == nil, known == nil { people.list.forEach { people.remove($0.id) } }
+        let id = people.add(session)
+        if let known, !known.needsSignIn { Task { try? await known.client.signOut() } }
         signInNotice = nil
-        self.session = session
-        sessionChanged()
+        signingIn = nil
+        who = nil
+        begin(id, then: link)
     }
 
-    func signOut(notice: String? = nil) {
-        if notice == nil, let client { Task { try? await client.signOut() } }
+    private func begin(_ id: Person.ID, then link: URL? = nil) {
+        people.choose(id)
+        keepPeople()
+        PersonalSettings.use(for: id)
+        isAutoplayOn = Self.autoplaySetting
+        skipsPreviews = Self.previewSetting
+        pendingLink = link
+        isFirstPageReady = link != nil
+        visit += 1
+        sessionChanged()
+        guard who != nil else { return }
+        who?.chosen = id
+        let visit = visit
+        Task {
+            // Then the page says for itself that it can't load.
+            for _ in 0..<80 where !isFirstPageReady && visit == self.visit { try? await Task.sleep(for: .milliseconds(100)) }
+            if visit == self.visit, signingIn == nil { who = nil }
+        }
+    }
+
+    /// The music stops, and is kept for whoever it belongs to.
+    @discardableResult private func leave() -> Task<Void, Never>? {
+        let saving = people.currentID.flatMap { connect.leave($0) }
+        sleepTimer.cancel()
         forgetSource()
         player.stop()
-        Keychain.clear()
-        images.reset()
         lyrics = [:]
         songs = [:]
         lists = [:]
         genres = [:]
-        signInNotice = notice
-        session = nil
+        return saving
+    }
+
+    /// The same as signing out. Whoever is on may do it for anybody.
+    func remove(_ id: Person.ID) {
+        guard let person = people[id] else { return }
+        // Signing out alone is often only to sign in again, so that keeps them.
+        if !isAlone { PersonalSettings.forget(id) }
+        let isOn = id == people.currentID
+        let saving = isOn ? leave() : nil
+        people.remove(id)
+        keepPeople()
+        if person.needsSignIn {
+            LeftOff.forget(id)
+        } else {
+            let sending = plays.sendLast(for: id, with: person.client)
+            Task {
+                await saving?.value
+                await sending.value
+                LeftOff.forget(id)
+                try? await person.client.signOut()
+            }
+        }
+        guard isOn else { return }
+        signInNotice = nil
+        if let only = people.list.first, isAlone {
+            who = nil
+            if only.needsSignIn { sessionChanged() } else { begin(only.id) }
+        } else {
+            sessionChanged()
+            who = people.list.first.map { Who(selected: $0.id, isAsked: true) }
+        }
+    }
+
+    /// The server no longer accepts the session of whoever is on.
+    private func sessionEnded(_ ended: Session) {
+        guard ended == session else { return }
+        leave()
+        people.ended(ended)
+        keepPeople()
+        signInNotice = AurralError.sessionExpired.errorDescription
         sessionChanged()
+        askIfNobodyIsOn()
+    }
+
+    private func askIfNobodyIsOn() {
+        if session == nil, !isAlone { who = Who(selected: people.currentID, isAsked: true) }
+    }
+
+    private func keepPeople() {
+        #if DEBUG
+        if Robot.session != nil { return }
+        #endif
+        Keychain.save(people)
+    }
+
+    /// Aurral ends a session that hasn't been used for a month. Everybody here
+    /// keeps theirs, however rarely it's their turn.
+    private func renewSessions() {
+        let key = "sessionsRenewed", last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
+        guard !isAlone, last.timeIntervalSinceNow < -86400 else { return }
+        UserDefaults.standard.set(Date.now, forKey: key)
+        for person in people.list where person.id != people.currentID && !person.needsSignIn {
+            Task {
+                do { _ = try await person.client.abilities() } catch AurralError.sessionExpired {
+                    people.ended(person.session)
+                    keepPeople()
+                } catch {}
+            }
+        }
+    }
+
+    // MARK: Coming and going
+
+    enum AskWho: String, CaseIterable {
+        case always = "Every time", later = "After 4 hours", never = "Never"
+        static let key = "askWho"
+    }
+
+    func wentAway() {
+        isAway = true
+        UserDefaults.standard.set(Date.now, forKey: "leftAt")
+    }
+
+    func cameForward() {
+        refreshAbilities()
+        renewSessions()
+        guard isAway else { return }
+        isAway = false
+        let left = UserDefaults.standard.object(forKey: "leftAt") as? Date, away = left.map { -$0.timeIntervalSinceNow }
+        UserDefaults.standard.removeObject(forKey: "leftAt")
+        let isDue = switch UserDefaults.standard.string(forKey: AskWho.key).flatMap(AskWho.init) ?? .later {
+        case .always: away.map { $0 >= 60 } ?? true
+        case .later: away.map { $0 >= 4 * 3600 } ?? false
+        case .never: false
+        }
+        guard isDue, !isAlone, session != nil, !isCovered, !player.isPlaying, connect.remote?.isPlaying != true, openedAt.timeIntervalSinceNow < -5 else { return }
+        who = Who(selected: people.currentID, isAsked: true)
+    }
+
+    /// From the Home Screen, for whoever it was shown for.
+    func open(_ url: URL) {
+        openedAt = .now
+        guard let id = AppLink.person(url), id != people.currentID || session == nil else {
+            if session != nil {
+                signingIn = nil
+                who = nil
+            }
+            return pendingLink = url
+        }
+        guard let person = people[id] else {
+            // They've been removed since.
+            if !isAlone { who = Who(selected: people.currentID, isAsked: session == nil) }
+            return
+        }
+        if person.needsSignIn {
+            // On their own, the sign-in page is there already.
+            if isAlone { pendingLink = url } else { signingIn = SigningIn(person: id, link: url) }
+        } else if player.isPlaying {
+            who = Who(selected: id, link: url)
+        } else {
+            signingIn = nil
+            who = nil
+            choose(id, then: url)
+        }
+    }
+
+    func takeLink() -> URL? {
+        defer { pendingLink = nil }
+        return pendingLink
     }
 
     private func sessionChanged() {
+        // Another server can have other pictures at the same addresses.
+        if images.client?.server != client?.server { images.reset() }
         images.client = client
         TVTopShelfContentProvider.topShelfContentDidChange()
         favorites.reset(client)
         activity.use(client)
         taste.use(client)
-        connect.use(client)
-        plays.use(client, session: session)
+        connect.use(client, for: people.currentID, isBack: visit > 0)
+        plays.use(client, for: people.currentID)
         abilities = Abilities()
         oldServer = nil
         followed = [:]
@@ -174,11 +396,14 @@ final class AppModel {
 
     /// Runs a library request, returning to sign-in if the session has ended.
     func load<Result: Sendable>(_ request: (AurralClient) async throws -> Result) async throws -> Result {
-        guard let client else { throw AurralError.sessionExpired }
+        guard let session, let client else { throw AurralError.sessionExpired }
         do {
-            return try await request(client)
+            let result = try await request(client)
+            // Whoever asked is no longer on, and nobody else gets the answer.
+            guard session == self.session else { throw CancellationError() }
+            return result
         } catch AurralError.sessionExpired {
-            signOut(notice: AurralError.sessionExpired.errorDescription)
+            sessionEnded(session)
             throw AurralError.sessionExpired
         }
     }

@@ -24,9 +24,9 @@ public struct Artist: Identifiable, Hashable, Sendable {
 }
 
 /// A song as it's listed and queued, wherever it comes from.
-public struct Song: Identifiable, Hashable, Sendable {
+public struct Song: Identifiable, Hashable, Codable, Sendable {
     /// Why a playlist's track has no file of its own yet.
-    public enum Missing: Sendable {
+    public enum Missing: String, Codable, Sendable {
         /// Picked, but never downloaded. A preview plays in its place.
         case saved
         case queued, downloading

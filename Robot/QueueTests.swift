@@ -205,4 +205,86 @@ final class QueueTests: XCTestCase {
               let log = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return "" }
         return log.last { $0["undoToken"] is String }?["undoToken"] as? String ?? ""
     }
+
+    /// Opens Up next with the first track of `link` on.
+    @MainActor private func opensUpNext(_ link: String, _ robot: RemoteControl) async -> Bool {
+        await robot.reset()
+        robot.open(link, ["-screensaverAfter", "0"])
+        _ = robot.wait(10) { $0.focus?.label == "Play" }
+        robot.press(.select)
+        guard robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" }) != nil,
+              let up = robot.wait(8, until: { $0.buttons.contains { $0.label == "Up next" } })?.buttons.first(where: { $0.label == "Up next" }), robot.go(to: up, depth: robot.look()?.status?.depth ?? 0) != nil else {
+            robot.note("couldn’t reach Up next from \(link)")
+            return false
+        }
+        robot.press(.select)
+        return robot.wait(8, until: { !songs($0).isEmpty && $0.focus != nil }) != nil
+    }
+
+    @MainActor private func selectSleepTimer(_ robot: RemoteControl) -> Bool {
+        for _ in 0..<70 where robot.look()?.focus?.label.hasPrefix("Sleep timer") != true { robot.press(.down) }
+        if robot.look()?.focus?.label.hasPrefix("Sleep timer") == true { return true }
+        robot.note("couldn’t reach the sleep timer")
+        return false
+    }
+
+    /// The music stops after this track, though Autoplay is on and another device
+    /// clears the queue just before.
+    @MainActor func testSleepTimerStopsAutoplay() async {
+        let robot = RemoteControl("sleep timer")
+        for left in [25, 6, 2] {
+            guard await opensUpNext("album?id=144&title=Seasons", robot) else { continue }
+            await tell(#"{"type":"pause"}"#)
+            guard selectSleepTimer(robot) else { continue }
+            robot.press(.select)
+            sleep(1)
+            robot.pick("This track")
+            if robot.wait(4, until: { $0.focus?.label.contains("After this track") == true }) == nil { robot.note("the timer isn’t set: \(robot.look()?.focus?.label ?? "nothing")") }
+            let playing = robot.look()?.status?.title ?? ""
+            // The tracks are 120 seconds long.
+            await tell(#"{"type":"seek","position":\#(119 - left)}"#)
+            await tell(#"{"type":"play"}"#)
+            await tell(#"{"type":"clear_upcoming"}"#)
+            if robot.wait(Double(left + 8), until: { $0.status?.state != "playing" && $0.status?.state != "loading" }) == nil { robot.note("with \(left) seconds left, it didn’t stop after \(playing)") }
+            if let look = robot.wait(14, until: { $0.status?.state == "playing" }) { robot.note("with \(left) seconds left, music started again after the timer: \(look.status?.title ?? "")") }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// Music that's added meanwhile leaves the sleep timer's choices alone.
+    @MainActor func testAddsWhileChoosingTheTimer() async {
+        let robot = RemoteControl("timer choices")
+        guard await opensUpNext("album?id=144&title=Seasons", robot) else { return robot.finish() }
+        await tell(#"{"type":"pause"}"#)
+        guard selectSleepTimer(robot) else { return robot.finish() }
+        robot.press(.select)
+        sleep(1)
+        let before = robot.look()?.focus?.label
+        await addSome()
+        sleep(2)
+        if robot.look()?.focus?.label != before { robot.note("while choosing, the selection went from \(before ?? "nothing") to \(robot.look()?.focus?.label ?? "nothing")") }
+        robot.picture("timer choices after adding")
+        robot.pick("30 minutes")
+        sleep(1)
+        print("ROBOT-LOG timer choices: afterwards \(robot.look()?.focus?.label ?? "nothing") is selected")
+        robot.picture("timer chosen after adding")
+        guard selectSleepTimer(robot) else { return robot.finish() }
+        if robot.look()?.focus?.label.contains("30 min") != true { robot.note("the timer isn’t set: \(robot.look()?.focus?.label ?? "nothing")") }
+        await addSome()
+        sleep(2)
+        print("ROBOT-LOG timer choices: added with Sleep timer selected, and \(robot.look()?.focus?.label ?? "nothing") is selected")
+        if robot.look()?.focus == nil { robot.note("nothing is selected after adding") }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// Another device adds three tracks, which are ones that are in the queue.
+    @MainActor private func addSome() async {
+        guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/connect?token=demo-session")!),
+              let log = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let queue = log.compactMap({ ($0["state"] as? [String: Any])?["queue"] as? [[String: Any]] }).last(where: { $0.count > 3 }),
+              let command = try? JSONSerialization.data(withJSONObject: ["type": "add_to_queue", "tracks": Array(queue.prefix(3))]) else { return }
+        await tell(String(decoding: command, as: UTF8.self))
+    }
 }

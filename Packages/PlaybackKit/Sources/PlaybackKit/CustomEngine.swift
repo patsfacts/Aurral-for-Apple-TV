@@ -719,17 +719,16 @@ private final class RenderPump: @unchecked Sendable {
     /// Stopping now would cut off what's still on its way to the speakers. A last
     /// moment of silence says when that's been heard.
     private func finishOnceHeard() {
+        // By the time it's heard, the next song may have joined and look like the end.
+        let failure = failure
+        let place = failure == nil && renderer.isStarving ? position(at: framesScheduled)?.time ?? 0 : nil
         let silence = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!, frameCapacity: 64)!
         silence.frameLength = 64
         for channel in 0..<Int(silence.format.channelCount) { silence.floatChannelData![channel].update(repeating: 0, count: 64) }
         node.scheduleBuffer(silence, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             self?.queue.async {
                 guard let self, !self.isStopped else { return }
-                if self.failure == nil, self.renderer.isStarving {
-                    self.onStarved?(self.position(at: self.framesScheduled)?.time ?? 0)
-                } else {
-                    self.onDrained?(self.failure)
-                }
+                if let place { self.onStarved?(place) } else { self.onDrained?(failure) }
             }
         }
     }

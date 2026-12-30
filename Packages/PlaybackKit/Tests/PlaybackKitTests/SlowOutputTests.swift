@@ -43,11 +43,41 @@ struct SlowOutputTests {
         let took = (ended! - began!) / .seconds(1)
         #expect(took > 4.8 && took < 6, "it took \(took) seconds")
     }
+
+    /// It runs dry, and the rest and the next song both arrive before that's been heard.
+    @Test func doesntSkipTheRestWhenItArrivesInTime() async throws {
+        let door = try await Door(over: 30), node = LateNode(7)
+        let custom = CustomEngine(output: AudioOutput(), matchesSourceRate: { false }, node: node)
+        custom.isMuted = true
+        defer { custom.stop() }
+        var settings = AudioSettings(), advances = 0, failures = 0
+        settings.crossfade = 4
+        custom.apply(settings)
+        custom.onEvent = { event in
+            if case .advanced = event { advances += 1 }
+            if case .failed = event { failures += 1 }
+        }
+        custom.play(door.album()[2], at: 0, paused: false)
+        custom.setNext(door.album()[3])
+        while custom.currentTime < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        try await door.become("gone")
+        while !node.isEnding { try await Task.sleep(for: .milliseconds(20)) }
+        let place = custom.currentTime
+        try await door.become("ok")
+        #expect(place > 3 && place < 30, "it ran dry at \(place)")
+        // Longer than it takes to hear the end.
+        try await Task.sleep(for: .seconds(10))
+        #expect(advances == 0 && failures == 0, "it went on to the next song")
+        #expect(custom.currentTime > place + 1 && custom.currentTime < place + 5, "from \(place) to \(custom.currentTime)")
+    }
 }
 
 /// Says that something has been heard later than it really was.
 private final class LateNode: AVAudioPlayerNode, @unchecked Sendable {
     private let delay: Double
+    private let asked = Atomic(false)
+    /// It has asked when the last of the music will have been heard.
+    var isEnding: Bool { asked.load(ordering: .relaxed) }
 
     init(_ delay: Double) {
         self.delay = delay
@@ -55,6 +85,7 @@ private final class LateNode: AVAudioPlayerNode, @unchecked Sendable {
     }
 
     override func scheduleBuffer(_ buffer: AVAudioPCMBuffer, completionCallbackType type: AVAudioPlayerNodeCompletionCallbackType, completionHandler: AVAudioPlayerNodeCompletionHandler? = nil) {
+        if type == .dataPlayedBack { asked.store(true, ordering: .relaxed) }
         super.scheduleBuffer(buffer, completionCallbackType: type) { [delay] kind in
             guard type == .dataPlayedBack, delay > 0 else { completionHandler?(kind); return }
             DispatchQueue.global().asyncAfter(deadline: .now() + delay) { completionHandler?(kind) }

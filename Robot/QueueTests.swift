@@ -271,11 +271,6 @@ final class QueueTests: XCTestCase {
     /// instead of starting the last track over.
     @MainActor func testLeavesItToPlayAfterAnOutage() async {
         let robot = RemoteControl("press play")
-        struct Door: Decodable { let port: Int }
-        func door(_ port: Int, _ mode: String) async -> Int {
-            guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/door?token=demo-session&port=\(port)&mode=\(mode)")!) else { return 0 }
-            return (try? JSONDecoder().decode(Door.self, from: data).port) ?? 0
-        }
         let port = await door(0, "ok"), host = URL(string: RemoteControl.server)!.host()!
         defer { robot.finish() }
         guard port > 0, let last = await endsForWantOfMore("gone", robot, ["-robotServer", "http://\(host):\(port)", "-robotPatience", "8"], justBefore: { _ = await door(port, "gone") }) else { return robot.note("no door, or no end") }
@@ -296,6 +291,42 @@ final class QueueTests: XCTestCase {
         robot.press(.playPause)
         if robot.wait(12, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil { robot.note("after Play it’s \(robot.look()?.status?.state ?? "gone") on \(robot.look()?.status?.title ?? "nothing")") }
         await robot.reset()
+    }
+
+    /// Skips through the songs that are ready with the server gone, and has to wait after that.
+    @MainActor func testPlaysOnWithoutTheServer() async {
+        let robot = RemoteControl("no server")
+        defer { robot.finish() }
+        await robot.reset()
+        let port = await door(0, "ok")
+        robot.open("album?id=144&title=Seasons", ["-screensaverAfter", "0", "-robotServer", "http://\(URL(string: RemoteControl.server)!.host()!):\(port)"])
+        _ = robot.wait(10) { $0.focus?.label == "Play" }
+        robot.press(.select)
+        guard port > 0, var title = robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" })?.status?.title else { return robot.note("the album doesn’t play") }
+        // Time to get the next three, and their covers.
+        sleep(15)
+        _ = await door(port, "gone")
+        guard let next = robot.wait(8, until: { $0.buttons.contains { $0.label == "Next" } })?.buttons.first(where: { $0.label == "Next" }), robot.go(to: next, depth: robot.look()?.status?.depth ?? 0) != nil else { return robot.note("couldn’t reach Next") }
+        for song in 1...3 {
+            robot.press(.select)
+            guard let now = robot.wait(8, until: { $0.status?.state == "playing" && $0.status?.title != title }) else { return robot.note("song \(song) that should be ready: \(robot.look()?.status?.state ?? "gone"), \(robot.look()?.texts.filter { $0.contains("server") } ?? [])") }
+            title = now.status?.title ?? ""
+            sleep(2)
+            if let texts = robot.look()?.texts, texts.contains(where: { $0.contains("server") }) { robot.note("mentions the server while music plays: \(texts)") }
+            robot.picture("no server song \(song)")
+        }
+        robot.press(.select)
+        if robot.wait(12, until: { $0.texts.contains(tryingAgain) }) == nil { robot.note("doesn’t say it’s waiting for the server: \(robot.look()?.texts ?? [])") }
+        _ = await door(port, "ok")
+        if robot.wait(25, until: { $0.status?.state == "playing" && $0.status?.title != title && !$0.texts.contains(tryingAgain) }) == nil { robot.note("doesn’t go on once the server is back: \(robot.look()?.status?.state ?? "gone")") }
+        await robot.reset()
+    }
+
+    /// Another way to the pretend server, which can be shut. 0 opens one. Says which port it has.
+    @MainActor private func door(_ port: Int, _ mode: String) async -> Int {
+        struct Door: Decodable { let port: Int }
+        guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/door?token=demo-session&port=\(port)&mode=\(mode)")!) else { return 0 }
+        return (try? JSONDecoder().decode(Door.self, from: data).port) ?? 0
     }
 
     @MainActor private func radio(_ status: Int) async {

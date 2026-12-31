@@ -227,6 +227,8 @@ final class AppModel {
         let isOn = id == people.currentID
         let saving = isOn ? leave() : nil
         people.remove(id)
+        // It forgets the albums of whoever is gone.
+        defer { TVTopShelfContentProvider.topShelfContentDidChange() }
         keepPeople()
         if person.needsSignIn {
             LeftOff.forget(id)

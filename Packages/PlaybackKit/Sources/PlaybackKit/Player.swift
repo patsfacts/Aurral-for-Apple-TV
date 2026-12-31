@@ -49,12 +49,8 @@ public final class Player {
     }
     /// How many of the next songs the custom player keeps on this device, so the
     /// music plays on without the server. The next one always is.
-    public var songsReady: Int {
-        didSet {
-            guard songsReady != oldValue else { return }
-            defaults.set(songsReady, forKey: "songsReady")
-            if engineIsActive { lineUp() }
-        }
+    @ObservationIgnored public var songsReady = 3 {
+        didSet { if engineIsActive, songsReady != oldValue { lineUp() } }
     }
     /// The next one first.
     private var upcoming: [PlaybackItem] { stopsAfterTrack ? [] : queue.following(max(1, songsReady)) }
@@ -135,7 +131,6 @@ public final class Player {
         self.defaults = defaults
         engineKind = defaults.string(forKey: "engine").flatMap(EngineKind.init) ?? .custom
         matchesSourceRate = defaults.object(forKey: "matchesSourceRate") as? Bool ?? true
-        songsReady = defaults.object(forKey: "songsReady") as? Int ?? 3
         settings = defaults.data(forKey: "audioSettings").flatMap { try? JSONDecoder().decode(AudioSettings.self, from: $0) } ?? AudioSettings()
         output.onInterrupted = { [weak self] in
             guard let self, isPlaying else { return }

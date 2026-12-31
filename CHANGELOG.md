@@ -10,6 +10,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 31, 2026
 
+### Ready for when the server is away: `save/56-ready-songs`
+
+**Added:** the next three tracks are kept on the Apple TV, with their covers, so the music plays on when the server or Wi-Fi drops out. It used to be only the next one. They're fetched one at a time, after what you're hearing, and take 600 MB at most. This is for the custom player. Apple's player still streams each track as it plays.
+
+**Fixed:** the albums on the Home Screen no longer disappear when the server is off or slow. After 3 seconds without an answer, it shows the ones from last time. They're kept for each person apart, and deleted once somebody is removed from the TV.
+
 ### Music goes on after an outage: `save/55-after-an-outage`
 
 **Fixed:** when the server was away each time Autoplay asked for more music, the music stopped for good after the last track, even with the server back. Now it keeps asking, and you don't notice if the server is back in time. Radio and long lists had the same problem.

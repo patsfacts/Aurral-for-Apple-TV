@@ -15,7 +15,7 @@ NOTES = os.environ.get("NOTES")  # Where soak.py keeps what the app says, and wh
 TOKEN = "demo-session"
 # Whose session is whose. Each signs in with their name as the password.
 PEOPLE = {TOKEN: (1, os.environ.get("FIRST_NAME", "demo")), "alex-session": (2, "alex"), "jo.reed-session": (3, "jo.reed")}
-SLOWLY = {}              # Seconds to wait, as in /api/mock/slowly?cover=9&queue=3&fav-demo=14.
+SLOWLY = {}              # Seconds to wait, as in /api/mock/slowly?cover=9&queue=3&radio=5&fav-demo=14.
 HEARTS, STARS = [], {}   # What was liked and by whom, for /api/mock/hearts.
 ENDED = set()            # Sessions that are over, until the next sign-in or /mock/reset.
 SEEN = {}                # How often each session asked who it belongs to.
@@ -781,6 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                     if mbid(name, t) not in ADDED: start_download(mbid(name, t))
             return 200, plan
         if path == "/library/radio":
+            time.sleep(SLOWLY.get("radio", 0))
             picks = [q for q in all_songs() if q["id"] not in body.get("exclude", []) and q["id"] not in body.get("trackIds", [])]
             print("radio like", len(body.get("trackIds", [])), "tracks and", len(body.get("artists", [])), "artists", flush=True)
             return 200, {"tracks": random.sample(picks, min(8, len(picks)))}

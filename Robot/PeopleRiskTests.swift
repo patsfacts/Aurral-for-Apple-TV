@@ -423,4 +423,84 @@ final class PeopleRiskTests: XCTestCase {
         await robot.reset()
         robot.finish()
     }
+
+    /// From two people to nobody.
+    @MainActor func testRemovesEverybody() async {
+        let robot = RemoteControl("everybody")
+        await robot.reset()
+        robot.open("who", ["-robotPeople", "alex", "-screensaverAfter", "0"])
+        _ = robot.wait(8, until: isAsking)
+        robot.remote.press(.select, forDuration: 1.2)
+        sleep(1)
+        robot.pick("Remove from this TV")
+        sleep(2)
+        robot.pick("Remove")
+        if robot.wait(14, until: { $0.status?.place == "discover" && $0.focus != nil && !self.isAsking($0) }) == nil { robot.note("after removing demo, alex’s Discover doesn’t open") }
+        for _ in 0..<12 where robot.look()?.status?.isMenuOpen != true { robot.press(.left) }
+        robot.press(.down, 9)
+        robot.press(.select)
+        for _ in 0..<24 where robot.look()?.focus?.label.hasPrefix("alex") != true { robot.press(.down) }
+        if robot.look()?.focus?.label.contains("Sign out") != true { robot.note("alone, alex’s row says \(robot.look()?.focus?.label ?? "nothing")") }
+        robot.press(.select)
+        sleep(1)
+        robot.pick("Sign out")
+        if robot.wait(8, until: { $0.texts.contains("Sign in to your server") && !$0.texts.contains("Who’s listening?") }) == nil { robot.note("with nobody left: \(robot.look()?.texts.prefix(6) ?? [])") }
+        robot.picture("everybody gone")
+        let now = await ask("people")
+        if now["players"] as? [String] != [] { robot.note("the TV still shows up for \(now["players"] ?? "")") }
+        _ = await ask("people?begin=alex")
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// Opens Up next with Seasons on, and selects a row or button in it.
+    @MainActor private func select(_ target: String, with button: XCUIRemote.Button, _ robot: RemoteControl) -> Bool {
+        robot.open("play?id=144&title=Seasons|upnext", ["-screensaverAfter", "0"])
+        _ = robot.wait(12) { $0.status?.state == "playing" && $0.focus != nil && $0.status?.page == "panel" }
+        for _ in 0..<30 where robot.look()?.focus?.label.hasPrefix(target) != true { robot.press(button) }
+        if robot.look()?.focus?.label.hasPrefix(target) == true { return true }
+        robot.note("couldn’t reach \(target), only \(robot.look()?.focus?.label ?? "nothing")")
+        return false
+    }
+
+    @MainActor func testUndoWithClearSelected() async {
+        let robot = RemoteControl("undo on clear")
+        await robot.reset()
+        guard select("Clear Up next", with: .up, robot) else { return robot.finish() }
+        await tell(#"{"type":"clear_upcoming"}"#)
+        if robot.wait(5, until: { $0.focus?.label.hasPrefix("Sleep timer") == true }) == nil { robot.note("after the clear, \(robot.look()?.focus?.label ?? "nothing") is selected") }
+        let log = await ask("connect")["list"] as? [[String: Any]] ?? []
+        let undo = log.last { $0["undoToken"] is String }?["undoToken"] as? String ?? ""
+        await tell(#"{"type":"undo_clear","undoToken":"\#(undo)"}"#)
+        if robot.wait(5, until: { $0.focus?.label.hasPrefix("Clear Up next") == true }) == nil { robot.note("after the undo, \(robot.look()?.focus?.label ?? "nothing") is selected instead of Clear, as before") }
+        robot.picture("undo on clear")
+        robot.finish()
+    }
+
+    /// The timer runs out after the last song has ended, while Autoplay's answer is on its way.
+    @MainActor func testTimerRunsOutInTheGap() async {
+        let robot = RemoteControl("timer in the gap")
+        await robot.reset()
+        guard select("Sleep timer", with: .down, robot) else { return robot.finish() }
+        robot.press(.select)
+        sleep(1)
+        robot.pick("15 minutes")
+        let ends = Date.now + 15 * 60
+        guard robot.wait(4, until: { $0.focus?.label.contains("15 min") == true }) != nil else { robot.note("the timer isn’t set: \(robot.look()?.focus?.label ?? "nothing")"); return robot.finish() }
+        await tell(#"{"type":"set_autoplay","enabled":true}"#)
+        while ends.timeIntervalSinceNow > 32 { try? await Task.sleep(for: .seconds(2)) }
+        _ = await ask("slowly?radio=25")
+        // The song ends about 9 seconds before the timer, and the answer comes about 10 after it.
+        await tell(#"{"type":"seek","position":97}"#)
+        await tell(#"{"type":"clear_upcoming"}"#)
+        while ends.timeIntervalSinceNow > 4 { try? await Task.sleep(for: .milliseconds(500)) }
+        let before = robot.look()?.status?.state ?? "gone"
+        var states: [String] = []
+        for _ in 0..<50 { states.append(robot.look()?.status?.state ?? "gone"); try? await Task.sleep(for: .milliseconds(800)) }
+        print("ROBOT-LOG timer in the gap: \(before) 4 s before, then \(Set(states).sorted())")
+        if before != "idle" { robot.note("the song hadn’t ended yet: \(before)") }
+        if states.contains("playing") || states.contains("loading") { robot.note("music started after the timer ran out") }
+        await robot.reset()
+        robot.finish()
+    }
 }

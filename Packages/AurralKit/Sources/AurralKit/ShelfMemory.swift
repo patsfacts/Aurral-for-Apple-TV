@@ -72,10 +72,17 @@ public struct ShelfMemory: Sendable {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where !kept.contains(name) { try? FileManager.default.removeItem(at: root.appending(path: name)) }
     }
 
+    public struct Newest: Sendable {
+        public let rows: [Row]
+        public let isFresh: Bool
+        /// Still waiting for the server, after which it tells `late`.
+        public var rest: Task<Void, Never>?
+    }
+
     /// Asks the server, but shows what it was last time if the answer takes longer
     /// than `patience`. The answer goes to `late` when it comes, if it's any different.
-    public func newest(for person: String, patience: Duration, ask: @escaping @Sendable () async -> [Row]?, late: @escaping @Sendable ([Row]) async -> Void) async -> (rows: [Row], isFresh: Bool)? {
-        guard let before = rows(for: person), !before.isEmpty else { return await ask().map { ($0, true) } }
+    public func newest(for person: String, patience: Duration, ask: @escaping @Sendable () async -> [Row]?, late: @escaping @Sendable ([Row]) async -> Void) async -> Newest? {
+        guard let before = rows(for: person), !before.isEmpty else { return await ask().map { Newest(rows: $0, isFresh: true) } }
         let asking = Task { await ask() }
         let (answers, answer) = AsyncStream.makeStream(of: [Row]?.self)
         let clock = Task {
@@ -85,13 +92,13 @@ public struct ShelfMemory: Sendable {
         Task { answer.yield(await asking.value) }
         defer { clock.cancel() }
         for await rows in answers {
-            if let rows { return (rows, true) }
+            if let rows { return Newest(rows: rows, isFresh: true) }
             break
         }
-        Task {
+        let rest = Task {
             guard let rows = await asking.value, !rows.elementsEqual(before, by: { $0.looksLike($1) }) else { return }
             await late(rows)
         }
-        return (before, false)
+        return Newest(rows: before, isFresh: false, rest: rest)
     }
 }

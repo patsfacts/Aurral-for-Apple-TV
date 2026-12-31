@@ -30,8 +30,8 @@ import Testing
         #expect(memory.rows(for: "alex") == nil)
     }
 
-    @Test func showsLastTimeWhenTheServerIsOffOrSlow() async throws {
-        func newest(_ seconds: Double, _ answer: [ShelfMemory.Row]?, late: @escaping @Sendable ([ShelfMemory.Row]) -> Void = { _ in Issue.record("nothing new") }) async -> (rows: [ShelfMemory.Row], isFresh: Bool)? {
+    @Test func showsLastTimeWhenTheServerIsOffOrSlow() async {
+        func newest(_ seconds: Double, _ answer: [ShelfMemory.Row]?, late: @escaping @Sendable ([ShelfMemory.Row]) -> Void = { _ in Issue.record("nothing new") }) async -> ShelfMemory.Newest? {
             await memory.newest(for: "sam", patience: .seconds(0.2)) {
                 try? await Task.sleep(for: .seconds(seconds))
                 return answer
@@ -52,7 +52,7 @@ import Testing
         let news = Mutex<[ShelfMemory.Row]>([])
         let slow = await newest(0.4, row("3")) { rows in news.withLock { $0 = rows } }
         #expect(slow?.rows == row("1") && slow?.isFresh == false)
-        try await Task.sleep(for: .seconds(0.6))
+        await slow?.rest?.value
         #expect(news.withLock { $0 } == row("3"))
     }
 }

@@ -11,14 +11,25 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         let people = Keychain.load(), memory = memory
         memory.forget(allBut: people.list.map(\.id))
         guard let person = people.current, !person.needsSignIn else { return nil }
+        // Without this, tvOS stops the extension as soon as it has its rows, with
+        // covers still to be kept, or the server yet to answer.
+        let isDone = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Remembering the albums") { isExpired in
+            if !isExpired { isDone.wait() }
+        }
         let found = await memory.newest(for: person.id, patience: .seconds(3)) { await Self.ask(person) } late: { rows in
             await Self.remember(rows, person, memory)
             // Has the system ask for them again.
             TVTopShelfContentProvider.topShelfContentDidChange()
         }
-        guard let (rows, isFresh) = found else { return nil }
-        if isFresh { Task { await Self.remember(rows, person, memory) } }
-        let shelves = rows.map { row in
+        Task {
+            if let found, found.isFresh { await Self.remember(found.rows, person, memory) }
+            await found?.rest?.value
+            isDone.signal()
+        }
+        guard let found else { return nil }
+        let isFresh = found.isFresh
+        let shelves = found.rows.map { row in
             let shelf = TVTopShelfItemCollection(items: row.albums.map { item($0, person, isFresh: isFresh) })
             shelf.title = people.list.count > 1 ? "\(row.title) · \(person.name)" : row.title
             return shelf
@@ -36,12 +47,6 @@ final class TopShelfProvider: TVTopShelfContentProvider {
     }
 
     private static func remember(_ rows: [ShelfMemory.Row], _ person: Person, _ memory: ShelfMemory) async {
-        // Without this, tvOS stops the extension as soon as it has its rows.
-        let isDone = DispatchSemaphore(value: 0)
-        ProcessInfo.processInfo.performExpiringActivity(withReason: "Remembering the albums") { isExpired in
-            if !isExpired { isDone.wait() }
-        }
-        defer { isDone.signal() }
         await memory.remember(rows, for: person.id) { path in
             guard let url = person.client.sharedImageURL(path), let (data, answer) = try? await web.data(from: url),
                   (answer as? HTTPURLResponse)?.statusCode == 200 else { return nil }

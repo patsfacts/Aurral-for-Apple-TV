@@ -503,4 +503,163 @@ final class PeopleRiskTests: XCTestCase {
         await robot.reset()
         robot.finish()
     }
+
+    // MARK: Waiting for more songs
+
+    /// Up to the end of the last track, with the server refusing to give more.
+    @MainActor private func waitsForMore(_ what: String, _ robot: RemoteControl, _ more: [String] = []) async -> String? {
+        await robot.reset()
+        robot.open("play?id=1&title=Album", more + ["-screensaverAfter", "0"])
+        guard robot.wait(15, until: { $0.status?.state == "playing" }) != nil else { robot.note("\(what): doesn’t play"); return nil }
+        _ = await ask("radio?status=503")
+        for _ in 0..<2 { await tell(#"{"type":"next"}"#) }
+        await tell(#"{"type":"seek","position":54}"#)
+        guard robot.wait(20, until: { $0.status?.state == "idle" && $0.texts.contains("Can’t reach the server. Trying again…") }) != nil else { robot.note("\(what): isn’t trying again, but \(robot.look()?.status.map { "\($0)" } ?? "gone")"); return nil }
+        return robot.look()?.status?.title
+    }
+
+    /// Longer than the longest wait between two tries.
+    @MainActor private func staysQuiet(_ what: String, _ robot: RemoteControl) async {
+        _ = await ask("radio?status=0")
+        for _ in 0..<24 {
+            if let now = robot.look()?.status, now.state != "idle", now.state != "paused" { return robot.note("\(what): music started by itself, \(now.title)") }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Whoever comes next doesn’t get the music somebody else was waiting for.
+    @MainActor func testNobodyGetsMusicFromBefore() async {
+        let robot = RemoteControl("waiting, then")
+        if await waitsForMore("another person", robot, ["-robotPeople", "alex,jo.reed"]) != nil {
+            change(to: "alex", robot)
+            await staysQuiet("another person", robot)
+            if robot.look()?.texts.contains(where: { $0.contains("Can’t reach the server") }) == true { robot.note("alex reads that the server can’t be reached") }
+            change(to: "demo", robot)
+            await staysQuiet("back again", robot)
+            robot.picture("waiting back again")
+        }
+        if await waitsForMore("another device", robot) != nil {
+            await tell(#"{"type":"export_snapshot"}"#)
+            await staysQuiet("another device", robot)
+        }
+        // Something else is chosen, and goes on being what plays.
+        if await waitsForMore("something else", robot) != nil {
+            await tell(#"{"type":"previous"}"#)
+            guard let now = robot.wait(8, until: { $0.status?.state == "playing" })?.status else { robot.note("Previous doesn’t play the last track again"); return robot.finish() }
+            _ = await ask("radio?status=0")
+            sleep(11)
+            if robot.look()?.status?.title != now.title { robot.note("\(now.title) was cut off by \(robot.look()?.status?.title ?? "nothing")") }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// The last track ends with the app in the background.
+    @MainActor func testEndsInTheBackground() async {
+        let robot = RemoteControl("ends unseen")
+        await robot.reset()
+        robot.open("play?id=1&title=Album", ["-screensaverAfter", "0"])
+        _ = robot.wait(15) { $0.status?.state == "playing" }
+        _ = await ask("radio?status=503")
+        for _ in 0..<2 { await tell(#"{"type":"next"}"#) }
+        await tell(#"{"type":"seek","position":46}"#)
+        let last = robot.look()?.status?.title ?? ""
+        robot.press(.home)
+        sleep(22)
+        _ = await ask("radio?status=0")
+        sleep(10)
+        robot.app.activate()
+        _ = robot.app.wait(for: .runningForeground, timeout: 10)
+        sleep(2)
+        robot.picture("ends unseen")
+        await staysQuiet("back in the app", robot)
+        robot.press(.playPause)
+        if robot.wait(14, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil { robot.note("Play gives \(robot.look()?.status.map { "\($0)" } ?? "nothing")") }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// A list of more songs than the queue takes at once.
+    @MainActor func testALongListGoesOnAfterAnOutage() async {
+        let robot = RemoteControl("long list")
+        for ends in [false, true] {
+            await robot.reset()
+            // Shuffled, it takes a hundred at a time, and says which it has had.
+            robot.open("tracks", ["-screensaverAfter", "0"])
+            guard let page = robot.wait(10, until: { $0.focus != nil && $0.buttons.contains { $0.label == "Shuffle" } }), let start = page.buttons.first(where: { $0.label == "Shuffle" }), robot.go(to: start, depth: page.status?.depth ?? 0) != nil else { robot.note("couldn’t reach Shuffle"); continue }
+            robot.press(.select)
+            guard robot.wait(12, until: { $0.status?.state == "playing" }) != nil else { robot.note("the list doesn’t play"); continue }
+            _ = await ask("radio?status=503")
+            let next = #"{"type":"next"}"#.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+            for count in 1...(ends ? 130 : 95) {
+                _ = await ask("tell?command=\(next)")
+                try? await Task.sleep(for: .milliseconds(150))
+                if ends, count > 95, count % 4 == 0, robot.look()?.status?.state == "idle" { break }
+            }
+            sleep(3)
+            guard let before = robot.look()?.status else { robot.note("the app is gone"); continue }
+            print("ROBOT-LOG long list: \(ends ? "at its end" : "nearly there"), \(before)")
+            if ends, before.state != "idle" { robot.note("never got to the end: \(before)") }
+            if ends { robot.picture("long list ended") }
+            _ = await ask("radio?status=0")
+            if ends, robot.wait(16, until: { $0.status?.state == "playing" && $0.status?.title != before.title }) == nil { robot.note("ended, it’s \(robot.look()?.status.map { "\($0)" } ?? "gone") after the server came back"); continue }
+            if !ends { sleep(10) }
+            var titles: [String] = []
+            for _ in 0..<12 { titles.append(robot.look()?.status?.title ?? ""); await tell(#"{"type":"next"}"#) }
+            print("ROBOT-LOG long list goes on with \(titles)")
+            // It's still the list, and not Autoplay's few.
+            if Set(titles).count < 9 || robot.look()?.status?.state != "playing" { robot.note("\(ends ? "after the end" : "nearly there"): doesn’t go on: \(titles)") }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// It takes the question and never answers, so each try takes its time.
+    @MainActor func testASilentServer() async {
+        let robot = RemoteControl("silent")
+        await robot.reset()
+        let port = await ask("door?mode=ok")["port"] as? Int ?? 0
+        robot.open("play?id=1&title=Album", ["-screensaverAfter", "0", "-robotServer", "http://127.0.0.1:\(port)"])
+        guard robot.wait(15, until: { $0.status?.state == "playing" }) != nil else { robot.note("doesn’t play"); return robot.finish() }
+        _ = await ask("radio?status=503")
+        for _ in 0..<2 { await tell(#"{"type":"next"}"#) }
+        await tell(#"{"type":"seek","position":40}"#)
+        let last = robot.look()?.status?.title ?? ""
+        sleep(4)
+        _ = await ask("door?port=\(port)&mode=silent")
+        _ = await ask("radio?status=0")
+        guard robot.wait(35, until: { $0.status?.state == "idle" }) != nil else { robot.note("didn’t end: \(robot.look()?.status.map { "\($0)" } ?? "gone")"); return robot.finish() }
+        robot.picture("silent ended")
+        if robot.look()?.texts.contains("Can’t reach the server. Trying again…") != true { robot.note("doesn’t say it’s trying again: \(robot.look()?.texts ?? [])") }
+        sleep(20)
+        _ = await ask("door?port=\(port)&mode=ok")
+        let back = Date.now
+        if robot.wait(75, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil { robot.note("no music 75 seconds after the server came back") }
+        print("ROBOT-LOG silent: music \(Int(-back.timeIntervalSinceNow)) seconds after the server was back")
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// The real sleep timer, after the last track has ended.
+    @MainActor func testTimerRunsOutWhileWaiting() async {
+        let robot = RemoteControl("timer while waiting")
+        await robot.reset()
+        guard select("Sleep timer", with: .down, robot) else { return robot.finish() }
+        robot.press(.select)
+        sleep(1)
+        robot.pick("15 minutes")
+        let ends = Date.now + 15 * 60
+        guard robot.wait(4, until: { $0.focus?.label.contains("15 min") == true }) != nil else { robot.note("the timer isn’t set"); return robot.finish() }
+        while ends.timeIntervalSinceNow > 60 { try? await Task.sleep(for: .seconds(2)) }
+        _ = await ask("radio?status=503")
+        await tell(#"{"type":"clear_upcoming"}"#)
+        await tell(#"{"type":"seek","position":110}"#)
+        while ends.timeIntervalSinceNow > 5 { try? await Task.sleep(for: .milliseconds(500)) }
+        let before = robot.look()?.status?.state ?? "gone"
+        if before != "idle" { robot.note("the track hadn’t ended yet: \(before)") }
+        while ends.timeIntervalSinceNow > -3 { try? await Task.sleep(for: .milliseconds(500)) }
+        await staysQuiet("after the timer", robot)
+        await robot.reset()
+        robot.finish()
+    }
 }

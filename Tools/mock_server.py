@@ -946,6 +946,8 @@ class Handler(BaseHTTPRequestHandler):
         if body.get("favorite"):
             rows = [r for r in rows if f"song:song-key:{r['id']}" in STARRED]
         limit, skip = body.get("limit", 50), set(body.get("exclude") or [])
+        # The rest of a long list is more songs too.
+        if NO_RADIO[0] and (skip or body.get("offset")): return self.reply(NO_RADIO[0], {"error": "Not now"})
         if body.get("shuffle"):
             if ONLY: rows = [r for r in rows if str(r["libraryAlbumId"]) == ONLY]
             rows = [r for r in rows if r["id"] not in skip]
@@ -1275,6 +1277,9 @@ class DoorHandler(Handler):
         if self.mode.isdigit():
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             return self.reply(int(self.mode), {"error": "Not now"})
+        if self.mode == "silent":
+            self.close_connection = True
+            return time.sleep(60)
         super().do_POST()
 
     do_PUT = do_POST

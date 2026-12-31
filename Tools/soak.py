@@ -639,6 +639,7 @@ try:
             break
         if options.fades:
             listens()
+            app.measure()
             continue
         dice.choices([listens, fiddles, looks_around, loses_the_server, presses_buttons], [34, 16, 14, 24, 12])[0]()
         app.measure()

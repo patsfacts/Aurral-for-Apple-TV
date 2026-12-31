@@ -19,6 +19,7 @@ options.add_argument("--seed", type=int, default=int(time.time()) % 100000)
 options.add_argument("--plant", help="cause a problem on purpose: leak, crash, freeze, stop, skip, pile or count")
 options.add_argument("--quiet-only", action="store_true", help="only listening, with nothing done to the app")
 options.add_argument("--fades", action="store_true", help="only listening, a few minutes at a time, with a long crossfade")
+options.add_argument("--outages", action="store_true", help="little else than losing the server, so Autoplay often can't get more songs")
 options.add_argument("--robot", type=int, default=1, help="which simulator, so several can run at once")
 options.add_argument("--built", action="store_true", help="use what was built last time")
 options.add_argument("--over", type=float, default=6, help="how many seconds a whole song takes to arrive. At once, as from this Mac, hides what goes wrong on Wi-Fi")
@@ -334,7 +335,7 @@ SETTLED = None
 # What happens during the night.
 
 def listens():
-    minutes = dice.uniform(3, 6) if options.fades else dice.uniform(4, 25)
+    minutes = dice.uniform(3, 6) if options.fades or options.outages else dice.uniform(4, 25)
     sound = dice.choice(["engine=custom&crossfade=8&leveling=0&match=1", "engine=custom&crossfade=12&leveling=1&match=0"] if options.fades else ["engine=custom&crossfade=0&leveling=0&match=1", "engine=custom&crossfade=4&leveling=1&match=0", "engine=custom&crossfade=8&leveling=0&match=1", "engine=system&match=1"])
     app.link("sound?" + sound)
     note(f"listens for {minutes:.0f} minutes, with {sound.replace('&', ', ')}")
@@ -390,7 +391,8 @@ def loses_the_server():
     ask("/mock/door", port=DOOR, mode="ok", over=options.over)
     app.server_ok, app.server_back = True, time.time()
     app.watch(4)
-    if app.now.get("state") == "paused" and app.now.get("error"):
+    # Without a next song it's idle, and only has stopped trying once it says to press Play.
+    if app.now.get("error") and (app.now.get("state") == "paused" or "Press Play" in app.now["error"]):
         if seconds < 290:
             problem(f"gave up on the server after {seconds} seconds")
         note("it had stopped trying, so Play is pressed")
@@ -637,6 +639,11 @@ try:
         if options.quiet_only or options.plant:
             app.watch(END - time.time())
             break
+        if options.outages:
+            # Close together, so the queue runs down to its last song.
+            dice.choices([listens, loses_the_server], [15, 85])[0]()
+            app.measure()
+            continue
         if options.fades:
             listens()
             app.measure()

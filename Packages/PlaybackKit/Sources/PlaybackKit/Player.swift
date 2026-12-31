@@ -22,7 +22,9 @@ public final class Player {
     public private(set) var rates = RateMatch.unknown
     public private(set) var requestedRate: Double?
     public var routeName: String { route.name ?? "" }
-    public private(set) var errorMessage: String?
+    /// Once the music has ended for want of songs, that's what matters.
+    public var errorMessage: String? { isWaitingForMore ? supply?.message : problem }
+    private var problem: String?
 
     public private(set) var engineKind: EngineKind
     public private(set) var matchesSourceRate: Bool
@@ -48,7 +50,7 @@ public final class Player {
     private var upcoming: PlaybackItem? { stopsAfterTrack ? nil : queue.following }
 
     /// The last song ended or was skipped, and nobody asked for the music to stop.
-    @ObservationIgnored private var ranOut = false
+    private var ranOut = false
 
     /// Loads artwork for the system's Now Playing display.
     @ObservationIgnored public var artworkLoader: ((String) async -> CGImage?)?
@@ -59,6 +61,10 @@ public final class Player {
     @ObservationIgnored public var onPlayed: ((PlaybackItem) -> Void)?
     /// Fewer than ten songs are left, so a longer list can add more.
     @ObservationIgnored public var onRunningLow: (() -> Void)?
+    /// Play was pressed after the music ended for want of songs. Asks for more right away.
+    @ObservationIgnored public var onWantsMore: (() -> Void)?
+    /// What keeps new songs from coming, for whoever adds them to say.
+    public var supply: Supply?
 
     /// The server no longer accepts this session.
     @ObservationIgnored public var onSignedOut: (() -> Void)?
@@ -89,7 +95,7 @@ public final class Player {
     @ObservationIgnored private var resuming: Task<Void, Never>?
     /// How long to wait for the server before leaving it to the listener, and
     /// between tries. Changed for tests.
-    @ObservationIgnored public internal(set) var patience = Duration.seconds(300)
+    @ObservationIgnored public var patience = Duration.seconds(300)
     @ObservationIgnored var retryDelays = [1.0, 2, 4, 8]
 
     /// For tests, which shouldn't be heard.
@@ -136,6 +142,9 @@ public final class Player {
     public var currentTime: Double { state == .idle ? 0 : waitingPosition ?? engine?.currentTime ?? position }
     /// Where to carry on from, while nothing is loaded.
     private var waitingPosition: Double? { opening?.position ?? setback.flatMap { $0.isTrying ? nil : $0.position } }
+    /// The music ended only because no more songs could be had, so it goes on once
+    /// there are. Pausing or choosing something else ends that.
+    public var isWaitingForMore: Bool { ranOut && supply != nil }
     /// The engine has something to follow on from.
     private var engineIsActive: Bool { state != .idle && waitingPosition == nil }
 
@@ -205,7 +214,10 @@ public final class Player {
         guard current != nil else { return }
         pausedByInterruption = false
         // After the queue has ended there's nothing loaded to resume.
-        guard state != .idle else { return playCurrent() }
+        guard state != .idle else {
+            if isWaitingForMore, let onWantsMore { onWantsMore() } else { playCurrent() }
+            return
+        }
         wantsPause = false
         if let waitingPosition { return playCurrent(at: waitingPosition, isNew: false) }
         guard resuming == nil else { return }
@@ -240,6 +252,8 @@ public final class Player {
     /// Restarts the track, or goes back one when it has only just begun.
     public func previous() {
         failures = 0
+        // The one that ended, as Play asks for more.
+        if isWaitingForMore { return playCurrent() }
         if position < 3, queue.skipBack() { playCurrent() } else { seek(to: 0) }
     }
 
@@ -272,7 +286,7 @@ public final class Player {
 
     public func stop() {
         engine?.stop()
-        errorMessage = nil
+        problem = nil
         queue = PlayQueue()
         endReached()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -313,7 +327,7 @@ public final class Player {
         if isNew { startedSong() }
         if isRetry { setback?.isTrying = true } else {
             forgetSetback()
-            errorMessage = nil
+            problem = nil
         }
         wantsPause = paused
         position = seconds
@@ -373,11 +387,11 @@ public final class Player {
             if new == .playing { failures = 0 }
             if new != .loading, isReconnecting {
                 isReconnecting = false
-                errorMessage = nil
+                problem = nil
             }
         case .advanced:
             guard queue.advance() else { return }
-            errorMessage = nil
+            problem = nil
             position = 0
             forgetSetback()
             startedSong()
@@ -420,7 +434,7 @@ public final class Player {
         guard !wantsPause else { return waitForListener("Can’t reach the server. Press Play to try again.") }
         state = .loading
         isReconnecting = true
-        errorMessage = "Can’t reach the server. Trying again…"
+        problem = "Can’t reach the server. Trying again…"
         retry?.cancel()
         retry = Task { [weak self, tries = setback.tries, retryDelays] in
             try? await Task.sleep(for: .seconds(retryDelays[min(tries, retryDelays.count) - 1]))
@@ -445,7 +459,7 @@ public final class Player {
         opening?.start.cancel()
         isReconnecting = false
         setback?.isTrying = false
-        errorMessage = message
+        problem = message
         state = .paused
         hasAnnounced = false
         updateNowPlaying()
@@ -455,7 +469,7 @@ public final class Player {
         retry?.cancel()
         retry = nil
         setback = nil
-        if isReconnecting { errorMessage = nil }
+        if isReconnecting { problem = nil }
         isReconnecting = false
     }
 
@@ -469,7 +483,7 @@ public final class Player {
         } else {
             endReached()
         }
-        errorMessage = message
+        problem = message
     }
 
     /// By the time it's read, another song is on, so it says which one it's about.
@@ -530,7 +544,7 @@ public final class Player {
             if state == .playing {
                 listen()
                 // About a song that was skipped, and this one plays fine.
-                if errorMessage != nil, setback == nil, counter.heard >= 10 { errorMessage = nil }
+                if problem != nil, setback == nil, counter.heard >= 10 { problem = nil }
                 if let setback, position > setback.origin + 5 || position < setback.origin { forgetSetback() }
             }
             if opening == nil, source != engine.source { source = engine.source }

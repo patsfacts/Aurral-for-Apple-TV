@@ -39,6 +39,39 @@ struct RanOutTests {
         #expect(player.current?.title == "B" && player.queue.upNext.map(\.title) == ["C"])
     }
 
+    /// It ended for want of songs, so it says so, and Play asks for more.
+    @Test func waitsForMore() async throws {
+        let (player, songs) = try await playToTheEnd(.custom)
+        defer { player.stop() }
+        var asked = 0
+        player.onWantsMore = { asked += 1 }
+        #expect(player.errorMessage == nil && !player.isWaitingForMore)
+        player.supply = .asking
+        #expect(player.isWaitingForMore && player.errorMessage == "Can’t reach the server. Trying again…")
+        player.supply = .gaveUp
+        #expect(player.errorMessage == "Can’t reach the server. Press Play to try again.")
+        player.supply = .reached
+        #expect(player.errorMessage == nil)
+        player.togglePlayPause()
+        #expect(asked == 1 && player.state == .idle)
+        // The one that ended can still be heard again.
+        player.previous()
+        try await wait { player.state == .playing && player.current?.title == "A" }
+        // Nobody needs to know while there's music.
+        #expect(!player.isWaitingForMore && player.errorMessage == nil && asked == 1)
+        player.seek(to: 10.5)
+        try await wait { player.state == .idle }
+        player.supply = .asking
+        #expect(player.isWaitingForMore)
+        // As the sleep timer does, and moving the music to another device.
+        player.pause()
+        #expect(!player.isWaitingForMore && player.errorMessage == nil)
+        player.append([songs[1]], carryingOn: true)
+        #expect(player.state == .idle)
+        player.resume()
+        #expect(asked == 1)
+    }
+
     /// Only when that's what they're for, and not once the music was to stop.
     @Test func staysQuiet() async throws {
         let (player, songs) = try await playToTheEnd(.custom)

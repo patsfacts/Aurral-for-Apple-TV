@@ -113,6 +113,7 @@ final class Connect {
     private func handle(_ event: ConnectEvent) {
         switch event {
         case .connected:
+            model.serverAnswered()
             published = Published()
             socket?.introduce(output: outputLabel)
             publish(includingQueue: true)

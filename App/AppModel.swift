@@ -65,7 +65,10 @@ final class AppModel {
     var isAutoplayOn = AppModel.autoplaySetting {
         didSet {
             UserDefaults.standard.set(isAutoplayOn, forKey: "autoplay")
-            if isAutoplayOn { extendQueue() } else { player.removeAutoplay() }
+            guard !isAutoplayOn else { return extendQueue() }
+            player.removeAutoplay()
+            // A radio or a long list goes on without it.
+            if station == nil, source == nil { stopAsking() }
         }
     }
 
@@ -101,10 +104,12 @@ final class AppModel {
             return true
         }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
+        player.onWantsMore = { [weak self] in self?.askForMore() }
         sessionChanged()
         askIfNobodyIsOn()
         #if DEBUG
         if robot != nil { Robot.watch(self) }
+        if let seconds = UserDefaults.standard.string(forKey: "robotPatience").flatMap(Double.init) { player.patience = .seconds(seconds) }
         #endif
     }
 
@@ -290,6 +295,7 @@ final class AppModel {
 
     func wentAway() {
         isAway = true
+        leaveItToTheListener()
         UserDefaults.standard.set(Date.now, forKey: "leftAt")
     }
 
@@ -297,6 +303,8 @@ final class AppModel {
         refreshAbilities()
         renewSessions()
         guard isAway else { return }
+        // The last song can have ended while the app was away.
+        leaveItToTheListener()
         isAway = false
         let left = UserDefaults.standard.object(forKey: "leftAt") as? Date, away = left.map { -$0.timeIntervalSinceNow }
         UserDefaults.standard.removeObject(forKey: "leftAt")
@@ -401,6 +409,7 @@ final class AppModel {
             let result = try await request(client)
             // Whoever asked is no longer on, and nobody else gets the answer.
             guard session == self.session else { throw CancellationError() }
+            serverAnswered()
             return result
         } catch AurralError.sessionExpired {
             sessionEnded(session)
@@ -588,8 +597,7 @@ final class AppModel {
 
     /// Something else decides what's in the queue now.
     func forgetSource() {
-        extending?.cancel()
-        extending = nil
+        stopAsking()
         source = nil
         station = nil
         isAuditioning = false
@@ -611,9 +619,38 @@ final class AppModel {
         play(songs, then: source)
     }
 
-    private func extendQueue() {
+    private func extendQueue(carryingOn: Bool? = nil) {
         guard extending == nil else { return }
-        if station != nil { extendFromStation() } else if source != nil { extendFromSource() } else { autoplay() }
+        let carriesOn = carryingOn ?? (player.state != .idle)
+        if station != nil { extendFromStation(carriesOn) } else if source != nil { extendFromSource(carriesOn) } else { autoplay(carryingOn: carriesOn) }
+    }
+
+    // MARK: When there are no more songs
+
+    private func stopAsking() {
+        extending?.cancel()
+        extending = nil
+        player.supply = nil
+    }
+
+    /// Play, after the music ended for want of songs.
+    private func askForMore() {
+        stopAsking()
+        extendQueue(carryingOn: true)
+        // Nothing to ask for, such as with Repeat on since.
+        if extending == nil { player.resume() } else { player.supply = .asking }
+    }
+
+    /// Music that starts by itself would surprise somebody who left. Play still asks.
+    private func leaveItToTheListener() {
+        guard player.isWaitingForMore, player.supply == .asking else { return }
+        stopAsking()
+        player.supply = .gaveUp
+    }
+
+    /// So it's no longer true that the server can't be reached.
+    func serverAnswered() {
+        if player.supply == .gaveUp { player.supply = .reached }
     }
 
     /// Plays `first`, then music like the seed.
@@ -628,9 +665,8 @@ final class AppModel {
         if connect.remote == nil { station = seed }
     }
 
-    private func extendFromStation() {
+    private func extendFromStation(_ carriesOn: Bool) {
         guard let station else { return }
-        let carriesOn = player.state != .idle
         extending = Task {
             let songs = await keepAsking {
                 let queued = player.queue.items.compactMap { song(for: $0)?.trackID }
@@ -647,9 +683,8 @@ final class AppModel {
         }
     }
 
-    private func extendFromSource() {
+    private func extendFromSource(_ carriesOn: Bool) {
         guard var source else { return }
-        let carriesOn = player.state != .idle
         extending = Task {
             let songs = await keepAsking { try await fetch(&source) }
             guard !Task.isCancelled, let client else { return }
@@ -664,18 +699,38 @@ final class AppModel {
 
     /// Asks for more songs until there's an answer, as the last one in the queue has
     /// no next that could ask again. After the music has ended, it goes on for as
-    /// long as the player waits for a song. Nil when it's given up.
+    /// long as the player waits for a song, and only while the app is on screen.
     private func keepAsking(_ ask: () async throws -> [Song]) async -> [Song]? {
         var tries = 0, endedAt: ContinuousClock.Instant?
         while !Task.isCancelled {
-            do { return try await ask() } catch let error as AurralError where error.isOutage || error.isHiccup && tries < 3 {
+            let delay: Double
+            do {
+                let songs = try await ask()
+                guard !Task.isCancelled else { return nil }
+                // Whoever left the app meanwhile doesn't expect music.
+                player.supply = isAway && player.isWaitingForMore ? .gaveUp : nil
+                return player.supply == nil ? songs : nil
+            } catch let error as AurralError where error.isOutage || error.isHiccup {
                 tries += 1
-            } catch { return nil }
-            try? await Task.sleep(for: .seconds([1, 2, 4, 8][min(tries, 4) - 1]))
+                // An answer that keeps being wrong isn't worth asking for as often.
+                delay = error.isHiccup && tries > 4 ? 30 : [1, 2, 4, 8][min(tries, 4) - 1]
+            } catch {
+                if !Task.isCancelled { player.supply = nil }
+                return nil
+            }
+            guard !Task.isCancelled else { return nil }
+            player.supply = .asking
+            let next = ContinuousClock.now + .seconds(delay)
             // Nobody needs more while it's paused.
-            while player.state == .paused, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
-            endedAt = player.state == .idle ? endedAt ?? .now : nil
-            if let endedAt, ContinuousClock.now - endedAt > player.patience { return nil }
+            while ContinuousClock.now < next || player.state == .paused {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return nil }
+                endedAt = player.isWaitingForMore ? endedAt ?? .now : nil
+                if let endedAt, isAway || ContinuousClock.now - endedAt > player.patience {
+                    player.supply = .gaveUp
+                    return nil
+                }
+            }
         }
         return nil
     }

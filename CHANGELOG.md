@@ -12,7 +12,11 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ### Music goes on after an outage: `save/55-after-an-outage`
 
-**Fixed:** when the server was away each time Autoplay asked for more music, the music stopped for good after the last track, even with the server back. Now it keeps asking, and you don't notice if the server is back in time. If the last track has already ended, the music starts again by itself within 5 minutes. Radio and long lists had the same problem.
+**Fixed:** when the server was away each time Autoplay asked for more music, the music stopped for good after the last track, even with the server back. Now it keeps asking, and you don't notice if the server is back in time. Radio and long lists had the same problem.
+
+If the last track has already ended, Now Playing says "Can’t reach the server. Trying again…", and the music starts by itself once the server is back. After 5 minutes it says "Press Play to try again", and leaves it to you. Play then asks for new music, instead of starting the last track over. Previous still does that.
+
+Music never starts by itself after the sleep timer has run out, or after you've left the app, switched to somebody else or moved the music to another device.
 
 **Changed:** two more messages name the track: Aurral couldn’t find “Teardrop”, and The server couldn’t send “Teardrop” (403).
 

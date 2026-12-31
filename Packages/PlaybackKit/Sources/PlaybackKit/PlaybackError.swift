@@ -14,6 +14,21 @@ public enum PlaybackError: Error, LocalizedError, Equatable {
     }
 }
 
+/// Why there's no more music to follow on.
+public enum Supply {
+    case asking, gaveUp
+    /// The server is back, but nobody has pressed Play.
+    case reached
+
+    var message: String? {
+        switch self {
+        case .asking: "Can’t reach the server. Trying again…"
+        case .gaveUp: "Can’t reach the server. Press Play to try again."
+        case .reached: nil
+        }
+    }
+}
+
 /// What a failure says about whether trying again could help.
 enum Trouble: Equatable {
     /// The server can't be reached, or says it's not ready. Worth waiting for.

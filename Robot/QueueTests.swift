@@ -217,6 +217,87 @@ final class QueueTests: XCTestCase {
         robot.finish()
     }
 
+    private var tryingAgain: String { "Can’t reach the server. Trying again…" }
+    private var pressPlay: String { "Can’t reach the server. Press Play to try again." }
+
+    /// Plays the last track of an album to its end, with no more to be had. Says which it was.
+    @MainActor private func endsForWantOfMore(_ what: String, _ robot: RemoteControl, _ more: [String] = [], justBefore: () async -> Void = {}) async -> String? {
+        await robot.reset()
+        robot.open("album?id=1&title=Album", ["-screensaverAfter", "0"] + more)
+        _ = robot.wait(10) { $0.focus?.label == "Play" }
+        robot.press(.select)
+        guard robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" }) != nil else { robot.note("\(what): doesn’t play"); return nil }
+        await radio(503)
+        for _ in 0..<2 { await tell(#"{"type":"next"}"#) }
+        await tell(#"{"type":"seek","position":50}"#)
+        guard let playing = robot.wait(5, until: { $0.status?.state == "playing" && $0.focus != nil }), let last = playing.status?.title else { robot.note("\(what): no last track"); return nil }
+        if playing.texts.contains(tryingAgain) { robot.note("\(what): says it can’t reach the server while there’s music") }
+        await justBefore()
+        guard let ended = robot.wait(20, until: { $0.status?.state == "idle" && $0.texts.contains(tryingAgain) }) else { robot.note("\(what): doesn’t say it’s trying again: \(robot.look()?.texts ?? [])"); return nil }
+        // Pause has become Play by then, in the same place.
+        if ended.focus?.frame.midX != playing.focus?.frame.midX { robot.note("\(what): the selection went from \(playing.focus?.label ?? "nothing") to \(ended.focus?.label ?? "nothing")") }
+        return last
+    }
+
+    /// Nobody expects music any more, so none starts, even with the server back.
+    @MainActor func testStaysQuietAfterAnOutage() async {
+        let robot = RemoteControl("quiet")
+        for what in ["paused", "Autoplay off", "Home Screen"] {
+            guard let last = await endsForWantOfMore(what, robot) else { continue }
+            switch what {
+            // As the sleep timer does, and moving the music to another device.
+            case "paused": await tell(#"{"type":"pause"}"#)
+            case "Autoplay off": await tell(#"{"type":"set_autoplay","enabled":false}"#)
+            default:
+                robot.press(.home)
+                sleep(3)
+                robot.app.activate()
+                _ = robot.app.wait(for: .runningForeground, timeout: 10)
+            }
+            // On the way back it reaches the server, so then the message goes too.
+            if robot.wait(8, until: { !$0.texts.contains(tryingAgain) && !$0.texts.contains(pressPlay) && $0.status != nil }) == nil { robot.note("\(what): still says \(robot.look()?.texts.filter { $0.contains("server") } ?? [])") }
+            await radio(0)
+            sleep(11)
+            if let now = robot.look()?.status, now.state != "idle" { robot.note("\(what): music started by itself, \(now.title)") }
+            guard what == "Home Screen" else { continue }
+            robot.press(.playPause)
+            if robot.wait(12, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil { robot.note("\(what): after Play it’s \(robot.look()?.status?.state ?? "gone") on \(robot.look()?.status?.title ?? "nothing")") }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
+    /// With the server gone for longer, it leaves it to Play, which asks again
+    /// instead of starting the last track over.
+    @MainActor func testLeavesItToPlayAfterAnOutage() async {
+        let robot = RemoteControl("press play")
+        struct Door: Decodable { let port: Int }
+        func door(_ port: Int, _ mode: String) async -> Int {
+            guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/door?token=demo-session&port=\(port)&mode=\(mode)")!) else { return 0 }
+            return (try? JSONDecoder().decode(Door.self, from: data).port) ?? 0
+        }
+        let port = await door(0, "ok"), host = URL(string: RemoteControl.server)!.host()!
+        defer { robot.finish() }
+        guard port > 0, let last = await endsForWantOfMore("gone", robot, ["-robotServer", "http://\(host):\(port)", "-robotPatience", "8"], justBefore: { _ = await door(port, "gone") }) else { return robot.note("no door, or no end") }
+        robot.picture("press play trying")
+        let before = robot.look()?.focus?.label
+        guard let gaveUp = robot.wait(20, until: { $0.texts.contains(pressPlay) }) else { return robot.note("never leaves it to Play: \(robot.look()?.texts ?? [])") }
+        if gaveUp.focus?.label != before { robot.note("the selection went from \(before ?? "nothing") to \(gaveUp.focus?.label ?? "nothing")") }
+        robot.picture("press play gave up")
+        robot.press(.playPause)
+        if robot.wait(4, until: { $0.status?.state == "idle" && $0.texts.contains(tryingAgain) }) == nil { robot.note("Play doesn’t try again: \(robot.look()?.status?.state ?? "gone"), \(robot.look()?.texts ?? [])") }
+        guard robot.wait(20, until: { $0.texts.contains(pressPlay) }) != nil else { return robot.note("doesn’t give up again") }
+        // The server is back, which takes the message away, but starts nothing.
+        _ = await door(port, "ok")
+        await radio(0)
+        if robot.wait(35, until: { !$0.texts.contains(pressPlay) }) == nil { robot.note("still says it can’t reach the server") }
+        sleep(5)
+        if robot.look()?.status?.state != "idle" { robot.note("music started by itself") }
+        robot.press(.playPause)
+        if robot.wait(12, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil { robot.note("after Play it’s \(robot.look()?.status?.state ?? "gone") on \(robot.look()?.status?.title ?? "nothing")") }
+        await robot.reset()
+    }
+
     @MainActor private func radio(_ status: Int) async {
         _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/radio?token=demo-session&status=\(status)")!)
     }

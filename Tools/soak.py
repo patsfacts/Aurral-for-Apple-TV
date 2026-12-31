@@ -18,8 +18,10 @@ options.add_argument("hours", type=float)
 options.add_argument("--seed", type=int, default=int(time.time()) % 100000)
 options.add_argument("--plant", help="cause a problem on purpose: leak, crash, freeze, stop, skip, pile or count")
 options.add_argument("--quiet-only", action="store_true", help="only listening, with nothing done to the app")
+options.add_argument("--fades", action="store_true", help="only listening, a few minutes at a time, with a long crossfade")
 options.add_argument("--robot", type=int, default=1, help="which simulator, so several can run at once")
 options.add_argument("--built", action="store_true", help="use what was built last time")
+options.add_argument("--over", type=float, default=6, help="how many seconds a whole song takes to arrive. At once, as from this Mac, hides what goes wrong on Wi-Fi")
 options.add_argument("--tv", help="a real Apple TV, by name, instead of a simulator. See tv_copy.sh")
 options = options.parse_args()
 SERVER = 3929 + 2 * options.robot
@@ -332,8 +334,8 @@ SETTLED = None
 # What happens during the night.
 
 def listens():
-    minutes = dice.uniform(4, 25)
-    sound = dice.choice(["engine=custom&crossfade=0&leveling=0&match=1", "engine=custom&crossfade=4&leveling=1&match=0", "engine=custom&crossfade=8&leveling=0&match=1", "engine=system&match=1"])
+    minutes = dice.uniform(3, 6) if options.fades else dice.uniform(4, 25)
+    sound = dice.choice(["engine=custom&crossfade=8&leveling=0&match=1", "engine=custom&crossfade=12&leveling=1&match=0"] if options.fades else ["engine=custom&crossfade=0&leveling=0&match=1", "engine=custom&crossfade=4&leveling=1&match=0", "engine=custom&crossfade=8&leveling=0&match=1", "engine=system&match=1"])
     app.link("sound?" + sound)
     note(f"listens for {minutes:.0f} minutes, with {sound.replace('&', ', ')}")
     app.play()
@@ -379,11 +381,13 @@ def loses_the_server():
     seconds = dice.choice([2, 5, 15, 40, 90, 200] + ([600] if options.hours > 1 else []))
     app.watch(20)
     before = app.now
+    # A message about an earlier song can still be there, and says nothing about now.
+    old = before.get("error")
     note(f"the server is {mode} for {seconds} seconds")
     app.server_ok = mode == "slow"
-    ask("/mock/door", port=DOOR, mode=mode)
+    ask("/mock/door", port=DOOR, mode=mode, over=options.over)
     app.watch(seconds)
-    ask("/mock/door", port=DOOR, mode="ok")
+    ask("/mock/door", port=DOOR, mode="ok", over=options.over)
     app.server_ok, app.server_back = True, time.time()
     app.watch(4)
     if app.now.get("state") == "paused" and app.now.get("error"):
@@ -394,7 +398,7 @@ def loses_the_server():
         app.watch(45, until=lambda _: ask("/mock/heard")["players"] > 0, past_the_end=True)
         app.tell(type="play")
     # Waiting on a request that was never answered can take a while.
-    if not app.watch(50, until=lambda beat: beat.get("state") == "playing" and not beat.get("waiting") and not beat.get("error"), past_the_end=True):
+    if not app.watch(50, until=lambda beat: beat.get("state") == "playing" and not beat.get("waiting") and beat.get("error") in (None, "", old), past_the_end=True):
         problem(f"no music 50 seconds after the server came back ({mode}, {seconds} seconds). It was playing “{before.get('title')}”, now “{app.now.get('title')}”: {app.now.get('state')} {app.now.get('error')}")
         app.play()
     else:
@@ -440,7 +444,7 @@ def loses_its_session():
     # Songs already here play to their end first.
     if not app.watch(240, until=lambda beat: not beat.get("signedIn", True), past_the_end=True):
         problem("didn’t go to sign-in when the session ended")
-    ask("/mock/door", port=DOOR, mode="ok")
+    ask("/mock/door", port=DOOR, mode="ok", over=options.over)
     app.server_ok, app.server_back = True, time.time()
 
 
@@ -495,7 +499,7 @@ def set_up():
     helpers.append(server)
     for _ in range(40):
         try:
-            ask("/mock/door", port=DOOR, mode="ok")
+            ask("/mock/door", port=DOOR, mode="ok", over=options.over)
             break
         except OSError:
             time.sleep(0.25)
@@ -633,6 +637,9 @@ try:
         if options.quiet_only or options.plant:
             app.watch(END - time.time())
             break
+        if options.fades:
+            listens()
+            continue
         dice.choices([listens, fiddles, looks_around, loses_the_server, presses_buttons], [34, 16, 14, 24, 12])[0]()
         app.measure()
     # The plays that were waiting get their chance.

@@ -29,6 +29,9 @@ final class CustomEngine: PlaybackEngine {
     private var nextFile: SongDownload?
     private var loading: Task<Void, Never>?
     private var loadingNext: Task<Void, Never>?
+    /// What follows after `next`, and what loads it.
+    private var ahead: [PlaybackItem] = []
+    private var loadingAhead: Task<Void, Never>?
     /// Keeps the rest of the current song coming.
     private var loadingRest: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
@@ -93,6 +96,43 @@ final class CustomEngine: PlaybackEngine {
         isPaused = paused
         onEvent?(.state(.loading))
         load(item, at: seconds)
+        // What it was busy with has made way.
+        loadAhead()
+    }
+
+    func setAhead(_ items: [PlaybackItem]) {
+        guard items != ahead else { return }
+        ahead = items
+        keepFiles()
+        loadAhead()
+    }
+
+    /// One at a time, once what's playing and what's next are here. If the server
+    /// is away, there's all the time until they're needed.
+    private func loadAhead() {
+        loadingAhead?.cancel()
+        guard !ahead.isEmpty else { return }
+        loadingAhead = Task { [files, ahead] in
+            var room = TrackFileStore.room
+            for item in ahead where item.mediaKey != current?.mediaKey && item.mediaKey != next?.mediaKey {
+                while !Task.isCancelled {
+                    guard currentFile?.isFinished == true, next == nil || nextFile != nil else {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        continue
+                    }
+                    do {
+                        // Without this one, those after it are no use.
+                        guard let size = try await files.keepReady(item, within: room) else { return }
+                        room -= size
+                        break
+                    } catch {
+                        // Playing it will fail again, and report the error then.
+                        guard !Task.isCancelled, [.away, .hiccup].contains(Trouble(error)) else { break }
+                        try? await Task.sleep(for: .seconds(5))
+                    }
+                }
+            }
+        }
     }
 
     func setNext(_ item: PlaybackItem?) {
@@ -178,6 +218,8 @@ final class CustomEngine: PlaybackEngine {
     }
 
     func stop() {
+        loadingAhead?.cancel()
+        ahead = []
         cancelNext()
         halt()
         engine.stop()
@@ -602,9 +644,12 @@ final class CustomEngine: PlaybackEngine {
     }
 
     private func keepFiles() {
-        let keys = Set([current?.mediaKey, next?.mediaKey].compactMap { $0 })
-        cleanups += 1
-        Task { [files, cleanups] in await files.keepOnly(keys, order: cleanups) }
+        // Not until whoever is changing things is done, or a song that's still wanted would go.
+        Task { [files] in
+            let keys = Set(([current, next] + ahead).compactMap { $0?.mediaKey })
+            cleanups += 1
+            await files.keepOnly(keys, order: cleanups)
+        }
     }
 }
 

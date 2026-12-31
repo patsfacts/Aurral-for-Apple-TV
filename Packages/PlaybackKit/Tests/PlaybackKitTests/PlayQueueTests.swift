@@ -32,6 +32,21 @@ private func items(_ count: Int) -> [PlaybackItem] {
         #expect(queue.current?.title == "1")
     }
 
+    @Test func knowsWhatFollows() {
+        var queue = PlayQueue()
+        #expect(queue.following(3).isEmpty)
+        queue.replace(with: items(4), startingAt: 1)
+        #expect(queue.following(1) == [queue.items[2]] && queue.following(5) == Array(queue.items[2...3]))
+        queue.repeatMode = .all
+        #expect(queue.following(3) == [queue.items[2], queue.items[3], queue.items[0]] && queue.following(9).count == 4)
+        queue.repeatMode = .one
+        #expect(queue.following(3) == [queue.items[1]])
+        for mode in RepeatMode.allCases {
+            queue.repeatMode = mode
+            #expect(queue.following(1).first == queue.following)
+        }
+    }
+
     @Test func repeatOneHoldsUntilSkipped() {
         var queue = PlayQueue()
         queue.replace(with: items(3))

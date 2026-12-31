@@ -29,6 +29,8 @@ protocol PlaybackEngine: AnyObject {
     func play(_ item: PlaybackItem, at seconds: Double, paused: Bool)
     /// Lines up what follows without a gap. Replaces any earlier choice.
     func setNext(_ item: PlaybackItem?)
+    /// What follows after that, to have ready in case the server goes away.
+    func setAhead(_ items: [PlaybackItem])
     func pause()
     func resume()
     func seek(to seconds: Double)
@@ -39,4 +41,5 @@ protocol PlaybackEngine: AnyObject {
 
 extension PlaybackEngine {
     func apply(_ settings: AudioSettings) {}
+    func setAhead(_ items: [PlaybackItem]) {}
 }

@@ -99,6 +99,14 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         }
     }
 
+    /// Makes way for a while. `start` carries on from here.
+    func hold() {
+        condition.withLock {
+            task?.cancel()
+            task = nil
+        }
+    }
+
     /// For good. A whole file can still be read by whoever has it, such as a song that's fading out.
     func drop() {
         change {

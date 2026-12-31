@@ -35,6 +35,15 @@ public struct PlayQueue: Equatable, Sendable {
         return repeatMode == .all ? items.first : nil
     }
 
+    /// What plays after the current item, up to `count` of them.
+    func following(_ count: Int) -> [PlaybackItem] {
+        guard repeatMode == .off else {
+            guard repeatMode == .all else { return current.map { [$0] } ?? [] }
+            return Array((items.dropFirst(index + 1) + items.prefix(index + 1)).prefix(count))
+        }
+        return Array(upNext.prefix(count))
+    }
+
     public mutating func replace(with newItems: [PlaybackItem], startingAt start: Int = 0, shuffled: Bool = false) {
         originalOrder = newItems
         items = newItems

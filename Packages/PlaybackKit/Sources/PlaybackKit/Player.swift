@@ -45,9 +45,26 @@ public final class Player {
 
     /// Stops when this track ends, with the next one ready.
     public var stopsAfterTrack = false {
-        didSet { if engineIsActive, stopsAfterTrack != oldValue { engine?.setNext(upcoming) } }
+        didSet { if engineIsActive, stopsAfterTrack != oldValue { lineUp() } }
     }
-    private var upcoming: PlaybackItem? { stopsAfterTrack ? nil : queue.following }
+    /// How many of the next songs the custom player keeps on this device, so the
+    /// music plays on without the server. The next one always is.
+    public var songsReady: Int {
+        didSet {
+            guard songsReady != oldValue else { return }
+            defaults.set(songsReady, forKey: "songsReady")
+            if engineIsActive { lineUp() }
+        }
+    }
+    /// The next one first.
+    private var upcoming: [PlaybackItem] { stopsAfterTrack ? [] : queue.following(max(1, songsReady)) }
+
+    private func lineUp() {
+        let songs = upcoming
+        engine?.setNext(songs.first)
+        engine?.setAhead(Array(songs.dropFirst()))
+        onComingUp?(songs)
+    }
 
     /// The last song ended or was skipped, and nobody asked for the music to stop.
     private var ranOut = false
@@ -61,6 +78,8 @@ public final class Player {
     @ObservationIgnored public var onPlayed: ((PlaybackItem) -> Void)?
     /// Fewer than ten songs are left, so a longer list can add more.
     @ObservationIgnored public var onRunningLow: (() -> Void)?
+    /// These play next, in case there's more to have ready for them than the file.
+    @ObservationIgnored public var onComingUp: (([PlaybackItem]) -> Void)?
     /// Play was pressed after the music ended for want of songs. Asks for more right away.
     @ObservationIgnored public var onWantsMore: (() -> Void)?
     /// What keeps new songs from coming, for whoever adds them to say.
@@ -116,6 +135,7 @@ public final class Player {
         self.defaults = defaults
         engineKind = defaults.string(forKey: "engine").flatMap(EngineKind.init) ?? .custom
         matchesSourceRate = defaults.object(forKey: "matchesSourceRate") as? Bool ?? true
+        songsReady = defaults.object(forKey: "songsReady") as? Int ?? 3
         settings = defaults.data(forKey: "audioSettings").flatMap { try? JSONDecoder().decode(AudioSettings.self, from: $0) } ?? AudioSettings()
         output.onInterrupted = { [weak self] in
             guard let self, isPlaying else { return }
@@ -161,10 +181,10 @@ public final class Player {
     /// before they came, `carryingOn` starts them.
     public func append(_ items: [PlaybackItem], carryingOn: Bool = false) {
         guard !items.isEmpty, current != nil else { return }
-        let following = queue.following?.id
+        let before = upcoming
         queue.append(items)
         if carryingOn, ranOut { return next() }
-        if engineIsActive, queue.following?.id != following { engine?.setNext(upcoming) }
+        if engineIsActive, upcoming != before { lineUp() }
     }
 
     /// Forgets songs that were added to keep the music going.
@@ -182,8 +202,8 @@ public final class Player {
 
     /// Changes the queue, and tells the engine only if that affects what's next.
     @discardableResult private func edit<Result>(_ change: (inout PlayQueue) -> Result) -> Result {
-        let following = queue.following?.id
-        defer { if engineIsActive, queue.following?.id != following { engine?.setNext(upcoming) } }
+        let before = upcoming
+        defer { if engineIsActive, upcoming != before { lineUp() } }
         return change(&queue)
     }
 
@@ -281,7 +301,7 @@ public final class Player {
         case .all: .one
         case .one: .off
         }
-        if engineIsActive { engine?.setNext(upcoming) }
+        if engineIsActive { lineUp() }
     }
 
     public func stop() {
@@ -360,7 +380,7 @@ public final class Player {
         let engine = engine ?? makeEngine()
         self.engine = engine
         engine.play(item, at: seconds, paused: wantsPause)
-        engine.setNext(upcoming)
+        lineUp()
         startTicker()
         updateNowPlaying()
     }
@@ -395,7 +415,7 @@ public final class Player {
             position = 0
             forgetSetback()
             startedSong()
-            engine?.setNext(upcoming)
+            lineUp()
         case .finished:
             endReached()
             if stopsAfterTrack {

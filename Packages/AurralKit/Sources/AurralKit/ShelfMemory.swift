@@ -51,7 +51,12 @@ public struct ShelfMemory: Sendable {
     /// open files of ours, though the simulator does.
     public func coverURL(_ path: String, for person: String) -> URL? {
         guard let file = cover(path, for: person), let data = try? Data(contentsOf: file) else { return nil }
-        return URL(string: "data:image/jpeg;base64," + data.base64EncodedString())
+        return URL(string: "data:\(Self.type(of: data));base64," + data.base64EncodedString())
+    }
+
+    /// Servers have covers of several kinds, whatever their names say.
+    static func type(of data: Data) -> String {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String)?.preferredMIMEType } ?? "image/jpeg"
     }
 
     /// Nil when it was never fetched, or tvOS has cleared it away.
@@ -77,12 +82,17 @@ public struct ShelfMemory: Sendable {
 
     /// Twenty of these are handed over at once, so big ones are made to fit the row.
     static func small(_ data: Data) -> Data {
-        guard data.count > 100_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 720] as CFDictionary) else { return data }
-        let result = NSMutableData()
-        guard let target = CGImageDestinationCreateWithData(result, UTType.jpeg.identifier as CFString, 1, nil) else { return data }
-        CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-        return CGImageDestinationFinalize(target) && result.length < data.count ? result as Data : data
+        guard data.count > 100_000, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return data }
+        var smallest = data
+        // Only the most detailed ones need more than the first.
+        for (side, quality) in [(720, 0.8), (720, 0.5), (480, 0.4)] where smallest.count > 150_000 || smallest == data {
+            let result = NSMutableData()
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary),
+                  let target = CGImageDestinationCreateWithData(result, UTType.jpeg.identifier as CFString, 1, nil) else { return smallest }
+            CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            if CGImageDestinationFinalize(target), result.length < smallest.count { smallest = result as Data }
+        }
+        return smallest
     }
 
     /// Whoever isn't on this TV any more leaves nothing behind.

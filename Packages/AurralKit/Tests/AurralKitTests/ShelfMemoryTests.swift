@@ -33,7 +33,9 @@ import Testing
         CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
         #expect(CGImageDestinationFinalize(target) && big.length > 5_000_000)
         let small = ShelfMemory.small(big as Data), source = try #require(CGImageSourceCreateWithData(small as CFData, nil)), image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        #expect(small.count < 1_000_000 && image.width == 720 && image.height == 720)
+        // Nothing real is as detailed as noise.
+        #expect(small.count < 200_000 && image.width == 480 && image.height == 480 && ShelfMemory.type(of: small) == "image/jpeg")
+        #expect(ShelfMemory.type(of: big as Data) == "image/png" && ShelfMemory.type(of: Data("tiny".utf8)) == "image/jpeg")
         // What can't be read, or is small already, stays as it is.
         let other = Data(repeating: 7, count: 200_000)
         #expect(ShelfMemory.small(other) == other && ShelfMemory.small(Data("tiny".utf8)) == Data("tiny".utf8))

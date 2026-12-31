@@ -10,7 +10,7 @@ Aurral for Apple TV plays music from an Aurral server that you or somebody you k
 - **Copies of covers and songs,** including the next three songs, so the music plays on if your server drops out. The songs are deleted when they're no longer needed, or the next time the app opens.
 - **The albums last shown on the Home Screen,** with their covers, for each person. Remove from this TV deletes them.
 
-Signing out, or Remove from this TV when there are several people, forgets that person's session. The last server address and username stay, to make signing in again quicker. Deleting the app removes its settings and copies.
+Signing out, or Remove from this TV when there are several people, forgets that person's session. The last server address and username stay, to make signing in again quicker. Deleting the app removes its settings and copies. Sign out first, as your sign-in can stay in the Apple TV's Keychain after the app is deleted.
 
 ## What goes to your server
 

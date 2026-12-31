@@ -8,6 +8,14 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
 - **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
 
+## December 31, 2026
+
+### Songs cut off with a long crossfade: `save/54-long-crossfade`
+
+**Fixed:** with the custom player and an 8-second crossfade, the song that faded in could stop after a few seconds. The one after it started, with "This file couldn’t be played." Nothing was wrong with the file. It happened when the song before had started while it was still downloading, which is usual on Wi-Fi. Versions since `save/49-big-files` have this too.
+
+**Also:** when a song really can't be played and is skipped, the message about it goes away after 10 seconds of the next song. It used to stay until you picked something else.
+
 ## December 30, 2026
 
 The first two are in `save/53-several-people`, the next two in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.

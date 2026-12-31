@@ -377,6 +377,7 @@ public final class Player {
             }
         case .advanced:
             guard queue.advance() else { return }
+            errorMessage = nil
             position = 0
             forgetSetback()
             startedSong()
@@ -516,6 +517,8 @@ public final class Player {
             position = currentTime
             if state == .playing {
                 listen()
+                // About a song that was skipped, and this one plays fine.
+                if errorMessage != nil, setback == nil, position > 10 { errorMessage = nil }
                 if let setback, position > setback.origin + 5 || position < setback.origin { forgetSetback() }
             }
             if opening == nil, source != engine.source { source = engine.source }

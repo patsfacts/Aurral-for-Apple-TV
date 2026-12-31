@@ -99,7 +99,7 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         }
     }
 
-    /// For good.
+    /// For good. A whole file can still be read by whoever has it, such as a song that's fading out.
     func drop() {
         change {
             isDropped = true
@@ -265,11 +265,11 @@ final class SongDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     // MARK: Reading
 
     /// Waits for the bytes to arrive, so never call this on the main thread.
-    /// Nil once `isCancelled`, or when the file is gone.
+    /// Nil once `isCancelled`, or when it's dropped before all of it is here.
     func read(_ count: Int, at start: Int, into target: UnsafeMutableRawPointer, isCancelled: () -> Bool) -> Int? {
         condition.lock()
         defer { condition.unlock() }
-        while !isDropped, !isCancelled() {
+        while hasEnded || !isDropped, !isCancelled() {
             let end = min(start + count, total ?? .max)
             if end <= bytes || hasEnded {
                 let length = max(0, min(end, bytes) - start)

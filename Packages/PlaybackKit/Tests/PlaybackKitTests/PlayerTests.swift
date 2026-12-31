@@ -281,6 +281,26 @@ struct PlayerTests {
         #expect(player.errorMessage != nil)
     }
 
+    /// It stayed for as long as nobody picked another song.
+    @Test(arguments: EngineKind.allCases)
+    func stopsSayingWhatItSkipped(kind: EngineKind) async throws {
+        let player = makePlayer(kind)
+        defer { player.stop() }
+        let bad = item("99/none", title: "Bad", seconds: 10)
+        player.play([bad, seamless[1], seamless[2]])
+        try await wait("skips to B") { player.current?.title == "B" && player.position > 1 }
+        #expect(player.errorMessage != nil)
+        player.seek(to: 10.5)
+        try await wait("has played for a while") { player.position > 10.8 }
+        #expect(player.errorMessage == nil && player.current?.title == "B")
+        // Or as soon as the next song starts, after a short one.
+        player.play([bad, mixed[0], seamless[2]])
+        try await wait("skips to the short one") { player.current?.title == "44" && player.position > 0.3 && player.errorMessage != nil }
+        player.seek(to: 6)
+        try await wait("plays C") { player.current?.title == "C" && player.position > 0.3 }
+        #expect(player.errorMessage == nil)
+    }
+
     @Test(arguments: EngineKind.allCases)
     func givesUpWhenNothingPlays(kind: EngineKind) async throws {
         let player = makePlayer(kind)

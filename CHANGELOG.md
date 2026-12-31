@@ -10,6 +10,8 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 30, 2026
 
+The first two are in `save/53-several-people`, the next two in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.
+
 ### Several people on one TV
 
 **Added:** everybody can have their own account on the TV, with their own favorites, playlists, history and recommendations.
@@ -29,8 +31,6 @@ With one person, nothing changes, except that Settings can add another.
 **Changed:** while the Library looks for a letter, the button says "Finding S…" and stays selected. The selection used to jump to the first tab. When the letter is found, the first cover is selected, unless you've moved on to something else. If it can't be found, the list goes back to how it was.
 
 In Up next, a selected track now stays selected and in view when others come or go above it. Undoing a clear only moves the selection back if you haven't pressed anything since. And the list no longer goes blank when another device clears the queue while you're far down in it.
-
-The next two are in `save/52-crossfade-silence`, and the rest of this day in `save/51-library-queue`.
 
 ### When another device clears the queue
 

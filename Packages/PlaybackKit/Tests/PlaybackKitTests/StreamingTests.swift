@@ -117,6 +117,20 @@ struct StreamingTests {
         #expect(!stopped)
     }
 
+    /// The first song is still being decoded when the next fades in over its end, so
+    /// its file has to stay until then. With a long fade it was thrown away too soon.
+    @Test(arguments: [(over: 10.0, crossfade: 4.0), (10, 8), (0, 8)]) func fadesOutASongThatStartedWhileDownloading(over: Double, crossfade: Double) async throws {
+        let door = try await Door(over: over), player = makePlayer()
+        defer { player.stop() }
+        player.settings.crossfade = crossfade
+        player.play(Array(door.album()[2...3]))
+        try await wait("starts") { player.state == .playing && player.position > 0.3 }
+        player.seek(to: 34)
+        try await wait("fades into D", for: 32) { player.current?.title == "D" }
+        try await wait("gets past the fade", for: 15) { player.current?.title != "D" || player.errorMessage != nil || player.position > crossfade + 3 }
+        #expect(player.current?.title == "D" && player.errorMessage == nil && player.state == .playing)
+    }
+
     /// Skipping on before the next song is here doesn't wait for all of it either.
     @Test func skipsToASongThatIsOnItsWay() async throws {
         let door = try await Door(over: 9), player = makePlayer()

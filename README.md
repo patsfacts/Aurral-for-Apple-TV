@@ -26,7 +26,7 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 - **Playlists and Up next:** move and remove tracks with the remote.
 - **Several people:** everybody can have their own account on the TV, with their own favorites, playlists, history and recommendations. No password is needed to switch.
 - **Lyrics:** full screen and in time with the song. Pick a line to play from there, or turn the lead vocal down and sing.
-- **Playback:** gapless albums, shuffle, repeat, Autoplay, radio and a sleep timer. Large files start while they're still downloading, and if the server goes away for a moment, the music waits and carries on.
+- **Playback:** gapless albums, shuffle, repeat, Autoplay, radio and a sleep timer. Large files start while they're still downloading, and the next three tracks are kept ready, so the music plays on if the server drops out.
 - **Sound:** volume leveling, crossfade and a ten-band equalizer, all off until you turn them on. Signal path shows the file's format, any processing, and the output rate tvOS reports.
 - **Aurral Connect:** pick up what's playing on another device, or control it from the TV.
 - **Activity:** follow downloads, and review the tracks Aurral isn't sure about.

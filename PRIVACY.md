@@ -7,7 +7,8 @@ Aurral for Apple TV plays music from an Aurral server that you or somebody you k
 - **Who's signed in:** each person's username, server address and session, in the Apple TV's Keychain. Your password goes to your server when you sign in and isn't stored.
 - **Settings,** such as sound, sorting and Autoplay, and your best quiz scores.
 - **Your queue,** so you can pick up where you left off, and plays your server hasn't received yet.
-- **Copies of covers and songs,** so they don't have to be downloaded again right away.
+- **Copies of covers and songs,** including the next three songs, so the music plays on if your server drops out. The songs are deleted when they're no longer needed, or the next time the app opens.
+- **The albums last shown on the Home Screen,** with their covers, for each person. Remove from this TV deletes them.
 
 Signing out, or Remove from this TV when there are several people, forgets that person's session. The last server address and username stay, to make signing in again quicker. Deleting the app removes its settings and copies.
 

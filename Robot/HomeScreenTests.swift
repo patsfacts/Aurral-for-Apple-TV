@@ -54,9 +54,7 @@ final class HomeScreenTests: XCTestCase {
         sleep(3)
     }
 
-    @MainActor func testKeepsPeopleApartOnTheHomeScreen() async {
-        guard RemoteControl.environment["SHELF"] != nil, let port = RemoteControl.environment["DOOR"] else { return }
-        let robot = RemoteControl("shelf")
+    @MainActor private func signsIn(_ port: String, _ robot: RemoteControl) async -> Bool {
         await robot.reset()
         await door("ok")
         // Not as a robot: this one is signed in for real.
@@ -64,11 +62,41 @@ final class HomeScreenTests: XCTestCase {
         robot.app.launch()
         sleep(4)
         let address = robot.app.textFields.element(boundBy: 0)
-        guard address.waitForExistence(timeout: 8) else { robot.note("no sign-in page: \(robot.look()?.texts.prefix(6) ?? [])"); return robot.finish() }
+        guard address.waitForExistence(timeout: 8) else { robot.note("no sign-in page: \(robot.look()?.texts.prefix(6) ?? [])"); return false }
         for _ in 0..<5 where !address.hasFocus { robot.press(.up) }
         robot.press(.select)
         type(["http://127.0.0.1:\(port)", "demo", "demo"], robot)
         sleep(6)
+        return true
+    }
+
+    /// The server goes away while the app is open. The row was loaded before that, and
+    /// comes back after another app was selected. Look at the covers in the pictures.
+    @MainActor func testKeepsTheCoversOnTheHomeScreen() async {
+        guard RemoteControl.environment["SHELF"] != nil, let port = RemoteControl.environment["DOOR"] else { return }
+        let robot = RemoteControl("covers")
+        guard await signsIn(port, robot) else { return robot.finish() }
+        shelf("a loaded", says: "Recently added", robot)
+        back(robot)
+        await door("gone")
+        shelf("b server off", says: "Recently added", robot)
+        robot.press(.left)
+        sleep(4)
+        shelf("c after another app", says: "Recently added", robot)
+        robot.press(.left)
+        sleep(60)
+        shelf("d a minute later", says: "Recently added", robot)
+        await door("ok")
+        robot.press(.left)
+        sleep(2)
+        shelf("e server on", says: "Recently added", robot)
+        robot.finish()
+    }
+
+    @MainActor func testKeepsPeopleApartOnTheHomeScreen() async {
+        guard RemoteControl.environment["SHELF"] != nil, let port = RemoteControl.environment["DOOR"] else { return }
+        let robot = RemoteControl("shelf")
+        guard await signsIn(port, robot) else { return robot.finish() }
         robot.picture("shelf signed in")
         shelf("1 demo alone", says: "Recently added", robot)
 

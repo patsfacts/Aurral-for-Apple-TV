@@ -61,6 +61,7 @@ final class AppModel {
     /// Just hearing one track, so nothing follows it.
     @ObservationIgnored private var isAuditioning = false
     @ObservationIgnored private var extending: Task<Void, Never>?
+    @ObservationIgnored private var gettingCovers: Task<Void, Never>?
     /// Carries on with similar music when the queue ends.
     var isAutoplayOn = AppModel.autoplaySetting {
         didSet {
@@ -104,6 +105,7 @@ final class AppModel {
             return true
         }
         player.onRunningLow = { [weak self] in self?.extendQueue() }
+        player.onComingUp = { [weak self] in self?.getCovers(for: $0) }
         player.onWantsMore = { [weak self] in self?.askForMore() }
         sessionChanged()
         askIfNobodyIsOn()
@@ -623,6 +625,19 @@ final class AppModel {
         guard extending == nil else { return }
         let carriesOn = carryingOn ?? (player.state != .idle)
         if station != nil { extendFromStation(carriesOn) } else if source != nil { extendFromSource(carriesOn) } else { autoplay(carryingOn: carriesOn) }
+    }
+
+    /// So that Now Playing has them without the server too.
+    private func getCovers(for songs: [PlaybackItem]) {
+        gettingCovers?.cancel()
+        let paths = songs.compactMap(\.artworkPath).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(3)
+        gettingCovers = Task {
+            // What's about to be heard goes first.
+            try? await Task.sleep(for: .seconds(5))
+            for path in paths {
+                for size in [ImageStore.Size.tiny, .large] where !Task.isCancelled { _ = await images.image(path, size: size) }
+            }
+        }
     }
 
     // MARK: When there are no more songs

@@ -3,26 +3,58 @@ import TVServices
 
 /// The rows above the Home Screen while Aurral is in the top row of apps.
 final class TopShelfProvider: TVTopShelfContentProvider {
+    private let memory = ShelfMemory()
+    /// Doesn't write down addresses, which have the session in them.
+    private static let web = URLSession(configuration: .ephemeral)
+
     override func loadTopShelfContent() async -> (any TVTopShelfContent)? {
-        let people = Keychain.load()
-        guard let person = people.current, !person.needsSignIn, let home = try? await person.client.home() else { return nil }
-        var shown = Set<String>()
-        let rows = [("Jump back in", home.played), ("Recently added", home.newest)].compactMap { title, albums -> TVTopShelfItemCollection<TVTopShelfSectionedItem>? in
-            let items = albums.filter { shown.insert($0.id).inserted }.prefix(10).map { item($0, person) }
-            guard !items.isEmpty else { return nil }
-            let row = TVTopShelfItemCollection(items: items)
-            row.title = people.list.count > 1 ? "\(title) · \(person.name)" : title
-            return row
+        let people = Keychain.load(), memory = memory
+        memory.forget(allBut: people.list.map(\.id))
+        guard let person = people.current, !person.needsSignIn else { return nil }
+        let found = await memory.newest(for: person.id, patience: .seconds(3)) { await Self.ask(person) } late: { rows in
+            await Self.remember(rows, person, memory)
+            // Has the system ask for them again.
+            TVTopShelfContentProvider.topShelfContentDidChange()
         }
-        return rows.isEmpty ? nil : TVTopShelfSectionedContent(sections: rows)
+        guard let (rows, isFresh) = found else { return nil }
+        if isFresh { Task { await Self.remember(rows, person, memory) } }
+        let shelves = rows.map { row in
+            let shelf = TVTopShelfItemCollection(items: row.albums.map { item($0, person, isFresh: isFresh) })
+            shelf.title = people.list.count > 1 ? "\(row.title) · \(person.name)" : row.title
+            return shelf
+        }
+        return shelves.isEmpty ? nil : TVTopShelfSectionedContent(sections: shelves)
     }
 
-    private func item(_ album: Album, _ person: Person) -> TVTopShelfSectionedItem {
+    private static func ask(_ person: Person) async -> [ShelfMemory.Row]? {
+        guard let home = try? await person.client.home() else { return nil }
+        var shown = Set<String>()
+        return [("Jump back in", home.played), ("Recently added", home.newest)].compactMap { title, albums in
+            let albums = Array(albums.filter { shown.insert($0.id).inserted }.prefix(10))
+            return albums.isEmpty ? nil : .init(title: title, albums: albums)
+        }
+    }
+
+    private static func remember(_ rows: [ShelfMemory.Row], _ person: Person, _ memory: ShelfMemory) async {
+        // Without this, tvOS stops the extension as soon as it has its rows.
+        let isDone = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Remembering the albums") { isExpired in
+            if !isExpired { isDone.wait() }
+        }
+        defer { isDone.signal() }
+        await memory.remember(rows, for: person.id) { path in
+            guard let url = person.client.sharedImageURL(path), let (data, answer) = try? await web.data(from: url),
+                  (answer as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            return data
+        }
+    }
+
+    private func item(_ album: Album, _ person: Person, isFresh: Bool) -> TVTopShelfSectionedItem {
         let item = TVTopShelfSectionedItem(identifier: album.id)
         item.title = "\(album.title) · \(album.artist)"
         item.imageShape = .square
         // The system fetches these itself, so the session has to be in the address.
-        if let path = album.coverPath, let url = person.client.sharedImageURL(path) {
+        if let path = album.coverPath, let url = isFresh ? person.client.sharedImageURL(path) : memory.cover(path, for: person.id) {
             item.setImageURL(url, for: .screenScale1x)
             item.setImageURL(url, for: .screenScale2x)
         }

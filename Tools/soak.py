@@ -19,7 +19,7 @@ options.add_argument("--seed", type=int, default=int(time.time()) % 100000)
 options.add_argument("--plant", help="cause a problem on purpose: leak, crash, freeze, stop, skip, pile or count")
 options.add_argument("--quiet-only", action="store_true", help="only listening, with nothing done to the app")
 options.add_argument("--fades", action="store_true", help="only listening, a few minutes at a time, with a long crossfade")
-options.add_argument("--outages", action="store_true", help="little else than losing the server, so Autoplay often can't get more songs")
+options.add_argument("--outages", action="store_true", help="little else than losing the server, also just as the queue ends")
 options.add_argument("--robot", type=int, default=1, help="which simulator, so several can run at once")
 options.add_argument("--built", action="store_true", help="use what was built last time")
 options.add_argument("--over", type=float, default=6, help="how many seconds a whole song takes to arrive. At once, as from this Mac, hides what goes wrong on Wi-Fi")
@@ -408,6 +408,41 @@ def loses_the_server():
     app.watch(30)
 
 
+def runs_dry():
+    """The queue ends while the server is away, or only won't give more songs. Once it's back, so is the music."""
+    app.play()
+    mode, seconds = dice.choice(["refuses", "gone", "dropped", "silent", "503"]), dice.choice([1, 5, 15, 40, 90])
+    note(f"the queue ends, and for {seconds} seconds more the server is {mode}")
+    ask("/mock/radio", status=503)
+    app.expects_music = False
+    for _ in range(40):
+        if app.now.get("state") == "idle":
+            break
+        app.tell(type="next")
+        app.watch(1, past_the_end=True)
+    else:
+        problem("the queue never ended")
+    last = app.now.get("title")
+    if mode != "refuses":
+        app.server_ok = False
+        ask("/mock/door", port=DOOR, mode=mode, over=options.over)
+    app.watch(seconds, past_the_end=True)
+    ask("/mock/radio", status=0)
+    ask("/mock/door", port=DOOR, mode="ok", over=options.over)
+    app.server_ok, app.server_back = True, time.time()
+    # The next song isn't a skip: the last one was ended on purpose, however long ago.
+    app.commanded = time.time() + 150
+    # A question that was never answered takes half a minute to give up on, and others can be in line before it.
+    if app.watch(100 if mode == "silent" else 50, until=lambda beat: beat.get("state") == "playing" and beat.get("title") != last, past_the_end=True):
+        note(f"the music is back after {time.time() - app.server_back:.0f} seconds")
+    else:
+        problem(f"no music long after the queue ended and the server came back ({mode}, {seconds} seconds): {app.now.get('state')} {app.now.get('error')}")
+        app.play()
+    app.commanded = time.time()
+    app.expects_music = True
+    app.watch(20)
+
+
 def presses_buttons():
     seconds = dice.choice([60, 120, 240])
     note(f"presses buttons at random for {seconds} seconds")
@@ -640,8 +675,7 @@ try:
             app.watch(END - time.time())
             break
         if options.outages:
-            # Close together, so the queue runs down to its last song.
-            dice.choices([listens, loses_the_server], [15, 85])[0]()
+            dice.choices([listens, loses_the_server, runs_dry], [5, 25, 70])[0]()
             app.measure()
             continue
         if options.fades:

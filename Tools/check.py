@@ -5,7 +5,7 @@
     Tools/check.py --plan           only says what it would run, and why
     Tools/check.py quick            the short set, whatever changed
     Tools/check.py full             the full regression, for a release
-    Tools/check.py --tv "Main TV"   also on that real Apple TV, which it takes over for about 20 minutes
+    Tools/check.py --tv "Living Room"   also on that real Apple TV, which it takes over for about 20 minutes
 
     --since REF     compares with that commit or tag instead
     --again         repeats what already passed on exactly this code
@@ -449,7 +449,7 @@ def main():
         left.append("Real Aurral servers: some are running, but not " + " and ".join(versions) + ". Stop them with python3 Tools/real_servers.py down, then run this again.")
     can_real = real and (are_up or are_here and not some_up)
     if tv and not options.tv:
-        left.append('A real Apple TV: run this again with --tv and its name, such as --tv "Main TV". It takes over the TV for about 20 minutes. After a restart, pick a user on it first.')
+        left.append('A real Apple TV: run this again with --tv and its name, such as --tv "Living Room". It takes over the TV for about 20 minutes. After a restart, pick a user on it first.')
     if plan.level == "Full regression":
         left.append("The hand checks in TESTING.md, before a release. A feature release also needs a night: Tools/soak.py 8")
     if plan.look:

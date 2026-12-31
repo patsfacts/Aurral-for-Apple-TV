@@ -25,7 +25,7 @@ public struct OutputRoute: Equatable, Sendable {
         self.ports = ports
     }
 
-    /// "Main TV", "Kitchen and Living Room" or "3 speakers".
+    /// "Living Room", "Kitchen and Living Room" or "3 speakers".
     public var name: String? {
         let names = ports.map(\.name).filter { !$0.isEmpty }
         if ports.count > 2 { return "\(ports.count) speakers" }

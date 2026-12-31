@@ -6,13 +6,13 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
-- **Not tried on real hardware:** the 2nd generation Apple TV 4K, and the changes from December 27 below.
+- **Not tried on real hardware:** the 2nd and 4th generation Apple TV 4K, the wind between songs, and `save/55` and `save/56` below.
 
 ## December 31, 2026
 
 ### Ready for when the server is away: `save/56-ready-songs`
 
-**Added:** the next three tracks are kept on the Apple TV, with their covers, so the music plays on when the server or Wi-Fi drops out. It used to be only the next one. They're fetched one at a time, after what you're hearing, and take 600 MB at most. This is for the custom player. Apple's player still streams each track as it plays.
+**Added:** the next three tracks are kept on the Apple TV, with their covers, so the music plays on when the server or Wi-Fi drops out. It used to be only the next one. They're fetched one at a time, after what you're hearing. The next track is always kept, and the two after it only if they fit in 600 MB together. This is for the custom player. Apple's player still streams each track as it plays.
 
 **Fixed:** the albums on the Home Screen no longer disappear when the server is off or slow. After 3 seconds without an answer, it shows the ones from last time. They're kept for each person apart, and deleted once somebody is removed from the TV.
 

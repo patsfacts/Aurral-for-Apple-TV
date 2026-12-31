@@ -58,8 +58,8 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         let item = TVTopShelfSectionedItem(identifier: album.id)
         item.title = "\(album.title) · \(album.artist)"
         item.imageShape = .square
-        // The system fetches these itself, so the session has to be in the address.
-        if let path = album.coverPath, let url = isFresh ? person.client.sharedImageURL(path) : memory.cover(path, for: person.id) {
+        // The system fetches these itself, so the session has to be in the address, or the cover.
+        if let path = album.coverPath, let url = isFresh ? person.client.sharedImageURL(path) : memory.coverURL(path, for: person.id) {
             item.setImageURL(url, for: .screenScale1x)
             item.setImageURL(url, for: .screenScale2x)
         }

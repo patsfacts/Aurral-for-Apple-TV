@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Synchronization
 import Testing
 @testable import AurralKit
@@ -15,9 +17,26 @@ import Testing
         #expect(memory.rows(for: "sam") == row("1", "2"))
         let cover = try #require(memory.cover("/api/covers/1", for: "sam"))
         #expect(try Data(contentsOf: cover) == Data("/api/covers/1".utf8))
+        #expect(memory.coverURL("/api/covers/1", for: "sam")?.absoluteString == "data:image/jpeg;base64," + Data("/api/covers/1".utf8).base64EncodedString())
+        #expect(memory.coverURL("/api/covers/2", for: "sam") == nil)
         // One that couldn't be fetched is tried again, and one that's no longer shown goes.
         await memory.remember(row("2", "3"), for: "sam") { Data($0.utf8) }
         #expect(memory.cover("/api/covers/1", for: "sam") == nil && memory.cover("/api/covers/2", for: "sam") != nil && memory.cover("/api/covers/3", for: "sam") != nil)
+    }
+
+    /// Noise, so that it's as big as covers get.
+    @Test func makesBigCoversSmall() throws {
+        let side = 1500
+        var pixels = (0..<side * side * 4).map { _ in UInt8.random(in: 0...255) }
+        let context = try #require(CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let big = NSMutableData(), target = try #require(CGImageDestinationCreateWithData(big, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(target) && big.length > 5_000_000)
+        let small = ShelfMemory.small(big as Data), source = try #require(CGImageSourceCreateWithData(small as CFData, nil)), image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(small.count < 1_000_000 && image.width == 720 && image.height == 720)
+        // What can't be read, or is small already, stays as it is.
+        let other = Data(repeating: 7, count: 200_000)
+        #expect(ShelfMemory.small(other) == other && ShelfMemory.small(Data("tiny".utf8)) == Data("tiny".utf8))
     }
 
     @Test func keepsPeopleApart() async {

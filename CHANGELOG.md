@@ -10,6 +10,10 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 31, 2026
 
+### Covers on the Home Screen without the server: `save/57-home-screen-covers`
+
+**Fixed:** in `save/56`, the albums on the Home Screen kept their names when the server was off, but not their covers. A real Apple TV doesn't let the Home Screen open the app's own files, which the simulator does.
+
 ### Ready for when the server is away: `save/56-ready-songs`
 
 **Added:** the next three tracks are kept on the Apple TV, with their covers, so the music plays on when the server or Wi-Fi drops out. It used to be only the next one. They're fetched one at a time, after what you're hearing. The next track is always kept, and the two after it only if they fit in 600 MB together. This is for the custom player. Apple's player still streams each track as it plays.

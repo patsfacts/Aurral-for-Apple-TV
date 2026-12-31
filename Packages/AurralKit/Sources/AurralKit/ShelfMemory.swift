@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// The rows above the Home Screen as they were last time, with their covers, for
 /// when the server is off or slow. Each person's are kept apart.
@@ -45,8 +47,15 @@ public struct ShelfMemory: Sendable {
         return try? JSONDecoder().decode([Row].self, from: data)
     }
 
+    /// The cover itself, as an address. A real Apple TV doesn't let the Home Screen
+    /// open files of ours, though the simulator does.
+    public func coverURL(_ path: String, for person: String) -> URL? {
+        guard let file = cover(path, for: person), let data = try? Data(contentsOf: file) else { return nil }
+        return URL(string: "data:image/jpeg;base64," + data.base64EncodedString())
+    }
+
     /// Nil when it was never fetched, or tvOS has cleared it away.
-    public func cover(_ path: String, for person: String) -> URL? {
+    func cover(_ path: String, for person: String) -> URL? {
         let file = folder(person).appending(path: Self.name(path))
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
@@ -62,8 +71,18 @@ public struct ShelfMemory: Sendable {
         for path in paths where cover(path, for: person) == nil {
             // They may have been signed out meanwhile.
             guard let data = await fetch(path), files.fileExists(atPath: folder.path) else { continue }
-            try? data.write(to: folder.appending(path: Self.name(path)), options: .atomic)
+            try? Self.small(data).write(to: folder.appending(path: Self.name(path)), options: .atomic)
         }
+    }
+
+    /// Twenty of these are handed over at once, so big ones are made to fit the row.
+    static func small(_ data: Data) -> Data {
+        guard data.count > 100_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 720] as CFDictionary) else { return data }
+        let result = NSMutableData()
+        guard let target = CGImageDestinationCreateWithData(result, UTType.jpeg.identifier as CFString, 1, nil) else { return data }
+        CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(target) && result.length < data.count ? result as Data : data
     }
 
     /// Whoever isn't on this TV any more leaves nothing behind.

@@ -172,6 +172,73 @@ private let servers = (ProcessInfo.processInfo.environment["REAL_SERVERS"] ?? ""
         try await client.signOut()
     }
 
+    /// Two people with the same server, as on one TV. Nothing of one shows up with the other.
+    @Test(arguments: servers) func keepsTwoPeopleApart(server: ServerAddress) async throws {
+        let about = try await AurralClient(server: server).connect()
+        guard about.appVersion?.compare("3.5.0", options: .numeric) != .orderedAscending else { return }
+        func signIn(_ name: String, _ password: String) async throws -> (client: AurralClient, session: Session) {
+            let session = try await AurralClient(server: server).signIn(username: name, password: password, to: about)
+            return (AurralClient(server: server, token: session.token), session)
+        }
+        /// Only an admin may, and the app never does.
+        func change(_ method: String, _ path: String, _ body: [String: String], as session: Session) async throws -> [String: Any] {
+            var request = URLRequest(url: URL(string: server.url.absoluteString + "/api" + path)!)
+            request.httpMethod = method
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+            let (data, answer) = try await URLSession.shared.data(for: request)
+            #expect((200...201).contains((answer as? HTTPURLResponse)?.statusCode ?? 0), "\(method) \(path): \(String(decoding: data, as: UTF8.self))")
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        }
+        let demo = try await signIn("demo", "demo-password"), name = "casey\(Int.random(in: 1000...9999))"
+        _ = try await change("POST", "/users", ["username": name, "password": "casey-password"], as: demo.session)
+        let casey = try await signIn(name, "casey-password")
+        #expect(casey.session.user.id != demo.session.user.id && casey.session.user.username == name)
+
+        // Queues, hearts, plays and tastes.
+        let songs = try await demo.client.songs(SongQuery(sort: .name), limit: 6).songs, theirs = try await casey.client.songs(SongQuery(sort: .name), limit: 6).songs
+        #expect(songs.map(\.trackID) == theirs.map(\.trackID))
+        try await demo.client.save(queue: Array(songs[0...2]), index: 1, position: 5, writerID: "Test 0a1b2c3d")
+        #expect(try await casey.client.savedQueue()?.songs.isEmpty ?? true)
+        try await casey.client.save(queue: Array(songs[3...5]), index: 2, position: 9, writerID: "Test 0a1b2c3d")
+        #expect(try await demo.client.savedQueue()?.song?.trackID == songs[1].trackID)
+        #expect(try await casey.client.savedQueue()?.song?.trackID == songs[5].trackID)
+        let id = try #require(songs[0].trackID), heart = try #require(try await casey.client.songFavorites([id])[id])
+        try await casey.client.setFavorite(heart.id, true)
+        #expect(try await casey.client.songFavorites([id])[id]?.isFavorite == true)
+        #expect(try await demo.client.songFavorites([id])[id]?.isFavorite == false)
+        let before = try await demo.client.listening(by: "demo", over: .month).plays
+        try await casey.client.report(PlayReport(songs[3], playedAt: .now))
+        #expect(try await soon { try await casey.client.listening(by: name, over: .month).plays == 1 })
+        #expect(try await demo.client.listening(by: "demo", over: .month).plays == before)
+        let key = try #require(songs[0].tasteKey)
+        try await casey.client.setTasteExclusion(key, true)
+        #expect(try await !demo.client.tasteExclusions().contains(key))
+
+        // Signing out ends that one session, not another of the same person.
+        let elsewhere = try await signIn(name, "casey-password")
+        try await casey.client.signOut()
+        await #expect(throws: AurralError.sessionExpired) { try await casey.client.abilities() }
+        _ = try await elsewhere.client.abilities()
+
+        // Changing their password ends all of theirs, whatever the app asks for, and nobody else's.
+        _ = try await change("PATCH", "/users/\(casey.session.user.id)", ["currentPassword": "casey-password", "password": "casey-password-2"], as: elsewhere.session)
+        await #expect(throws: AurralError.sessionExpired) { try await elsewhere.client.abilities() }
+        await #expect(throws: AurralError.sessionExpired) { try await elsewhere.client.savedQueue() }
+        await #expect(throws: AurralError.sessionExpired) { try await elsewhere.client.save(queue: songs, index: 0, position: 0, writerID: "Test 0a1b2c3d") }
+        await #expect(throws: AurralError.sessionExpired) { try await elsewhere.client.report(PlayReport(songs[3], playedAt: .now)) }
+        await #expect(throws: AurralError.wrongCredentials) { try await signIn(name, "casey-password") }
+        _ = try await demo.client.abilities()
+
+        // And their things are still there after signing in again.
+        let again = try await signIn(name, "casey-password-2")
+        #expect(again.session.user.id == casey.session.user.id)
+        #expect(try await again.client.savedQueue()?.song?.trackID == songs[5].trackID)
+        try await again.client.signOut()
+        try await demo.client.signOut()
+    }
+
     private func soon(_ isSo: () async throws -> Bool) async throws -> Bool {
         for _ in 0..<300 {
             if try await isSo() { return true }

@@ -6,7 +6,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// The system can take a while to get the audio ready. What's pressed meanwhile still counts.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct SlowStartTests {
     private func makePlayer(_ kind: EngineKind, _ audio: SlowAudio) async throws -> (Player, [PlaybackItem]) {
         let player = Player(defaults: UserDefaults(suiteName: UUID().uuidString)!)

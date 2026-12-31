@@ -6,7 +6,7 @@ private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// What can happen while a song that started before all of it was here fades out.
 /// Its file is no longer kept by then, and still being read.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(3)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct LongFadeTests {
     enum Moment: CaseIterable { case skip, jumpBack, pause, changeNext, clearNext, crossfadeOff, serverGone }
 

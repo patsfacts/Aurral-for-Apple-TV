@@ -7,7 +7,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// AirPlay speakers are heard about two seconds after the sound is sent.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct SlowOutputTests {
     private func item(_ path: String) -> PlaybackItem {
         let url = URL(string: "\(server!)/api/library/stream/\(path)?token=demo-session")!

@@ -5,7 +5,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// More music can arrive after the queue has ended.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(3)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct RanOutTests {
     /// Plays the last seconds of one song, with nothing after it.
     private func playToTheEnd(_ kind: EngineKind, stopsAfterTrack: Bool = false, skips: Bool = false) async throws -> (Player, [PlaybackItem]) {

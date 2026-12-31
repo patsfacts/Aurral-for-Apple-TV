@@ -7,7 +7,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// Playing a song while it's still being downloaded.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct StreamingTests {
     private func makePlayer() -> Player {
         let player = Player(defaults: UserDefaults(suiteName: UUID().uuidString)!)

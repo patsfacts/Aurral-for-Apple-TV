@@ -5,6 +5,9 @@ import Testing
 /// They play in real time, and with dozens of players at once they hold each
 /// other up: Apple's all wait for one cache, and opening a file can take
 /// seconds. Then things happen too late, with nothing wrong in the player.
+///
+/// Waiting for a turn counts toward a suite’s time limit, so that has to be well
+/// over what all of them take together, now about two and a half minutes.
 struct FewAtOnce: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
 

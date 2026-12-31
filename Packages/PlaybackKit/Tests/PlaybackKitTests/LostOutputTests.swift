@@ -6,7 +6,7 @@ import Testing
 private let server = ProcessInfo.processInfo.environment["MOCK_SERVER"]
 
 /// When headphones leave, there can be nothing to play on for a moment. That's not the song's fault.
-@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(2)), .fewAtOnce)
+@MainActor @Suite(.enabled(if: server != nil), .timeLimit(.minutes(5)), .fewAtOnce)
 struct LostOutputTests {
     private let engine = FussyEngine()
     private let custom: CustomEngine

@@ -16,7 +16,15 @@ body:
     id: device
     attributes:
       label: Apple TV
-      options: [Apple TV 4K (3rd generation), Apple TV 4K (2nd generation), Simulator, Other or not sure]
+      options: [Apple TV 4K (4th generation), Apple TV 4K (3rd generation), Apple TV 4K (2nd generation), Simulator, Other or not sure]
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Which version of this app?
+      description: The date you got the code, or its newest save point in CHANGELOG.md.
+      placeholder: save/54-long-crossfade
     validations:
       required: true
   - type: input

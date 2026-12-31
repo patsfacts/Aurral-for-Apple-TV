@@ -24,6 +24,54 @@ Tools/check.py full --tv "Living Room"
 
 The rest of this page is what it goes by.
 
+## Running one kind of test
+
+**Unit tests.** Start the pretend server with `python3 Tools/mock_server.py`, then run these in another terminal. Without `MOCK_SERVER`, the tests that need a server are skipped.
+
+```bash
+MOCK_SERVER=http://127.0.0.1:3901 swift test --package-path Packages/AurralKit
+```
+
+```bash
+MOCK_SERVER=http://127.0.0.1:3901 swift test --package-path Packages/PlaybackKit
+```
+
+**The robot** works the app with the remote, in simulators it makes for itself, against pretend servers it starts and stops. Add `all` to press every button it can find.
+
+```bash
+Tools/robot.sh
+```
+
+**Listening** goes on for as many hours as you give it, with random button presses and server trouble along the way. It keeps the Mac awake, plays without sound, and leaves a report in `build/soak`.
+
+```bash
+Tools/soak.py 8
+```
+
+**On a real Apple TV**, which has to be paired with Xcode and on the same network as the Mac. Both install a separate app, "Aurral Test", so yours isn't touched, and they take over the TV while they run.
+
+```bash
+TV="Living Room" Tools/robot.sh
+```
+
+```bash
+Tools/soak.py 8 --tv "Living Room"
+```
+
+**Real Aurral servers** of several versions, including the nightly, need Docker. The first time downloads about 1 GB. Each server gets made-up music, and none of them can reach the internet. `down` stops them.
+
+```bash
+Tools/real_servers.py up
+```
+
+```bash
+Tools/real_servers.py test
+```
+
+```bash
+Tools/real_servers.py down
+```
+
 ## The four levels
 
 | Level | What runs | Time | When |

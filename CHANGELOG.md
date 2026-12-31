@@ -6,7 +6,7 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 - **Signing in needs a username and password.** If you use Aurral, Google or single sign-on, set a password in Aurral on the web first, under Settings, Profile. Servers that only allow single sign-on don't work yet.
 - **It needs Aurral 3.5.0 or later.** The app was tried against 3.3.0, 3.4.1, 3.5.2 and the December 28 nightly. On 3.3 and 3.4 music plays, but Activity, Explore and a song's heart don't work.
-- **Not tried on real hardware:** the 2nd and 4th generation Apple TV 4K, the wind between songs, and `save/55` and `save/56` below.
+- **Not tried on real hardware:** the 2nd and 4th generation Apple TV 4K, and the wind between songs.
 
 ## December 31, 2026
 

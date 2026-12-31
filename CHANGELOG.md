@@ -12,7 +12,7 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ### Songs cut off with a long crossfade: `save/54-long-crossfade`
 
-**Fixed:** with the custom player and an 8-second crossfade, the song that faded in could stop after a few seconds. The one after it started, with "This file couldn’t be played." Nothing was wrong with the file. It happened when the song before had started while it was still downloading, which is usual on Wi-Fi. Versions since `save/49-big-files` have this too.
+**Fixed:** with the custom player and an 8-second crossfade, the song that faded in could stop after a few seconds. The one after it started, with "This file couldn’t be played." Nothing was wrong with the file. It happened when the song before had started while it was still downloading, which is usual on Wi-Fi. The song after the one cut off starts that way too, so it could happen at every song change. Versions since `save/49-big-files` have this too.
 
 **Also:** when a song really can't be played and is skipped, the message says which one: “Teardrop” couldn’t be played. It goes away once the next song has played for 10 seconds. It used to stay until you picked something else.
 

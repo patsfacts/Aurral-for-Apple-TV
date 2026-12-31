@@ -10,6 +10,12 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 ## December 31, 2026
 
+### Music goes on after an outage: `save/55-after-an-outage`
+
+**Fixed:** when the server was away each time Autoplay asked for more music, the music stopped for good after the last track, even with the server back. Now it keeps asking, and you don't notice if the server is back in time. If the last track has already ended, the music starts again by itself within 5 minutes. Radio and long lists had the same problem.
+
+**Changed:** two more messages name the track: Aurral couldn’t find “Teardrop”, and The server couldn’t send “Teardrop” (403).
+
 ### Songs cut off with a long crossfade: `save/54-long-crossfade`
 
 **Fixed:** with the custom player and an 8-second crossfade, the song that faded in could stop after a few seconds. The one after it started, with "This file couldn’t be played." Nothing was wrong with the file. It happened when the song before had started while it was still downloading, which is usual on Wi-Fi. The song after the one cut off starts that way too, so it could happen at every song change. Versions since `save/49-big-files` have this too.

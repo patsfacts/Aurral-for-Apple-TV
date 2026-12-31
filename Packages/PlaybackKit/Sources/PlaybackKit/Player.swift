@@ -89,7 +89,7 @@ public final class Player {
     @ObservationIgnored private var resuming: Task<Void, Never>?
     /// How long to wait for the server before leaving it to the listener, and
     /// between tries. Changed for tests.
-    @ObservationIgnored var patience = Duration.seconds(300)
+    @ObservationIgnored public internal(set) var patience = Duration.seconds(300)
     @ObservationIgnored var retryDelays = [1.0, 2, 4, 8]
 
     /// For tests, which shouldn't be heard.
@@ -474,12 +474,15 @@ public final class Player {
 
     /// By the time it's read, another song is on, so it says which one it's about.
     static func describe(_ error: Error, for title: String) -> String {
-        if let error = error as? PlaybackError, error != .unreadable, let said = error.errorDescription { return said }
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return "This file couldn’t be played." }
+        let error = error as? PlaybackError ?? .unreadable, title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return error.errorDescription ?? "" }
         // Short enough for one line.
-        let short = title.count > 40 ? title.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : title
-        return "“\(short)” couldn’t be played."
+        let name = "“\(title.count > 40 ? title.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : title)”"
+        return switch error {
+        case .http(404): "Aurral couldn’t find \(name)."
+        case .http(let status): "The server couldn’t send \(name) (\(status))."
+        case .unreadable: "\(name) couldn’t be played."
+        }
     }
 
     private func startedSong() {

@@ -139,6 +139,16 @@ import Testing
         #expect(AurralError.server(status: status, message: nil).isTemporary == expected)
         #expect(!AurralError.sessionExpired.isTemporary)
     }
+
+    @Test func knowsAnOutageFromAHiccup() {
+        #expect(AurralError.unreachable.isOutage && !AurralError.unreachable.isHiccup)
+        for status in [408, 429, 502, 503, 504] {
+            let error = AurralError.server(status: status, message: nil)
+            #expect(error.isOutage && !error.isHiccup)
+        }
+        #expect(AurralError.server(status: 500, message: nil).isHiccup && !AurralError.server(status: 500, message: nil).isOutage)
+        for error in [AurralError.server(status: 404, message: nil), .sessionExpired, .notAurral] { #expect(!error.isOutage && !error.isHiccup) }
+    }
 }
 
 /// Answers for a few made-up sites. Any other can't be reached.

@@ -630,49 +630,81 @@ final class AppModel {
 
     private func extendFromStation() {
         guard let station else { return }
-        let queued = player.queue.items.compactMap { song(for: $0)?.trackID }
+        let carriesOn = player.state != .idle
         extending = Task {
-            let songs = try? await load { try await $0.radio(station, excluding: queued) }
+            let songs = await keepAsking {
+                let queued = player.queue.items.compactMap { song(for: $0)?.trackID }
+                return try await load { try await $0.radio(station, excluding: queued) }
+            }
             guard !Task.isCancelled else { return }
             extending = nil
             guard let songs else { return }
-            if songs.isEmpty { self.station = nil }
-            player.append(items(songs))
+            player.append(items(songs), carryingOn: carriesOn)
+            if songs.isEmpty {
+                self.station = nil
+                autoplay(carryingOn: carriesOn)
+            }
         }
     }
 
     private func extendFromSource() {
         guard var source else { return }
+        let carriesOn = player.state != .idle
         extending = Task {
-            // Whatever goes wrong, the next song asks again.
-            let songs = try? await fetch(&source)
+            let songs = await keepAsking { try await fetch(&source) }
             guard !Task.isCancelled, let client else { return }
             extending = nil
             guard let songs else { return }
             // Once the list has ended, Autoplay takes over.
             self.source = songs.isEmpty ? nil : source
-            player.append(songs.map { item($0, client) })
-            if songs.isEmpty { autoplay() }
+            player.append(songs.map { item($0, client) }, carryingOn: carriesOn)
+            if songs.isEmpty { autoplay(carryingOn: carriesOn) }
         }
+    }
+
+    /// Asks for more songs until there's an answer, as the last one in the queue has
+    /// no next that could ask again. After the music has ended, it goes on for as
+    /// long as the player waits for a song. Nil when it's given up.
+    private func keepAsking(_ ask: () async throws -> [Song]) async -> [Song]? {
+        var tries = 0, endedAt: ContinuousClock.Instant?
+        while !Task.isCancelled {
+            do { return try await ask() } catch let error as AurralError where error.isOutage || error.isHiccup && tries < 3 {
+                tries += 1
+            } catch { return nil }
+            try? await Task.sleep(for: .seconds([1, 2, 4, 8][min(tries, 4) - 1]))
+            // Nobody needs more while it's paused.
+            while player.state == .paused, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
+            endedAt = player.state == .idle ? endedAt ?? .now : nil
+            if let endedAt, ContinuousClock.now - endedAt > player.patience { return nil }
+        }
+        return nil
     }
 
     /// Starts with the last chosen song, then keeps a couple ahead, as Aurral's
     /// other players do. If the last song ends before there's an answer, the music
     /// still goes on.
     private func autoplay(carryingOn: Bool? = nil) {
-        let upNext = player.queue.upNext
-        guard isAutoplayOn, !isAuditioning, extending == nil, player.current != nil, player.queue.repeatMode == .off, upNext.count <= 2, upNext.allSatisfy(\.isAutoplay) else { return }
-        let queue = player.queue.items.compactMap { song(for: $0) }
-        let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
-        let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)
+        guard needsAutoplay, extending == nil else { return }
         let carriesOn = carryingOn ?? (player.state != .idle)
         extending = Task {
-            let songs = try? await load { try await $0.radio(RadioSeed(seeds), excluding: queue.compactMap(\.trackID)) }
+            let songs = await keepAsking {
+                // Turned off, or something was added to the queue meanwhile.
+                guard needsAutoplay else { throw CancellationError() }
+                let queue = player.queue.items.compactMap { song(for: $0) }
+                let heard = player.queue.items.prefix(player.queue.index + 1).suffix(5).compactMap { song(for: $0) }.reversed()
+                let seeds = heard.contains { !$0.isPreview } ? heard.filter { !$0.isPreview } : Array(heard)
+                return try await load { try await $0.radio(RadioSeed(seeds), excluding: queue.compactMap(\.trackID)) }
+            }
             guard !Task.isCancelled, let client else { return }
             extending = nil
-            guard let songs, isAutoplayOn, player.queue.repeatMode == .off else { return }
+            guard let songs, needsAutoplay else { return }
             player.append(songs.map { item($0, client, isAutoplay: true) }, carryingOn: carriesOn)
         }
+    }
+
+    private var needsAutoplay: Bool {
+        let upNext = player.queue.upNext
+        return isAutoplayOn && !isAuditioning && player.current != nil && player.queue.repeatMode == .off && upNext.count <= 2 && upNext.allSatisfy(\.isAutoplay)
     }
 
     private func fetch(_ source: inout SongSource) async throws -> [Song] {

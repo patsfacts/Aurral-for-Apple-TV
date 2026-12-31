@@ -43,6 +43,7 @@ ARTISTS = sorted({a[1] for a in ALBUMS})
 SIGN_IN = {}
 DELAY = [0]            # Seconds for each page of the library, one after another, as Aurral reads its database.
 QUEUED = threading.Lock()
+NO_RADIO = [0]       # /api/mock/radio?status=503 answers that to whoever asks for more songs. 0 is fine again.
 COMPLETE = [False]   # /api/mock/complete makes the library look like no album misses a track.
 VERSION = ["mock"]   # /api/mock/version?is=3.4.1 makes it look like an older server.
 HEARD = []       # The same, with when.
@@ -737,6 +738,7 @@ class Handler(BaseHTTPRequestHandler):
             CONNECT.reset()
             COMPLETE[0] = False
             DELAY[0] = 0
+            NO_RADIO[0] = 0
             FETCHED.clear()
             NO_SOURCE[0] = TASTE_BROKEN[0] = False
             EXCLUDED.clear(), HEARD_FROM.clear(), REFUSED.clear()
@@ -782,6 +784,7 @@ class Handler(BaseHTTPRequestHandler):
             return 200, plan
         if path == "/library/radio":
             time.sleep(SLOWLY.get("radio", 0))
+            if NO_RADIO[0]: return NO_RADIO[0], {"error": "Not now"}
             picks = [q for q in all_songs() if q["id"] not in body.get("exclude", []) and q["id"] not in body.get("trackIds", [])]
             print("radio like", len(body.get("trackIds", [])), "tracks and", len(body.get("artists", [])), "artists", flush=True)
             return 200, {"tracks": random.sample(picks, min(8, len(picks)))}
@@ -1017,6 +1020,9 @@ class Handler(BaseHTTPRequestHandler):
             ALBUMS.extend((f"Album {n:05}", f"Band {n % 30 + 1:02}", "2001", [(44100, 16, 30, "flac")]) for n in range(1, int(query.get("albums", 0)) + 1))
             DELAY[0] = float(query.get("delay", 0))
             return self.reply(200, {"albums": len(ALBUMS)})
+        if path == "/mock/radio":
+            NO_RADIO[0] = int(query.get("status", 0))
+            return self.reply(200, {})
         if path == "/mock/source":
             NO_SOURCE[0] = query.get("is") == "none"
             return self.reply(200, {})

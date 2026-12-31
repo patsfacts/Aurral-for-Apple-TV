@@ -42,6 +42,20 @@ extension AurralError {
         if case .server(429, _) = self { return true }
         return false
     }
+
+    /// The server is away, or says it's not ready. It can take any time to be back.
+    public var isOutage: Bool {
+        switch self {
+        case .unreachable, .server(502...504, _): true
+        default: isTemporary
+        }
+    }
+
+    /// Something went wrong on the server, which may not happen again.
+    public var isHiccup: Bool {
+        if case .server(500..., _) = self { return !isOutage }
+        return false
+    }
 }
 
 public struct AurralClient: Sendable {

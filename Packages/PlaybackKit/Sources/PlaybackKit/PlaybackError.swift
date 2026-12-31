@@ -7,7 +7,7 @@ public enum PlaybackError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .http(401): "You’ve been signed out. Sign in again to keep listening."
-        case .http(404): "Aurral couldn’t find that song."
+        case .http(404): "Aurral couldn’t find this track."
         case .http(let status): "The server couldn’t send this file (\(status))."
         case .unreadable: "This file couldn’t be played."
         }

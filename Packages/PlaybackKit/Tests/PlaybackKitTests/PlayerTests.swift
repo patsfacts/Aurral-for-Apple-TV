@@ -307,7 +307,10 @@ struct PlayerTests {
         #expect(Player.describe(PlaybackError.unreadable, for: "Teardrop") == "“Teardrop” couldn’t be played.")
         #expect(Player.describe(URLError(.badURL), for: "Teardrop") == "“Teardrop” couldn’t be played.")
         #expect(Player.describe(PlaybackError.unreadable, for: " ") == "This file couldn’t be played.")
-        #expect(Player.describe(PlaybackError.http(404), for: "Teardrop") == "Aurral couldn’t find that song.")
+        #expect(Player.describe(PlaybackError.http(404), for: "Teardrop") == "Aurral couldn’t find “Teardrop”.")
+        #expect(Player.describe(PlaybackError.http(403), for: "Teardrop") == "The server couldn’t send “Teardrop” (403).")
+        #expect(Player.describe(PlaybackError.http(404), for: "") == "Aurral couldn’t find this track.")
+        #expect(Player.describe(PlaybackError.http(403), for: "") == "The server couldn’t send this file (403).")
         let long = Player.describe(PlaybackError.unreadable, for: String(repeating: "Long title ", count: 10))
         #expect(long.hasSuffix("…” couldn’t be played.") && long.count <= 63)
     }

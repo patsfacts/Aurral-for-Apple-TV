@@ -183,6 +183,44 @@ final class QueueTests: XCTestCase {
         robot.finish()
     }
 
+    /// The server can't be reached each time more songs are asked for, up to the last
+    /// one. The music goes on once it's back, whether or not that one has ended by then.
+    @MainActor func testGoesOnAfterAnOutage() async {
+        let robot = RemoteControl("outage")
+        for (what, start, skips, ends) in [("Autoplay", "Play", 2, false), ("Autoplay, too late", "Play", 2, true), ("a radio, too late", "Start radio", 20, true)] {
+            await robot.reset()
+            robot.open("album?id=1&title=Album", ["-screensaverAfter", "0"])
+            guard let page = robot.wait(10, until: { $0.focus != nil && $0.buttons.contains { $0.label == start } }), let button = page.buttons.first(where: { $0.label == start }),
+                  robot.go(to: button, depth: page.status?.depth ?? 0) != nil else { robot.note("\(what): couldn’t reach \(start)"); continue }
+            robot.press(.select)
+            guard robot.wait(12, until: { $0.status?.page == "player" && $0.status?.state == "playing" }) != nil else { robot.note("\(what): doesn’t play"); continue }
+            await radio(503)
+            for _ in 0..<skips where robot.look()?.status?.state != "idle" { await tell(#"{"type":"next"}"#) }
+            guard let last = robot.look()?.status?.title, !last.isEmpty else { robot.note("\(what): no last track"); continue }
+            if ends {
+                // The album's last track takes a minute, and the radio has been skipped to its end.
+                if robot.look()?.status?.state != "idle" { await tell(#"{"type":"seek","position":58}"#) }
+                guard robot.wait(10, until: { $0.status?.state == "idle" }) != nil else { robot.note("\(what): didn’t end"); continue }
+                sleep(4)
+                robot.picture("\(robot.name) \(what)")
+            }
+            await radio(0)
+            if !ends {
+                sleep(9)
+                await tell(#"{"type":"seek","position":58}"#)
+            }
+            if robot.wait(14, until: { $0.status?.state == "playing" && $0.status?.title != last }) == nil {
+                robot.note("\(what): it’s \(robot.look()?.status?.state ?? "gone") on \(robot.look()?.status?.title ?? "nothing") after the server came back")
+            }
+        }
+        await robot.reset()
+        robot.finish()
+    }
+
+    @MainActor private func radio(_ status: Int) async {
+        _ = try? await URLSession.shared.data(from: URL(string: "\(RemoteControl.server)/api/mock/radio?token=demo-session&status=\(status)")!)
+    }
+
     /// Holds a track that's neither first nor last, and looks at its menu.
     @MainActor private func offers(_ isLong: Bool, _ song: String, _ what: String, _ robot: RemoteControl) {
         // A radio fetches more after an undo, which can scroll the first ones away.

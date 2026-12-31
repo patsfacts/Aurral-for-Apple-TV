@@ -7,7 +7,8 @@
 set -eu
 cd ${0:A:h}/..
 [ -d "${DEVELOPER_DIR:-$(xcode-select -p)}/Platforms/AppleTVOS.platform" ] || export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-[ -z "$(git status --porcelain -- App Shared TopShelf 'Packages/*/Sources' project.yml Config.xcconfig)" ] || [ "${1:-}" = --anyway ] \
+# In full, as Git matches a * against whole paths, and Packages/*/Sources finds nothing.
+[ -z "$(git status --porcelain -- App Shared TopShelf Packages/{AurralKit,PlaybackKit}/{Sources,Package.swift} project.yml Config.xcconfig)" ] || [ "${1:-}" = --anyway ] \
   || { echo "The app has changes that aren't committed, so its build number would be misleading. Commit them, or use --anyway for a trial."; exit 1; }
 BUILD=$(git rev-list --count HEAD)
 OUT=build/testflight; mkdir -p $OUT

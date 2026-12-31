@@ -287,18 +287,29 @@ struct PlayerTests {
         let player = makePlayer(kind)
         defer { player.stop() }
         let bad = item("99/none", title: "Bad", seconds: 10)
-        player.play([bad, seamless[1], seamless[2]])
-        try await wait("skips to B") { player.current?.title == "B" && player.position > 1 }
+        player.play([bad, seamless[2]])
+        try await wait("skips to C") { player.current?.title == "C" && player.position > 0.5 }
+        // Jumping ahead isn't hearing it.
+        player.seek(to: 30)
+        try await wait("plays from there") { player.position > 35 }
         #expect(player.errorMessage != nil)
-        player.seek(to: 10.5)
-        try await wait("has played for a while") { player.position > 10.8 }
-        #expect(player.errorMessage == nil && player.current?.title == "B")
+        try await wait("has played for a while") { player.position > 41 }
+        #expect(player.errorMessage == nil && player.current?.title == "C")
         // Or as soon as the next song starts, after a short one.
         player.play([bad, mixed[0], seamless[2]])
         try await wait("skips to the short one") { player.current?.title == "44" && player.position > 0.3 && player.errorMessage != nil }
         player.seek(to: 6)
         try await wait("plays C") { player.current?.title == "C" && player.position > 0.3 }
         #expect(player.errorMessage == nil)
+    }
+
+    @Test func saysWhichSongItSkipped() {
+        #expect(Player.describe(PlaybackError.unreadable, for: "Teardrop") == "“Teardrop” couldn’t be played.")
+        #expect(Player.describe(URLError(.badURL), for: "Teardrop") == "“Teardrop” couldn’t be played.")
+        #expect(Player.describe(PlaybackError.unreadable, for: " ") == "This file couldn’t be played.")
+        #expect(Player.describe(PlaybackError.http(404), for: "Teardrop") == "Aurral couldn’t find that song.")
+        let long = Player.describe(PlaybackError.unreadable, for: String(repeating: "Long title ", count: 10))
+        #expect(long.hasSuffix("…” couldn’t be played.") && long.count <= 63)
     }
 
     @Test(arguments: EngineKind.allCases)

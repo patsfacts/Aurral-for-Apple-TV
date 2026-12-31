@@ -463,14 +463,23 @@ public final class Player {
     private func skip(_ error: Error) {
         failures += 1
         let failed = current
-        let message = failed?.isPreview == true ? "No preview found for \(failed?.title ?? "this track")"
-            : (error as? PlaybackError)?.errorDescription ?? "This track couldn’t be played."
+        let message = failed?.isPreview == true ? "No preview found for \(failed?.title ?? "this track")" : Self.describe(error, for: failed?.title ?? "")
         if failures < min(3, queue.items.count), queue.skipForward() {
             playCurrent()
         } else {
             endReached()
         }
         errorMessage = message
+    }
+
+    /// By the time it's read, another song is on, so it says which one it's about.
+    static func describe(_ error: Error, for title: String) -> String {
+        if let error = error as? PlaybackError, error != .unreadable, let said = error.errorDescription { return said }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return "This file couldn’t be played." }
+        // Short enough for one line.
+        let short = title.count > 40 ? title.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : title
+        return "“\(short)” couldn’t be played."
     }
 
     private func startedSong() {
@@ -518,7 +527,7 @@ public final class Player {
             if state == .playing {
                 listen()
                 // About a song that was skipped, and this one plays fine.
-                if errorMessage != nil, setback == nil, position > 10 { errorMessage = nil }
+                if errorMessage != nil, setback == nil, counter.heard >= 10 { errorMessage = nil }
                 if let setback, position > setback.origin + 5 || position < setback.origin { forgetSetback() }
             }
             if opening == nil, source != engine.source { source = engine.source }

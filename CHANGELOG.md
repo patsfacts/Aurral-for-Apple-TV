@@ -14,7 +14,7 @@ Newest first. Each version is a Git tag, so `git checkout save/34-outages` goes 
 
 **Fixed:** with the custom player and an 8-second crossfade, the song that faded in could stop after a few seconds. The one after it started, with "This file couldn’t be played." Nothing was wrong with the file. It happened when the song before had started while it was still downloading, which is usual on Wi-Fi. Versions since `save/49-big-files` have this too.
 
-**Also:** when a song really can't be played and is skipped, the message about it goes away after 10 seconds of the next song. It used to stay until you picked something else.
+**Also:** when a song really can't be played and is skipped, the message says which one: “Teardrop” couldn’t be played. It goes away once the next song has played for 10 seconds. It used to stay until you picked something else.
 
 ## December 30, 2026
 

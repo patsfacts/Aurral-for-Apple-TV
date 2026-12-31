@@ -1,7 +1,7 @@
 /// Decides when a song has been heard for long enough to count as played: half
 /// of it, or four minutes. Aurral's other players use the same rule.
 struct PlayCounter {
-    private var heard = 0.0
+    private(set) var heard = 0.0
     private var last: Double?
     private var hasCounted = false
 

@@ -14,8 +14,8 @@ A native Apple TV app for [Aurral](https://github.com/lklynet/aurral). It plays 
 
 | | |
 |---|---|
-| ![Library: a grid of albums, with a strip of menu icons on the left](docs/screenshots/library.jpg) | ![Lyrics: the line being sung is bright and the rest are dimmed](docs/screenshots/lyrics.jpg) |
-| ![Album page: the cover, with Play, Shuffle and Radio, beside the track list](docs/screenshots/album.jpg) | ![Visualizer: a ring of bars around the album cover](docs/screenshots/visualizer.jpg) |
+| ![Library: an album to jump back in to, with recently played albums below and a strip of menu icons on the left](docs/screenshots/library.jpg) | ![Lyrics: the line being sung is bright and the rest are dimmed](docs/screenshots/lyrics.jpg) |
+| ![Album page: the cover, with Play, Shuffle, Favorite, Radio and Artist, beside the track list](docs/screenshots/album.jpg) | ![Visualizer: a ring of bars around the album cover](docs/screenshots/visualizer.jpg) |
 
 *The music in these pictures is made up.*
 
